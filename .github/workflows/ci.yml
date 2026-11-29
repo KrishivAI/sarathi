@@ -3,6 +3,7 @@ name: CI
 # Required status checks are the job names below; do not rename them. Hosted runners only.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
     types: [checks_requested]
   push:
@@ -30,8 +31,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: 1.99.1, components: rustfmt }
       - run: cargo fmt --all -- --check
+      # A draft pull request skips every heavy job below; marking it ready starts the full run
+      # (`ready_for_review`). A skipped job satisfies a required check, so on a draft this required
+      # job fails, which keeps the PR red until the ready run.
+      - name: Refuse a draft
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::draft: mark the pull request ready for review to run CI"
+          exit 1
 
   clippy:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +52,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
   test:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +67,7 @@ jobs:
 
   # The MSRV (MSRV 1.94): the workspace must build there as well as on the pinned toolchain.
   msrv:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       RUSTUP_TOOLCHAIN: "1.94"
@@ -68,6 +80,7 @@ jobs:
       - run: cargo check --workspace --all-targets --all-features --locked
 
   doc:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       RUSTDOCFLAGS: "-D warnings"
@@ -98,6 +111,7 @@ jobs:
       - run: cargo machete
 
   hack:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,6 +135,7 @@ jobs:
   # Report only for now: a threshold is set once the crates have tests. llvm-cov exits 1 with
   # "no coverage data found" while no crate has a test, hence continue-on-error; remove it with the first tests.
   coverage:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
