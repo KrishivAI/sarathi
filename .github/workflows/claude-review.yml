@@ -6,11 +6,14 @@ name: Claude review
 # then this workflow (the keeper's escalation script posts "@claude review"), then the local review lanes.
 # It never runs on the pull_request event family and never on a fork's code with the secret.
 #
-# Claude gets no shell or web tools, and secrets are scrubbed from its subprocesses: the step before it writes the PR's diff and description to
-# .review/, Claude may only read the checkout and write .review/review.md, and the step after it posts
-# that file as one review comment headed "## Claude review (claude-sonnet-5-5, head <sha>)" (the keeper
-# looks for that heading; refused if it contains the API key). The checkout is the base branch,
-# never the PR's code.
+# Claude gets no shell or web tools, and secrets are scrubbed from its subprocesses: the step before it
+# writes the PR's diff and description to .review/, Claude may only read the checkout (not .git/, where
+# the action puts the job token in the origin URL) and write .review/review.md, and the step after it
+# posts that file as one review comment headed "## Claude review (claude-sonnet-5-5, head <sha>)" (the
+# keeper looks for that heading; refused if it contains the API key or the job token). The allow and
+# deny lists are what limit the session: with the scrub set, Claude Code runs in its default permission
+# mode, which in a run with nobody to ask denies every tool no allow rule covers. The checkout is the
+# base branch, never the PR's code.
 on:
   issue_comment:
     types: [created]
@@ -48,8 +51,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir .review
-          gh pr diff "$PR" > .review/pr.diff
+          # pr.json first: a push between the two calls makes the heading's head older than the diff,
+          # never newer.
           gh pr view "$PR" --json title,body,author,baseRefName,headRefName,headRefOid,files > .review/pr.json
+          gh pr diff "$PR" > .review/pr.diff
       - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
@@ -61,9 +66,8 @@ jobs:
           claude_args: >-
             --model claude-sonnet-5-5
             --max-turns 15
-            --permission-mode dontAsk
             --allowedTools "Read(./**),Grep(./**),Glob(./**),Edit(./.review/review.md),Write(./.review/review.md)"
-            --disallowedTools "Bash,WebFetch,WebSearch,Read(//proc/**),Read(//home/runner/work/_temp/**)"
+            --disallowedTools "Bash,WebFetch,WebSearch,Read(./.git/**),Read(//proc/**),Read(//home/runner/work/_temp/**)"
           prompt: |
             Review pull request #${{ github.event.issue.number || github.event.pull_request.number }} in
             ${{ github.repository }}.
@@ -85,6 +89,9 @@ jobs:
           if [ ! -s "$f" ]; then echo "claude-review: no review was written" >&2; exit 1; fi
           if [ -n "$KEY" ] && grep -qF -- "$KEY" "$f"; then
             echo "claude-review: the review contains the API key; not posted" >&2; exit 1
+          fi
+          if [ -n "$GH_TOKEN" ] && grep -qF -- "$GH_TOKEN" "$f"; then
+            echo "claude-review: the review contains the job token; not posted" >&2; exit 1
           fi
           head=$(jq -r .headRefOid .review/pr.json)
           { printf '## Claude review (claude-sonnet-5-5, head %s)\n\n' "$head"; cat "$f"; } > .review/post.md
