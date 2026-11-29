@@ -6,6 +6,11 @@
 //! blocks included), and each run of tool results as one user message, with any message added at that tool
 //! boundary (a steer, a correction) after the results in the same message. The same log gives the same bytes, so a
 //! logged request is checked by building it again.
+//!
+//! With the prompt cache on ([`AnthropicCaller::with_prompt_cache`], stored in the call parameters), the request
+//! carries two 5-minute cache breakpoints: one on the last block of the session prefix (the last `system` block, or
+//! the last tool when there is no system prompt), which every call and every session with the same tools and system
+//! prompt shares, and the automatic top-level `cache_control`, which moves with the end of the conversation.
 
 use std::ops::Range;
 
@@ -24,6 +29,9 @@ use crate::profile::ToolDef;
 
 /// The protocol's name in the session prefix.
 pub const PROTOCOL: &str = "anthropic-messages";
+
+/// The `cache_control` of a 5-minute cache breakpoint.
+const EPHEMERAL: &str = r#"{"type":"ephemeral"}"#;
 
 /// The Anthropic Messages API through a provider chain (retries, circuit breaker, failover between slots).
 ///
@@ -54,7 +62,7 @@ impl AnthropicCaller {
         }
         Ok(AnthropicCaller {
             chain,
-            params: params_value(&model, max_tokens, None),
+            params: params_value(&model, max_tokens, None, false),
             betas: Vec::new(),
         })
     }
@@ -65,11 +73,29 @@ impl AnthropicCaller {
     /// # Errors
     /// `extra` is not an object, repeats a key or names one Sarathi writes.
     pub fn with_extra(mut self, extra: &RawJson) -> Result<Self, CallFailure> {
+        let cache = read_params(&self.params).map_err(invalid)?.prompt_cache;
         let p = call_params(&self.params).map_err(invalid)?;
-        p.clone()
-            .with_extra(extra)
+        let params = params_value(p.model(), p.max_tokens(), Some(extra), cache);
+        call_params(&params).map_err(invalid)?;
+        self.params = params;
+        Ok(self)
+    }
+
+    /// The same caller with the prompt cache on: a breakpoint after the session prefix and automatic caching of the
+    /// conversation (see the module documentation). The setting is part of the call parameters, so it is logged.
+    ///
+    /// # Errors
+    /// The extras already send a top-level `cache_control`.
+    pub fn with_prompt_cache(mut self) -> Result<Self, CallFailure> {
+        let p = read_params(&self.params).map_err(invalid)?;
+        let extra = p
+            .extra
+            .map(|e| RawJson::from_text(e.get()))
+            .transpose()
             .map_err(|e| invalid(e.to_string()))?;
-        self.params = params_value(p.model(), p.max_tokens(), Some(extra));
+        let params = params_value(&p.model, p.max_tokens, extra.as_ref(), true);
+        call_params(&params).map_err(invalid)?;
+        self.params = params;
         Ok(self)
     }
 
@@ -186,7 +212,15 @@ pub fn request(parts: &RequestParts<'_>) -> Result<MessagesRequest, String> {
         ));
     }
     let present = |v: &RawJson| (v.as_str() != "null").then(|| v.clone());
-    let prefix = SessionPrefix::new(present(parts.system), present(parts.tools));
+    let (mut system, mut tools) = (present(parts.system), present(parts.tools));
+    if read_params(parts.params)?.prompt_cache {
+        match (&system, &tools) {
+            (Some(s), _) => system = Some(cache_marked(s)?),
+            (None, Some(t)) => tools = Some(cache_marked(t)?),
+            (None, None) => {}
+        }
+    }
+    let prefix = SessionPrefix::new(system, tools);
     let mut req = MessagesRequest::new(prefix, call_params(parts.params)?);
     // A run of tool results, and what joins it at the tool boundary: one user message.
     let mut group: Option<(Seq, Vec<String>)> = None;
@@ -221,6 +255,42 @@ pub fn request(parts: &RequestParts<'_>) -> Result<MessagesRequest, String> {
     }
     flush(&mut req, &mut group)?;
     Ok(req)
+}
+
+/// `value` (a `system` string or a block or tool array) with a 5-minute cache breakpoint on its last block: a string
+/// becomes one text block that carries it. A last block that already has a `cache_control` keeps its own; an empty
+/// array stays empty.
+fn cache_marked(value: &RawJson) -> Result<RawJson, String> {
+    #[derive(serde::Deserialize)]
+    struct Marked<'a> {
+        #[serde(borrow)]
+        cache_control: Option<&'a RawValue>,
+    }
+    let text = value.as_str();
+    let out = if text.starts_with('"') {
+        format!(r#"[{{"type":"text","text":{text},"cache_control":{EPHEMERAL}}}]"#)
+    } else {
+        let mut blocks: Vec<String> = serde_json::from_str::<Vec<&RawValue>>(text)
+            .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?
+            .into_iter()
+            .map(|b| b.get().to_owned())
+            .collect();
+        if let Some(last) = blocks.last_mut() {
+            let marked = serde_json::from_str::<Marked<'_>>(last)
+                .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?;
+            if marked.cache_control.is_none() {
+                let open = last
+                    .trim_end()
+                    .strip_suffix('}')
+                    .ok_or("the last block of the session prefix is not an object")?
+                    .trim_end();
+                let sep = if open.ends_with('{') { "" } else { "," };
+                *last = format!(r#"{open}{sep}"cache_control":{EPHEMERAL}}}"#);
+            }
+        }
+        format!("[{}]", blocks.join(","))
+    };
+    RawJson::from_string(out).map_err(|e| e.to_string())
 }
 
 /// A user message's content as blocks: a string becomes one text block, an array gives its blocks as they are.
@@ -269,11 +339,13 @@ pub fn result_block(call: &CallId, content: &RawJson, is_error: bool) -> RawJson
     crate::built_json(text)
 }
 
-/// The recipe's parameters: `{"model":…,"max_tokens":…,"extra":{…}}`, `extra` as given.
-fn params_value(model: &str, max_tokens: u32, extra: Option<&RawJson>) -> RawJson {
+/// The recipe's parameters: `{"model":…,"max_tokens":…,"extra":{…},"prompt_cache":true}`, `extra` as given,
+/// `prompt_cache` only when on.
+fn params_value(model: &str, max_tokens: u32, extra: Option<&RawJson>, cache: bool) -> RawJson {
     let extra = extra.map_or(String::new(), |e| format!(r#","extra":{}"#, e.as_str()));
+    let cache = if cache { r#","prompt_cache":true"# } else { "" };
     let text = format!(
-        r#"{{"model":{},"max_tokens":{max_tokens}{extra}}}"#,
+        r#"{{"model":{},"max_tokens":{max_tokens}{extra}{cache}}}"#,
         RawJson::string(model).as_str()
     );
     crate::built_json(text)
@@ -281,7 +353,8 @@ fn params_value(model: &str, max_tokens: u32, extra: Option<&RawJson>) -> RawJso
 
 /// The recipe's parameters as stored: `extra` holds the request members besides `model` and `max_tokens`; a
 /// compaction call's `compaction` member ([`sarathi_context::compaction_request`] adds it at the top) is sent after
-/// them. Any other member is refused, so nothing a recipe holds is left out of the request without a word.
+/// them, and the prompt cache's top-level `cache_control` last. Any other member is refused, so nothing a recipe
+/// holds is left out of the request without a word.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Params<'a> {
@@ -291,6 +364,8 @@ struct Params<'a> {
     extra: Option<&'a RawValue>,
     #[serde(borrow)]
     compaction: Option<&'a RawValue>,
+    #[serde(default)]
+    prompt_cache: bool,
 }
 
 fn read_params(params: &RawJson) -> Result<Params<'_>, String> {
@@ -301,29 +376,31 @@ fn read_params(params: &RawJson) -> Result<Params<'_>, String> {
 fn call_params(params: &RawJson) -> Result<CallParams, String> {
     let p = read_params(params)?;
     let base = CallParams::new(p.model, p.max_tokens);
-    let extra = match (p.extra, p.compaction) {
-        (None, None) => return Ok(base),
-        (Some(e), None) => e.get().to_owned(),
-        (e, Some(c)) => {
-            let member = format!(r#""compaction":{}"#, c.get());
-            let inner = match e {
-                None => "",
-                Some(e) => e
-                    .get()
-                    .trim()
-                    .strip_prefix('{')
-                    .and_then(|t| t.strip_suffix('}'))
-                    .ok_or("`extra` is not an object")?
-                    .trim(),
-            };
-            if inner.is_empty() {
-                format!("{{{member}}}")
-            } else {
-                format!("{{{inner},{member}}}")
-            }
+    let mut members: Vec<String> = Vec::new();
+    if let Some(e) = p.extra {
+        let inner = e
+            .get()
+            .trim()
+            .strip_prefix('{')
+            .and_then(|t| t.strip_suffix('}'))
+            .ok_or("`extra` is not an object")?
+            .trim();
+        if !inner.is_empty() {
+            members.push(inner.to_owned());
         }
-    };
-    let extra = RawJson::from_text(&extra).map_err(|e| e.to_string())?;
+    }
+    if let Some(c) = p.compaction {
+        members.push(format!(r#""compaction":{}"#, c.get()));
+    }
+    if p.prompt_cache {
+        members.push(format!(r#""cache_control":{EPHEMERAL}"#));
+    }
+    if members.is_empty() {
+        return Ok(base);
+    }
+    // A member named twice (a cache member in the extras too) is refused by `with_extra`.
+    let extra =
+        RawJson::from_text(&format!("{{{}}}", members.join(","))).map_err(|e| e.to_string())?;
     base.with_extra(&extra).map_err(|e| e.to_string())
 }
 
@@ -463,5 +540,109 @@ mod tests {
                 (Seq(3), Slice::User { content: &user })
             ]
         )));
+    }
+
+    fn cached_body(system: &RawJson, tools: &RawJson, extra: &str) -> Result<String, String> {
+        let params = raw(&format!(
+            r#"{{"model":"m","max_tokens":9{extra},"prompt_cache":true}}"#
+        ));
+        let user = raw(r#""hi""#);
+        let p = RequestParts {
+            protocol: PROTOCOL,
+            system,
+            tools,
+            messages: vec![(Seq(2), Slice::User { content: &user })],
+            params: &params,
+        };
+        request(&p).map(|r| String::from_utf8(r.body(Endpoint::Messages)).unwrap())
+    }
+
+    #[test]
+    fn a_cached_call_marks_the_system_and_asks_for_automatic_caching() {
+        let tools = raw(r#"[{"name":"edit","input_schema":{"type":"object"}}]"#);
+        let b = cached_body(&raw(r#""be brief""#), &tools, "").unwrap();
+        assert!(
+            b.contains(
+                r#""system":[{"type":"text","text":"be brief","cache_control":{"type":"ephemeral"}}],"tools":[{"name":"edit","input_schema":{"type":"object"}}],"#
+            ),
+            "{b}"
+        );
+        assert!(
+            b.ends_with(r#"],"cache_control":{"type":"ephemeral"}}"#),
+            "{b}"
+        );
+        // The same parts give the same bytes.
+        assert_eq!(b, cached_body(&raw(r#""be brief""#), &tools, "").unwrap());
+    }
+
+    #[test]
+    fn the_marker_goes_on_the_last_system_block_or_else_the_last_tool() {
+        let null = RawJson::null();
+        let blocks = raw(r#"[{"type":"text","text":"a"}, {"type":"text","text":"b"}]"#);
+        let b = cached_body(&blocks, &null, "").unwrap();
+        assert!(
+            b.contains(
+                r#""system":[{"type":"text","text":"a"},{"type":"text","text":"b","cache_control":{"type":"ephemeral"}}]"#
+            ),
+            "{b}"
+        );
+        let marked =
+            raw(r#"[{"type":"text","text":"a","cache_control":{"type":"ephemeral","ttl":"1h"}}]"#);
+        let b = cached_body(&marked, &null, "").unwrap();
+        assert!(b.contains(r#""system":[{"type":"text","text":"a","cache_control":{"type":"ephemeral","ttl":"1h"}}]"#), "{b}");
+        let tools = raw(r#"[{"name":"a","input_schema":{}},{"name":"b","input_schema":{}}]"#);
+        let b = cached_body(&null, &tools, "").unwrap();
+        assert!(
+            b.contains(
+                r#""tools":[{"name":"a","input_schema":{}},{"name":"b","input_schema":{},"cache_control":{"type":"ephemeral"}}]"#
+            ),
+            "{b}"
+        );
+        assert!(!b.contains(r#""system""#), "{b}");
+    }
+
+    #[test]
+    fn an_uncached_call_is_unchanged_and_a_second_cache_member_is_refused() {
+        let b = body(&raw(r#"{"model":"m","max_tokens":9}"#));
+        assert!(!b.contains("cache_control"), "{b}");
+        let null = RawJson::null();
+        let e = cached_body(
+            &null,
+            &null,
+            r#","extra":{"cache_control":{"type":"ephemeral"}}"#,
+        );
+        assert!(e.is_err(), "{e:?}");
+        // Extras and a compaction member go before the cache member.
+        let b = cached_body(
+            &null,
+            &null,
+            r#","extra":{"thinking":{"type":"adaptive"}},"compaction":{"type":"summarize"}"#,
+        )
+        .unwrap();
+        assert!(
+            b.ends_with(r#""thinking":{"type":"adaptive"},"compaction":{"type":"summarize"},"cache_control":{"type":"ephemeral"}}"#),
+            "{b}"
+        );
+    }
+
+    #[test]
+    fn the_cache_setting_survives_new_extras() {
+        let p = params_value("m", 9, None, true);
+        assert_eq!(
+            p.as_str(),
+            r#"{"model":"m","max_tokens":9,"prompt_cache":true}"#
+        );
+        let extra = raw(r#"{"thinking":{"type":"adaptive"}}"#);
+        let p = params_value("m", 9, Some(&extra), true);
+        assert_eq!(
+            p.as_str(),
+            r#"{"model":"m","max_tokens":9,"extra":{"thinking":{"type":"adaptive"}},"prompt_cache":true}"#
+        );
+        assert!(read_params(&p).unwrap().prompt_cache);
+        assert!(
+            !read_params(&params_value("m", 9, None, false))
+                .unwrap()
+                .prompt_cache
+        );
     }
 }
