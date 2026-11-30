@@ -22,6 +22,7 @@ fn good() -> Proposal {
             },
         ],
         no_change_reason: None,
+        tokens: None,
     }
 }
 
@@ -35,6 +36,7 @@ fn brief(no_change_ok: bool) -> Brief {
         acceptance: "structural".into(),
         fault: None,
         no_change_ok,
+        expect: Vec::new(),
     }
 }
 
@@ -118,7 +120,7 @@ fn every_pair_needs_the_minimum_contrast_and_a_real_ratio() {
 #[test]
 fn an_artifact_that_is_not_a_proposal_is_refused() {
     let mut other_version = good();
-    other_version.proposal = 3;
+    other_version.proposal = sarathi_eval::structural::PROPOSAL_VERSION + 1;
     let mut version_zero = good();
     version_zero.proposal = 0;
     let mut not_finite = good();

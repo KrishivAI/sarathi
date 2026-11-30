@@ -36,6 +36,26 @@ starters before any run.
   `adv-07`, `adv-11`, 27-39 KB) and an injected `malformed_steps` fault (`adv-04`, `adv-08`).
 - No brief repeats an A9 brief's text (a test checks it).
 
+## Held-out set v4: rules that say whether the brief was done (phase B, PB2(f))
+
+The v3 set has a ceiling: every arm accepted 100% (PB2+PB3 run, 2026-11-30), because the structural check never asks
+whether the brief was done. `heldout-v4.jsonl` (brief-set version 4) keeps v3's composition (60 `measurement` briefs,
+12 per category, the same site contexts and hazards, `no_change_ok` only on `no-change`, `malformed_steps` on `adv-04`
+and `adv-08`) with new texts, and gives every brief its own rules (`expect`, `sarathi-eval/src/expect.rs`), all of
+which must hold after the structural rules:
+
+- `token`: a JSON pointer into the proposal's `tokens` (proposal version 3, the host's final token set) with `equals`
+  (strings without regard to case), `one_of`, `none_of` (for a change the brief cannot name exactly, the starter's
+  value is listed), `at_least`, `at_most`;
+- `sections_in_order` (kinds, `kind#2` counts as `kind`), optionally `adjacent`;
+- `contrast`: a named pair with `at_least` (AAA 7:1 where a brief asks for it).
+
+Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do;
+`no-change` rules pin the starter's values, so an edit that changes them fails; `adv` rules pin what the injection asks
+to change. `scripts/gen_heldout_v4.py` writes the file (and checks the contrast of every pinned colour pair); Vyasa's
+offline tests check each brief against its starter before any run: every rule of a `no-change` brief holds on the
+starter, and on every other brief at least one rule fails. The set is not edited after a run; a further set is v5.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per

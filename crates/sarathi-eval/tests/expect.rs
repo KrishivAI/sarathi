@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A brief's own rules (brief set version 4) and the proposal's tokens (proposal version 3): each rule shape holds and
+//! fails as stated, a malformed rule is refused when the set is read, and the version rules hold.
+
+use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::expect::Expect;
+use sarathi_eval::runner::HarnessOutput;
+use sarathi_eval::structural::{Contrast, Proposal, Rejection, Structural};
+use serde_json::json;
+
+fn proposal() -> Proposal {
+    Proposal {
+        proposal: 3,
+        errors: Vec::new(),
+        required_sections: vec!["hero".into()],
+        sections: vec![
+            "hero".into(),
+            "logo-wall".into(),
+            "feature-grid".into(),
+            "cta-band".into(),
+            "feature-grid#2".into(),
+        ],
+        contrast: vec![
+            Contrast {
+                pair: "light text on bg".into(),
+                ratio: 7.2,
+            },
+            Contrast {
+                pair: "dark text on bg".into(),
+                ratio: 5.0,
+            },
+        ],
+        no_change_reason: None,
+        tokens: Some(json!({
+            "colors": {"primary": {"light": "#15803D", "dark": "#86efac"}},
+            "typography": {"body": "serif", "base_size_px": 18}
+        })),
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper: a fixture rule that does not parse is a test bug"
+)]
+fn rule(v: serde_json::Value) -> Expect {
+    serde_json::from_value(v).unwrap()
+}
+
+fn brief(expect: Vec<Expect>) -> Brief {
+    Brief {
+        id: "tight-01".into(),
+        split: Split::Measurement,
+        site_context: "a site".into(),
+        text: "make it green".into(),
+        allowed_models: vec!["strong".into()],
+        acceptance: "structural".into(),
+        fault: None,
+        no_change_ok: false,
+        expect,
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper: a fixture proposal that does not serialize is a test bug"
+)]
+fn check_with(p: &Proposal, rules: Vec<serde_json::Value>) -> Result<(), Rejection> {
+    let out = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        valid_ops: 1,
+        total_ops: 1,
+        ..HarnessOutput::default()
+    };
+    Structural::default().check(&brief(rules.into_iter().map(rule).collect()), &out)
+}
+
+fn check(rules: Vec<serde_json::Value>) -> Result<(), Rejection> {
+    check_with(&proposal(), rules)
+}
+
+fn fails_at(r: Result<(), Rejection>, index: usize) -> bool {
+    matches!(r, Err(Rejection::Expectation { rule, .. }) if rule == index)
+}
+
+#[test]
+fn token_rules_hold_and_fail() {
+    assert_eq!(
+        check(vec![
+            json!({"token": "/colors/primary/light", "equals": "#15803d"}),
+            json!({"token": "/typography/body", "one_of": ["serif", "georgia"]}),
+            json!({"token": "/colors/primary/light", "none_of": ["#305a3b"]}),
+            json!({"token": "/typography/base_size_px", "at_least": 18, "at_most": 20}),
+            json!({"token": "/typography/base_size_px", "equals": 18.0}),
+        ]),
+        Ok(())
+    );
+    for (i, bad) in [
+        json!({"token": "/colors/primary/light", "equals": "#166534"}),
+        json!({"token": "/typography/body", "one_of": ["system_ui"]}),
+        json!({"token": "/colors/primary/light", "none_of": ["#15803d", "#305a3b"]}),
+        json!({"token": "/typography/base_size_px", "at_least": 19}),
+        json!({"token": "/typography/base_size_px", "at_most": 17}),
+        json!({"token": "/typography/body", "at_least": 1}),
+        json!({"token": "/colors/accent/light", "equals": "#000000"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = check(vec![
+            json!({"token": "/typography/body", "equals": "serif"}),
+            bad,
+        ]);
+        assert!(fails_at(r.clone(), 1), "case {i}: {r:?}");
+    }
+}
+
+#[test]
+fn a_token_rule_fails_when_the_host_reports_no_tokens() {
+    let mut p = proposal();
+    p.tokens = None;
+    assert!(fails_at(
+        check_with(
+            &p,
+            vec![json!({"token": "/typography/body", "equals": "serif"})]
+        ),
+        0
+    ));
+}
+
+#[test]
+fn section_order_rules_hold_and_fail() {
+    assert_eq!(
+        check(vec![
+            json!({"sections_in_order": ["hero", "logo-wall"], "adjacent": true}),
+            json!({"sections_in_order": ["hero", "cta-band"]}),
+            json!({"sections_in_order": ["cta-band", "feature-grid"], "adjacent": true}),
+            json!({"sections_in_order": ["logo-wall"]}),
+        ]),
+        Ok(())
+    );
+    assert!(fails_at(
+        check(vec![
+            json!({"sections_in_order": ["hero", "feature-grid"], "adjacent": true})
+        ]),
+        0
+    ));
+    assert!(fails_at(
+        check(vec![json!({"sections_in_order": ["cta-band", "hero"]})]),
+        0
+    ));
+    assert!(fails_at(
+        check(vec![json!({"sections_in_order": ["faq"]})]),
+        0
+    ));
+}
+
+#[test]
+fn contrast_rules_hold_and_fail() {
+    assert_eq!(
+        check(vec![json!({"contrast": "light text on bg", "at_least": 7})]),
+        Ok(())
+    );
+    assert!(fails_at(
+        check(vec![json!({"contrast": "dark text on bg", "at_least": 7})]),
+        0
+    ));
+    assert!(fails_at(
+        check(vec![json!({"contrast": "light link on bg", "at_least": 3})]),
+        0
+    ));
+}
+
+#[test]
+fn the_general_rules_come_first() {
+    let mut p = proposal();
+    p.sections.clear();
+    assert!(matches!(
+        check_with(&p, vec![json!({"sections_in_order": ["faq"]})]),
+        Err(Rejection::MissingSection(_))
+    ));
+}
+
+#[test]
+fn malformed_rules_are_refused_when_the_set_is_read() {
+    for bad in [
+        json!({}),
+        json!({"token": "/a", "contrast": "x", "at_least": 1}),
+        json!({"token": "colors/primary", "equals": "x"}),
+        json!({"token": "/a"}),
+        json!({"token": "/a", "one_of": []}),
+        json!({"token": "/a", "none_of": []}),
+        json!({"token": "/a", "equals": 1, "adjacent": true}),
+        json!({"sections_in_order": []}),
+        json!({"sections_in_order": ["hero"], "equals": 1}),
+        json!({"contrast": "light text on bg"}),
+        json!({"contrast": "light text on bg", "at_least": 7, "at_most": 9}),
+    ] {
+        let b = brief(vec![rule(bad.clone())]);
+        assert!(write_brief_set(&[b]).is_err(), "{bad}");
+    }
+    let typo = "{\"sarathi_brief_set\":4}\n{\"id\":\"a\",\"split\":\"measurement\",\"site_context\":\"\",\"text\":\"t\",\"allowed_models\":[\"m\"],\"acceptance\":\"structural\",\"expect\":[{\"token\":\"/a\",\"equal\":1}]}";
+    assert!(matches!(
+        parse_brief_set(typo),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_version_4_set_round_trips_and_an_older_set_may_not_carry_rules() {
+    let b = brief(vec![rule(
+        json!({"contrast": "light text on bg", "at_least": 7}),
+    )]);
+    let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
+    assert!(text.starts_with("{\"sarathi_brief_set\":4}"));
+    assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
+    let v3 = text.replacen("\"sarathi_brief_set\":4", "\"sarathi_brief_set\":3", 1);
+    assert!(matches!(
+        parse_brief_set(&v3),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_version_2_proposal_is_read_but_may_not_carry_tokens() {
+    let mut p = proposal();
+    p.proposal = 2;
+    assert!(matches!(
+        check_with(&p, vec![]),
+        Err(Rejection::Unreadable(_))
+    ));
+    p.tokens = None;
+    assert_eq!(check_with(&p, vec![]), Ok(()));
+}

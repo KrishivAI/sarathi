@@ -146,6 +146,7 @@ mod tests {
                 ratio: 7.0,
             }],
             no_change_reason: reason.map(str::to_owned),
+            tokens: None,
         })
         .unwrap_or_default()
     }
@@ -169,6 +170,7 @@ mod tests {
             acceptance: "structural".into(),
             fault: None,
             no_change_ok,
+            expect: Vec::new(),
         }
     }
 

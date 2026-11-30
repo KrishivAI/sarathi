@@ -48,6 +48,7 @@ fn once() -> Result<(String, String), String> {
             acceptance: "a".into(),
             fault: None,
             no_change_ok: false,
+            expect: Vec::new(),
         })
         .collect();
     let h = Scripted;

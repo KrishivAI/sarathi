@@ -60,6 +60,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             acceptance: "structural".into(),
             fault: None,
             no_change_ok: false,
+            expect: Vec::new(),
         })
         .collect()
 }
