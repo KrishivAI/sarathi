@@ -49,3 +49,15 @@ one slot, both harnesses), so a slot overshoots by at most one group and its two
 A slot that reaches its cap stops: its remaining groups are not run, the report lists it as incomplete, and the kill
 line fails on a stopped strong slot. Keys get provider-side limits at or below their slot's cap as the hard stop.
 The prices are checked against the providers' pages on the run day (`prices_checked` records where they came from).
+
+## The nightly cheap arm
+
+`.github/workflows/nightly-cheap-arm.yml` runs every night at 02:17 UTC (and on demand). It builds Vyasa's `ai-eval`
+(`vyasa-cms/vyasa` main, or the ref given on a manual run) with this checkout of Sarathi patched in for its pinned
+rev, then runs `ai-eval measure` with `nightly-run.json` on `heldout.jsonl`: harnesses `old` and `new`, one run per
+brief, the cheap model `claude-haiku-5-5` in the judged slot `strong` (ai-eval judges that slot, so the cheap model
+fills it). About $1.40 a night, capped at $3 a night by the config; the monthly cap is the provider-side limit on the
+key. The report goes to the job summary and a 30-day artifact (`report.json`, `report.md`, the log); run records and
+proposals are not uploaded. The same secret scan as the measurements runs first, and a hit uploads nothing. Without
+the `SARATHI_NIGHTLY_ANTHROPIC_KEY` secret the job skips. The nightly numbers watch for regressions; they never tune
+a prompt or profile (the held-out set is never tuned on).

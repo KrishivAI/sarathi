@@ -11,6 +11,8 @@ use sarathi_eval::runner::{Acceptance, Arm, Harness, HarnessError, HarnessOutput
 
 const A9: &str = include_str!("../../../evals/vyasa/a9-run.json");
 const SET: &str = include_str!("../../../evals/vyasa/briefs.jsonl");
+const NIGHTLY: &str = include_str!("../../../evals/vyasa/nightly-run.json");
+const HELDOUT: &str = include_str!("../../../evals/vyasa/heldout.jsonl");
 
 #[test]
 fn the_committed_configuration_has_three_slots_within_the_total_cap() {
@@ -47,6 +49,35 @@ fn the_committed_configuration_has_three_slots_within_the_total_cap() {
     assert_eq!(prices.models.len(), 3);
     let strong = prices.models["claude-sonnet-5-5"];
     assert!(strong.cache_write.is_some_and(|w| w > strong.input));
+}
+
+#[test]
+fn the_nightly_configuration_runs_the_cheap_model_once_per_held_out_brief_under_three_dollars() {
+    let c = RunConfig::from_json(NIGHTLY).unwrap();
+    assert_eq!(c.runs, 1);
+    assert_eq!(c.harnesses, ["old", "new"]);
+    // ai-eval judges the slot `strong`; the nightly fills it with the cheap model.
+    let slots: Vec<(&str, &str, u64, bool)> = c
+        .slots
+        .iter()
+        .map(|s| (s.slot.as_str(), s.model.as_str(), s.cap_usd, s.native_tools))
+        .collect();
+    assert_eq!(slots, [("strong", "claude-haiku-5-5", 3, true)]);
+    assert_eq!(c.total_cap_usd, 3);
+    let cheap = c.price_table().models["claude-haiku-5-5"];
+    assert!(cheap.cache_write.is_some_and(|w| w > cheap.input));
+    let set = parse_brief_set(HELDOUT).unwrap();
+    assert_eq!(
+        set.iter().filter(|b| b.split == Split::Measurement).count(),
+        60
+    );
+    for b in &set {
+        assert!(
+            b.allowed_models.iter().any(|m| m == "strong"),
+            "{} does not allow strong",
+            b.id
+        );
+    }
 }
 
 fn with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<RunConfig, ConfigError> {

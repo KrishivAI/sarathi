@@ -1,0 +1,110 @@
+name: Nightly cheap arm
+
+# Phase B, PB2(e): every night the cheap model runs the held-out brief set through Vyasa's
+# evaluation (`ai-eval measure`) with Sarathi main in place of Vyasa's pinned Sarathi: Vyasa's own
+# harness (`old`) and Sarathi's (`new`), one run per brief, numbers in the report only.
+# It spends money: about $1.40 a night, capped at $3 a night by `evals/vyasa/nightly-run.json`.
+# The monthly cap is the provider-side limit on the key. Without the `SARATHI_NIGHTLY_ANTHROPIC_KEY`
+# secret the job skips. Never triggered by a pull request, so no fork sees the secret.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      vyasa_ref:
+        description: "vyasa-cms/vyasa ref whose ai-eval runs the briefs"
+        default: main
+      live:
+        description: "call the provider (false: dry run, no spend)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: nightly-cheap-arm
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  SARATHI_GIT: https://github.com/KrishivAI/sarathi
+
+jobs:
+  cheap-arm:
+    if: github.repository == 'KrishivAI/sarathi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAS_KEY: ${{ secrets.SARATHI_NIGHTLY_ANTHROPIC_KEY != '' }}
+      VYASA_REF: ${{ inputs.vyasa_ref || 'main' }}
+      LIVE: ${{ github.event_name == 'schedule' || inputs.live }}
+    steps:
+      - name: Skip without the key
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::SARATHI_NIGHTLY_ANTHROPIC_KEY is not set; the nightly cheap arm did not run"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_KEY == 'true'
+        with: { persist-credentials: false, path: sarathi }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_KEY == 'true'
+        with: { persist-credentials: false, repository: vyasa-cms/vyasa, ref: "${{ env.VYASA_REF }}", path: vyasa }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: env.HAS_KEY == 'true'
+        with: { toolchain: "1.99" }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: env.HAS_KEY == 'true'
+        with: { workspaces: vyasa }
+      # Vyasa pins Sarathi by rev; the patch builds its ai-eval on this checkout instead.
+      - name: Build ai-eval on this Sarathi
+        if: env.HAS_KEY == 'true'
+        working-directory: vyasa
+        run: |
+          patch=()
+          for c in core eval log protocol provider tools; do
+            patch+=(--config "patch.\"$SARATHI_GIT\".sarathi-$c.path=\"$GITHUB_WORKSPACE/sarathi/crates/sarathi-$c\"")
+          done
+          cargo build --release -p vyasa-ai-eval --bin ai-eval "${patch[@]}"
+          echo "VYASA_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Measure (cheap model, held-out set)
+        if: env.HAS_KEY == 'true'
+        env:
+          VYASA_AI_ANTHROPIC_KEY: ${{ secrets.SARATHI_NIGHTLY_ANTHROPIC_KEY }}
+        run: |
+          out="$RUNNER_TEMP/eval"
+          mkdir -p "$out"
+          live=()
+          [ "$LIVE" = true ] && live=(--live)
+          rc=0
+          vyasa/target/release/ai-eval measure \
+            --config sarathi/evals/vyasa/nightly-run.json --briefs sarathi/evals/vyasa/heldout.jsonl \
+            --root "$out/root" --artifacts "$out/artifacts" --date "$(date -u +%F)" \
+            --cost-tolerance old-spread "${live[@]}" > "$out/measure.log" 2>&1 || rc=$?
+          leak=$(grep -r -l -F -- "$VYASA_AI_ANTHROPIC_KEY" "$out" | wc -l)
+          auth=$(grep -r -l -i -E 'x-api-key|authorization:' "$out" | wc -l)
+          echo "rc=$rc files_with_key=$leak files_with_auth_header=$auth"
+          if [ "$leak" != 0 ] || [ "$auth" != 0 ]; then
+            echo "::error::the run output holds a key or an auth header; nothing is uploaded"
+            rm -rf "$out"
+            exit 1
+          fi
+          tail -40 "$out/measure.log"
+          {
+            echo "## Nightly cheap arm $(date -u +%F)"
+            echo "Sarathi \`$GITHUB_SHA\`, Vyasa \`$VYASA_SHA\`, live=$LIVE, ai-eval rc=$rc"
+            echo
+            find "$out/root" -name report.md -exec cat {} \;
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.HAS_KEY == 'true'
+        with:
+          name: nightly-cheap-arm
+          path: |
+            ${{ runner.temp }}/eval/root/**/report.json
+            ${{ runner.temp }}/eval/root/**/report.md
+            ${{ runner.temp }}/eval/measure.log
+          if-no-files-found: ignore
+          retention-days: 30
