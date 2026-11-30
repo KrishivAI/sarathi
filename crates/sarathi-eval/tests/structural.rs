@@ -200,3 +200,18 @@ fn a_version_1_proposal_is_read() {
         Ok(())
     );
 }
+
+#[test]
+fn a_version_1_proposal_with_a_no_change_reason_is_refused() {
+    let mut p = good();
+    p.proposal = 1;
+    p.no_change_reason = Some("nothing to do".into());
+    let out = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        ..HarnessOutput::default()
+    };
+    assert!(matches!(
+        Structural::default().check(&brief(true), &out),
+        Err(Rejection::Unreadable(_))
+    ));
+}

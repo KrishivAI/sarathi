@@ -6,9 +6,10 @@
 //! ```
 //!
 //! `<records dir>` holds `<arm>/<brief>/<run>.json` run records; `<artifacts dir>` holds the host's
-//! `<arm>/<brief>-<run>.json` files with a `proposal` (version 1 or 2), a `changes` list and the final `reply`. A run
-//! whose `changes` is empty gets its `reply` as `no_change_reason` (as a version-2 host writes it). The listed brief
-//! ids are treated as `no_change_ok`.
+//! `<arm>/<brief>-<run>.json` files with a `proposal` (version 1 or 2), a `changes` list, the final `reply` and
+//! `ran_out`. A run whose `changes` is empty and that finished (`ran_out` false) gets its `reply` as
+//! `no_change_reason`, as a version-2 host writes it: a run cut off by a step or budget cap ends on a stock reply, which
+//! is no reason. The listed brief ids are treated as `no_change_ok`.
 //!
 //! Prints the baseline (the check with the briefs as written, which must reproduce every recorded verdict) and every
 //! verdict the listed `no_change_ok` briefs change, then the accepted count per arm before and after.
@@ -30,7 +31,7 @@ fn read_json(path: &Path) -> Res<serde_json::Value> {
 }
 
 /// The host proposal of one run as the artifact text, with `no_change_reason` filled from the reply when the run
-/// changed nothing.
+/// changed nothing and finished (an artifact without `ran_out` is taken as cut off: no reason).
 fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
     let mut proposal = artifact
         .get("proposal")
@@ -40,12 +41,17 @@ fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
         .get("changes")
         .and_then(serde_json::Value::as_array)
         .is_none_or(Vec::is_empty);
+    let finished = artifact
+        .get("ran_out")
+        .and_then(serde_json::Value::as_bool)
+        .is_some_and(|ran_out| !ran_out);
     let reply = artifact
         .get("reply")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
     if let Some(obj) = proposal.as_object_mut()
         && unchanged
+        && finished
         && !reply.trim().is_empty()
     {
         obj.insert("proposal".into(), 2.into());
