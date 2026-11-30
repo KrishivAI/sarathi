@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The structural acceptance check ([`Structural`]): the proposal changed something through a valid operation, the
+//! The structural acceptance check ([`Structural`]): the proposal changed something through a valid operation (or, on
+//! a brief whose `no_change_ok` is set, issued no operation and said why), the
 //! host's validator reports no error on the result, every required section is still there, and every text colour pair
 //! has enough contrast.
 //!
@@ -12,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::brief::Brief;
 use crate::runner::{Acceptance, HarnessOutput};
 
-/// The [`Proposal`] format version this crate writes.
-pub const PROPOSAL_VERSION: u32 = 1;
+/// The [`Proposal`] format version this crate writes (2 added `no_change_reason`). It reads this version and the one
+/// before.
+pub const PROPOSAL_VERSION: u32 = 2;
 
 /// The name a brief's `acceptance` field gives the structural check.
 pub const STRUCTURAL: &str = "structural";
@@ -35,6 +37,10 @@ pub struct Proposal {
     pub sections: Vec<String>,
     /// The contrast of each text colour pair of the result.
     pub contrast: Vec<Contrast>,
+    /// The run's final answer when it issued no operation: why it left the site as it is. Version 2; absent when the
+    /// run changed something or the host does not report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_change_reason: Option<String>,
 }
 
 /// The contrast of one text colour on its background.
@@ -67,6 +73,9 @@ pub enum Rejection {
     /// No operation of the run was valid, so nothing was proposed.
     #[error("no valid operation: nothing was proposed")]
     NoValidOp,
+    /// The run issued no operation on a brief that allows it, but gave no reason.
+    #[error("no change was made and no reason was given")]
+    NoChangeUnexplained,
     /// The host's validator refuses the result.
     #[error("the result does not validate: {0}")]
     Invalid(String),
@@ -105,21 +114,33 @@ impl Default for Structural {
 }
 
 impl Structural {
-    /// Whether `out` passes, and if not, why.
+    /// Whether `out` passes on `brief`, and if not, why.
+    ///
+    /// A run with no valid operation passes only when the brief sets `no_change_ok`, the run issued no operation at
+    /// all (a run whose operations all failed tried to change something) and the proposal states a non-blank
+    /// `no_change_reason`; the other rules then apply to the unchanged site.
     ///
     /// # Errors
     /// The first [`Rejection`] that applies.
-    pub fn check(&self, out: &HarnessOutput) -> Result<(), Rejection> {
+    pub fn check(&self, brief: &Brief, out: &HarnessOutput) -> Result<(), Rejection> {
         let p: Proposal = serde_json::from_str(&out.artifact)
             .map_err(|e| Rejection::Unreadable(e.to_string()))?;
-        if p.proposal != PROPOSAL_VERSION {
+        if p.proposal == 0 || p.proposal > PROPOSAL_VERSION {
             return Err(Rejection::Unreadable(format!(
-                "version {}, this crate reads {PROPOSAL_VERSION}",
+                "version {}, this crate reads 1 to {PROPOSAL_VERSION}",
                 p.proposal
             )));
         }
         if out.valid_ops == 0 {
-            return Err(Rejection::NoValidOp);
+            if !brief.no_change_ok || out.total_ops > 0 {
+                return Err(Rejection::NoValidOp);
+            }
+            if p.no_change_reason
+                .as_deref()
+                .is_none_or(|r| r.trim().is_empty())
+            {
+                return Err(Rejection::NoChangeUnexplained);
+            }
         }
         if let Some(e) = p.errors.first() {
             return Err(Rejection::Invalid(e.clone()));
@@ -153,7 +174,7 @@ impl Acceptance for Structural {
         check == STRUCTURAL
     }
 
-    fn accepts(&self, _brief: &Brief, out: &HarnessOutput) -> bool {
-        self.check(out).is_ok()
+    fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool {
+        self.check(brief, out).is_ok()
     }
 }

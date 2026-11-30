@@ -47,6 +47,7 @@ fn once() -> Result<(String, String), String> {
             allowed_models: vec!["new".into()],
             acceptance: "a".into(),
             fault: None,
+            no_change_ok: false,
         })
         .collect();
     let h = Scripted;

@@ -59,6 +59,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             allowed_models: vec!["strong".into()],
             acceptance: "structural".into(),
             fault: None,
+            no_change_ok: false,
         })
         .collect()
 }

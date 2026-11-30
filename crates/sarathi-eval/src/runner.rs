@@ -444,6 +444,7 @@ mod tests {
             allowed_models: vec!["new".into()],
             acceptance: "a".into(),
             fault: None,
+            no_change_ok: false,
         }
     }
 

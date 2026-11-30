@@ -8,7 +8,8 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 - Line 1 is the header `{"sarathi_brief_set": 2}`; every further line is one brief. Written version: `BRIEF_SET_VERSION`.
 - Brief fields: `id` (unique, a plain path component), `split` (`tuning` | `measurement`), `site_context`, `text`,
   `allowed_models` (the *slots* a brief may run on, such as `strong`; not model ids), `acceptance` (name of the check), and from version 2 an optional `fault` (a fault the harness must inject, e.g.
-  `malformed_steps`). Version 1 sets, which have no `fault`, still read.
+  `malformed_steps`), and from version 3 an optional `no_change_ok` (true when the starter check found that leaving the
+  site as it is answers the brief; false when absent). Version 1 and 2 sets still read.
 - Unknown fields are refused (`deny_unknown_fields`) in the header and in every brief, so a newer file is never read
   silently as an older one. A newer version number is refused with `BriefError::Version`.
 - N-1 rule: a change that adds a field bumps the version; the new reader accepts the old file by defaulting the
@@ -49,8 +50,11 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 
 ## Proposal (the artifact the structural check reads)
 
-- One JSON object: `proposal` (1, `PROPOSAL_VERSION`), `errors`, `required_sections`, `sections`, `contrast`
-  (`pair`, `ratio`). Unknown fields and any other version are refused, and a refused artifact is a run not accepted.
-- Accepted: at least one valid operation, no error, at least one required section and none missing, at least one
+- One JSON object: `proposal` (2, `PROPOSAL_VERSION`), `errors`, `required_sections`, `sections`, `contrast`
+  (`pair`, `ratio`), and from version 2 an optional `no_change_reason` (the run's final answer when it issued no
+  operation). Version 1 still reads; unknown fields and any other version are refused, and a refused artifact is a run
+  not accepted.
+- Accepted: at least one valid operation (or, on a brief with `no_change_ok`, no operation issued at all and a
+  non-blank `no_change_reason`; the other rules then apply to the unchanged site), no error, at least one required section and none missing, at least one
   contrast pair and every ratio from the minimum (4.5) to 21. It is stored in no run record.
 
