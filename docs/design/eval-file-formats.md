@@ -45,6 +45,9 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 - One root holds every pass of a measurement: `<pass>` is `smoke`, `measure` or `tune-<round>` (rounds from 1). Under a
   pass is one date (a stopped pass is resumed under it), holding the run records (`tune/` or `measure/`, as above) and
   `report.md` and `report.json`. `<root>/lock` is locked while a pass runs.
+- Both reports carry a row per arm and brief category (`categories` in `report.json`: `arm`, `category`, `briefs`,
+  `runs`, `accepted`, `accept_rate`, `pass_all_rate`). The category is the brief id up to its last `-` (`adv-03` is
+  `adv`, `no-change-01` is `no-change`), so a brief set names its categories through its ids.
 - Every record under the root counts towards the slot caps. Anything else under the root, and a record on a slot the
   configuration lacks, is an error.
 

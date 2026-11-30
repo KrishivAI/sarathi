@@ -79,6 +79,7 @@ fn once() -> Result<(String, String), String> {
         kill_line: None,
         deviations: 0,
         stopped: vec![],
+        categories: vec![],
     };
     Ok((
         to_json(&report).map_err(|e| e.to_string())?,

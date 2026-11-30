@@ -27,7 +27,8 @@ unless a caller passes a live provider explicitly.
   tolerance `CostTolerance::OldSpread` or a fixed `Fraction`; accept tolerance = the old arm's spread), `stopped` passed to both; a slot with no runs is left out with a note. Each `Tolerance` carries its `CostSource` (fixed, old spread, or old spread missing: no old brief has two accepted runs, so 0 and a kill-line note); report.md prints it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
-- `report.rs`: `report.md` and `report.json`, byte-stable for the same input.
+- `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
+  the brief id up to its last `-`).
 - `runner.rs`: `Harness` and `Acceptance` traits, the run plan (arm order alternates by brief), the split guard (tuning vs measurement), `run_briefs` (a failed run is a record; `check_plan` and `run_one` are its two halves), the run directory (`save_record` for one record, whole and never over another; `read_records` reads a pass back and refuses anything it cannot count).
 
 - `caller.rs`: `Recording<C>` and `Replaying<C>`, decorators over a core `ModelCaller`: record every call as a cassette entry; replay in order with a byte-for-byte request match (a mismatch names the field). Streams are kept as the assembled message; a failure keeps its status class.
