@@ -206,6 +206,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             acceptance: "structural".into(),
             fault: None,
             no_change_ok: false,
+            expect: Vec::new(),
         })
         .collect()
 }
@@ -418,6 +419,29 @@ fn the_pb3_configuration_measures_the_ladder_beside_both_of_its_rungs() {
     }
     // Every held-out brief allows every slot the pass runs.
     for b in parse_brief_set(HELDOUT).unwrap() {
+        for s in &c.slots {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
+}
+
+#[test]
+fn the_pb2f_configuration_runs_the_v4_set_on_the_cached_harness_within_its_caps() {
+    const PB2F: &str = include_str!("../../../evals/vyasa/pb2f-run.json");
+    const V4: &str = include_str!("../../../evals/vyasa/heldout-v4.jsonl");
+    let c = RunConfig::from_json(PB2F).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (3, ["new-cache".to_owned()].as_slice())
+    );
+    let slots: Vec<&str> = c.slots.iter().map(|s| s.slot.as_str()).collect();
+    assert_eq!(slots, ["strong", "cheap-tools", "ladder"]);
+    for b in parse_brief_set(V4).unwrap() {
         for s in &c.slots {
             assert!(
                 b.allowed_models.contains(&s.slot),

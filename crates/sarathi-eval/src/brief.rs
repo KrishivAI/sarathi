@@ -6,9 +6,11 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-/// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`). It reads this version and
-/// every one before.
-pub const BRIEF_SET_VERSION: u32 = 3;
+use crate::expect::Expect;
+
+/// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`). It
+/// reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 4;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +46,10 @@ pub struct Brief {
     /// already has), so a run that makes no edit and says why is accepted. Version 3; false when absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_change_ok: bool,
+    /// The brief's own rules ([`Expect`]): what the result must hold for the brief to count as done, checked after
+    /// the acceptance check's general rules. Version 4; none when absent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expect: Vec<Expect>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,6 +104,10 @@ impl Brief {
         if self.acceptance.trim().is_empty() {
             return Err(format!("brief `{}` names no acceptance check", self.id));
         }
+        for (i, e) in self.expect.iter().enumerate() {
+            e.validate()
+                .map_err(|why| format!("brief `{}`, rule {i}: {why}", self.id))?;
+        }
         Ok(())
     }
 }
@@ -127,6 +137,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
         })?;
         b.check()
             .map_err(|message| BriefError::BadBrief { line, message })?;
+        if header.sarathi_brief_set < 4 && !b.expect.is_empty() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`expect` came in brief set version 4; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -175,6 +194,7 @@ mod tests {
             acceptance: "structural".into(),
             fault: None,
             no_change_ok: false,
+            expect: Vec::new(),
         }
     }
 
@@ -232,8 +252,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":4}"),
-            Err(BriefError::Version(4))
+            parse_brief_set("{\"sarathi_brief_set\":5}"),
+            Err(BriefError::Version(5))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

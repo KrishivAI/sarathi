@@ -2,7 +2,7 @@
 //! The structural acceptance check ([`Structural`]): the proposal changed something through a valid operation (or, on
 //! a brief whose `no_change_ok` is set, issued no operation and said why), the
 //! host's validator reports no error on the result, every required section is still there, and every text colour pair
-//! has enough contrast.
+//! has enough contrast. Then the brief's own rules ([`crate::expect::Expect`], brief set version 4) must hold.
 //!
 //! The check knows nothing about a host's page format. A harness reports those facts as a [`Proposal`] and puts its
 //! JSON in [`HarnessOutput::artifact`]; both harnesses of a comparison must fill it with the same host code, so the
@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::brief::Brief;
 use crate::runner::{Acceptance, HarnessOutput};
 
-/// The [`Proposal`] format version this crate writes (2 added `no_change_reason`). It reads this version and the one
-/// before.
-pub const PROPOSAL_VERSION: u32 = 2;
+/// The [`Proposal`] format version this crate writes (2 added `no_change_reason`, 3 added `tokens`). It reads this
+/// version and every one before.
+pub const PROPOSAL_VERSION: u32 = 3;
 
 /// The name a brief's `acceptance` field gives the structural check.
 pub const STRUCTURAL: &str = "structural";
@@ -42,6 +42,10 @@ pub struct Proposal {
     /// cut off, or the host does not report it. A version-1 proposal that carries it is refused as unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_change_reason: Option<String>,
+    /// The host's final token set as JSON, which a brief's `token` rules point into. Version 3; absent when the host
+    /// does not report it (a `token` rule then fails). A version-2 or older proposal that carries it is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<serde_json::Value>,
 }
 
 /// The contrast of one text colour on its background.
@@ -97,6 +101,14 @@ pub enum Rejection {
         /// Its reported ratio.
         ratio: f64,
     },
+    /// A rule of the brief's own does not hold.
+    #[error("rule {rule} of the brief does not hold: {why}")]
+    Expectation {
+        /// The rule's index in the brief's `expect`.
+        rule: usize,
+        /// What the rule found instead.
+        why: String,
+    },
 }
 
 /// The structural acceptance check.
@@ -138,6 +150,12 @@ impl Structural {
                 p.proposal
             )));
         }
+        if p.proposal < 3 && p.tokens.is_some() {
+            return Err(Rejection::Unreadable(format!(
+                "version {} has no `tokens` (they came in version 3)",
+                p.proposal
+            )));
+        }
         if out.valid_ops == 0 {
             if !brief.no_change_ok || out.total_ops > 0 {
                 return Err(Rejection::NoValidOp);
@@ -171,6 +189,10 @@ impl Structural {
                 pair: c.pair.clone(),
                 ratio: c.ratio,
             });
+        }
+        for (rule, e) in brief.expect.iter().enumerate() {
+            e.holds(&p)
+                .map_err(|why| Rejection::Expectation { rule, why })?;
         }
         Ok(())
     }

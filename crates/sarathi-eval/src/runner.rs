@@ -451,6 +451,7 @@ mod tests {
             acceptance: "a".into(),
             fault: None,
             no_change_ok: false,
+            expect: Vec::new(),
         }
     }
 

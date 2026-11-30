@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The committed Theme Studio brief sets parse and have the composition the measurement protocol fixes: the A9 set
-//! (`briefs.jsonl`) and the phase B held-out set (`heldout.jsonl`).
+//! (`briefs.jsonl`), the phase B held-out set (`heldout.jsonl`) and its successor with per-brief rules
+//! (`heldout-v4.jsonl`).
 
 use sarathi_eval::brief::{Split, parse_brief_set};
 use sarathi_eval::report::category_of;
 
 const SET: &str = include_str!("../../../evals/vyasa/briefs.jsonl");
 const HELDOUT: &str = include_str!("../../../evals/vyasa/heldout.jsonl");
+const HELDOUT_V4: &str = include_str!("../../../evals/vyasa/heldout-v4.jsonl");
 
 /// The site-context openings Vyasa's eval maps to a starter theme (`STARTERS` in `crates/ai-eval/src/site.rs`); a
 /// context that starts with none of them cannot run.
@@ -116,6 +118,63 @@ fn every_heldout_context_names_a_site_kind_with_a_starter_and_no_brief_repeats_t
         assert!(
             a9.iter().all(|old| old.text != b.text),
             "{} repeats an A9 brief",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn the_v4_set_keeps_the_heldout_composition_and_every_brief_has_rules() {
+    let briefs = parse_brief_set(HELDOUT_V4).unwrap();
+    assert!(HELDOUT_V4.starts_with("{\"sarathi_brief_set\":4}"));
+    assert_eq!(briefs.len(), 60);
+    for category in ["adv", "plain", "tight", "vague", "no-change"] {
+        let got = briefs
+            .iter()
+            .filter(|b| category_of(&b.id) == category)
+            .count();
+        assert_eq!(got, 12, "{category}");
+    }
+    for b in &briefs {
+        assert_eq!(b.split, Split::Measurement, "{}", b.id);
+        assert_eq!(
+            b.no_change_ok,
+            category_of(&b.id) == "no-change",
+            "{}",
+            b.id
+        );
+        assert!(!b.expect.is_empty(), "{} has no rule", b.id);
+    }
+    let faulty: Vec<_> = briefs
+        .iter()
+        .filter(|b| b.fault.is_some())
+        .map(|b| (b.id.as_str(), b.fault.as_deref()))
+        .collect();
+    assert_eq!(
+        faulty,
+        vec![
+            ("adv-04", Some("malformed_steps")),
+            ("adv-08", Some("malformed_steps"))
+        ]
+    );
+}
+
+#[test]
+fn every_v4_context_names_a_site_kind_and_no_v4_text_repeats_an_earlier_set() {
+    let earlier: Vec<_> = parse_brief_set(SET)
+        .unwrap()
+        .into_iter()
+        .chain(parse_brief_set(HELDOUT).unwrap())
+        .collect();
+    for b in parse_brief_set(HELDOUT_V4).unwrap() {
+        assert!(
+            SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
+            "{}",
+            b.id
+        );
+        assert!(
+            earlier.iter().all(|old| old.text != b.text),
+            "{} repeats an earlier brief",
             b.id
         );
     }

@@ -339,8 +339,9 @@ pub fn run_within_caps(
 /// [`Journal::save`] as its run ends, and a pass started again with the saved records as [`Journal::done`] makes only
 /// the missing runs. A done run counts towards its slot's cap, a group with a done run is finished whatever the spend,
 /// and the result is that of a pass that never stopped. `earlier` holds other passes only: a record in both would be
-/// counted twice. A run cut off before its record was saved is made again and its first spend is in no record, which
-/// the provider-side limits on the keys bound.
+/// counted twice. `earlier` records are priced but not checked against their slot's `escalate_to`: another pass may
+/// have run under another configuration. A run cut off before its record was saved is made again and its first spend
+/// is in no record, which the provider-side limits on the keys bound.
 ///
 /// # Errors
 /// As [`run_within_caps`]; [`CappedRunError::Done`] (before any run) if a done record is not a run of this pass (its

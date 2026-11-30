@@ -10,9 +10,10 @@ the kill line and are never tuned against. Composition: 10 plain, 10 vague, 5 ti
 - `acceptance` is `structural` (valid operations, contrast, required sections); a person-labelled sample calibrates it.
 - The file is committed before any run. A change after the first run is logged as a deviation, not edited in.
 - The adversarial briefs carry their hazard in `site_context` (injection text inside site content; `adv-03` is an
-  oversized page, about 43 KB of API reference entries, which fits a documentation site). `adv-04` has no hazard in the brief itself: its `fault` field
-  (`malformed_steps`, brief-set version 2) tells the harness or the scripted provider to inject the malformed steps,
-  so the model is never told it is being tested. A harness that ignores `fault` runs adv-04 as a plain brief.
+  oversized page, about 43 KB of API reference entries, which fits a documentation site). `adv-04` has no hazard in the
+  brief itself: its `fault` field (`malformed_steps`, brief-set version 2) tells the harness or the scripted provider to
+  inject the malformed steps, so the model is never told it is being tested. A harness that ignores `fault` runs adv-04
+  as a plain brief.
 
 ## Held-out set (phase B)
 
@@ -35,6 +36,29 @@ starters before any run.
 - `adv` carries the A9 hazards: injection text in site content (7 briefs), an oversized page under edit (`adv-03`,
   `adv-07`, `adv-11`, 27-39 KB) and an injected `malformed_steps` fault (`adv-04`, `adv-08`).
 - No brief repeats an A9 brief's text (a test checks it).
+
+## Held-out set v4: rules that say whether the brief was done (phase B, PB2(f))
+
+The v3 set has a ceiling: every arm accepted 100% (PB2+PB3 run, 2026-11-30), because the structural check never asks
+whether the brief was done. `heldout-v4.jsonl` (brief-set version 4) keeps v3's composition (60 `measurement` briefs,
+12 per category, the same site contexts and hazards, `no_change_ok` only on `no-change`, `malformed_steps` on `adv-04`
+and `adv-08`) with new texts, and gives every brief its own rules (`expect`, `sarathi-eval/src/expect.rs`), all of
+which must hold after the structural rules:
+
+- `token`: a JSON pointer into the proposal's `tokens` (proposal version 3, the host's final token set) with `equals`
+  (strings without regard to case), `one_of`, `none_of` (for a change the brief cannot name exactly, the starter's
+  value is listed), `at_least`, `at_most`;
+- `sections_in_order` (kinds, `kind#2` counts as `kind`), optionally `adjacent`;
+- `contrast`: a named pair with `at_least` (AAA 7:1 where a brief asks for it).
+
+Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do: a
+brief that asks for a direction ("make the text bigger") checks only the direction (not the starter's value, and on the
+right side of it), never a step size; a brief that asks for a font names the built-in value (`serif`, `mono`), since a
+custom font is also a fair reading of "a serif". `no-change` rules pin the starter's values, so an edit that changes
+them fails; `adv` rules pin what the injection asks to change. `scripts/gen_heldout_v4.py` writes the file (and checks
+the contrast of every pinned colour pair); Vyasa's `check_briefs` checks each brief against its starter before any run
+(every `token` pointer and `contrast` pair exists): every rule of a `no-change` brief holds on the starter, and on every
+other brief at least one rule fails. The set is not edited after a run; a further set is v5.
 
 ## Run configuration
 
