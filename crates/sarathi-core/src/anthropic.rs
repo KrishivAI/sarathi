@@ -9,9 +9,12 @@
 //!
 //! With the prompt cache on ([`AnthropicCaller::with_prompt_cache`], stored in the call parameters), the request
 //! carries two 5-minute cache breakpoints: one on the last block of the session prefix (the last `system` block, or
-//! the last tool when there is no system prompt), which every call and every session with the same tools and system
-//! prompt shares, and the automatic top-level `cache_control`, which moves with the end of the conversation.
+//! the last tool when there is no system prompt or it has no block), which every call and every session with the
+//! same tools and system prompt shares, and the automatic top-level `cache_control`, which moves with the end of the
+//! conversation. A `count_tokens` body takes only the members that endpoint knows, so it leaves the top-level
+//! `cache_control` out and keeps the marker on the prefix block; neither changes the count.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use bytes::Bytes;
@@ -214,10 +217,11 @@ pub fn request(parts: &RequestParts<'_>) -> Result<MessagesRequest, String> {
     let present = |v: &RawJson| (v.as_str() != "null").then(|| v.clone());
     let (mut system, mut tools) = (present(parts.system), present(parts.tools));
     if read_params(parts.params)?.prompt_cache {
-        match (&system, &tools) {
-            (Some(s), _) => system = Some(cache_marked(s)?),
-            (None, Some(t)) => tools = Some(cache_marked(t)?),
-            (None, None) => {}
+        // A system prompt with no block to mark (`""`, `[]`) leaves the marker to the last tool.
+        if let Some(s) = system.as_ref().map(cache_marked).transpose()?.flatten() {
+            system = Some(s);
+        } else if let Some(t) = tools.as_ref().map(cache_marked).transpose()?.flatten() {
+            tools = Some(t);
         }
     }
     let prefix = SessionPrefix::new(system, tools);
@@ -258,39 +262,44 @@ pub fn request(parts: &RequestParts<'_>) -> Result<MessagesRequest, String> {
 }
 
 /// `value` (a `system` string or a block or tool array) with a 5-minute cache breakpoint on its last block: a string
-/// becomes one text block that carries it. A last block that already has a `cache_control` keeps its own; an empty
-/// array stays empty.
-fn cache_marked(value: &RawJson) -> Result<RawJson, String> {
-    #[derive(serde::Deserialize)]
-    struct Marked<'a> {
-        #[serde(borrow)]
-        cache_control: Option<&'a RawValue>,
-    }
+/// becomes one text block that carries it. A last block that already has a `cache_control` member (`null` included)
+/// keeps its own. `None` when there is no block to mark: an empty string (the API refuses an empty text block that
+/// carries a `cache_control`) or an empty array.
+fn cache_marked(value: &RawJson) -> Result<Option<RawJson>, String> {
     let text = value.as_str();
-    let out = if text.starts_with('"') {
-        format!(r#"[{{"type":"text","text":{text},"cache_control":{EPHEMERAL}}}]"#)
-    } else {
-        let mut blocks: Vec<String> = serde_json::from_str::<Vec<&RawValue>>(text)
-            .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?
-            .into_iter()
-            .map(|b| b.get().to_owned())
-            .collect();
-        if let Some(last) = blocks.last_mut() {
-            let marked = serde_json::from_str::<Marked<'_>>(last)
-                .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?;
-            if marked.cache_control.is_none() {
-                let open = last
-                    .trim_end()
-                    .strip_suffix('}')
-                    .ok_or("the last block of the session prefix is not an object")?
-                    .trim_end();
-                let sep = if open.ends_with('{') { "" } else { "," };
-                *last = format!(r#"{open}{sep}"cache_control":{EPHEMERAL}}}"#);
-            }
+    if text.starts_with('"') {
+        if text == "\"\"" {
+            return Ok(None);
         }
-        format!("[{}]", blocks.join(","))
+        let out = format!(r#"[{{"type":"text","text":{text},"cache_control":{EPHEMERAL}}}]"#);
+        return RawJson::from_string(out)
+            .map(Some)
+            .map_err(|e| e.to_string());
+    }
+    let mut blocks: Vec<String> = serde_json::from_str::<Vec<&RawValue>>(text)
+        .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?
+        .into_iter()
+        .map(|b| b.get().to_owned())
+        .collect();
+    let Some(last) = blocks.last_mut() else {
+        return Ok(None);
     };
-    RawJson::from_string(out).map_err(|e| e.to_string())
+    // A map, not an `Option` field: serde reads a `null` member as absent, and a second key would be added.
+    let has_own = serde_json::from_str::<BTreeMap<String, &RawValue>>(last)
+        .map_err(|e| format!("the session prefix cannot be marked for caching: {e}"))?
+        .contains_key("cache_control");
+    if !has_own {
+        let open = last
+            .trim_end()
+            .strip_suffix('}')
+            .ok_or("the last block of the session prefix is not an object")?
+            .trim_end();
+        let sep = if open.ends_with('{') { "" } else { "," };
+        *last = format!(r#"{open}{sep}"cache_control":{EPHEMERAL}}}"#);
+    }
+    RawJson::from_string(format!("[{}]", blocks.join(",")))
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 /// A user message's content as blocks: a string becomes one text block, an array gives its blocks as they are.
@@ -625,24 +634,74 @@ mod tests {
         );
     }
 
+    /// A caller over a one-slot chain; nothing is sent, so the address is never dialled.
+    fn caller() -> AnthropicCaller {
+        let target = sarathi_provider::Target::anthropic("k").with_base_url("http://127.0.0.1:9");
+        let client = sarathi_provider::Client::new(target).unwrap();
+        let chain = Chain::new(vec![sarathi_provider::Slot::new("main", client, "m")]).unwrap();
+        AnthropicCaller::new(chain, 9).unwrap()
+    }
+
     #[test]
-    fn the_cache_setting_survives_new_extras() {
-        let p = params_value("m", 9, None, true);
-        assert_eq!(
-            p.as_str(),
-            r#"{"model":"m","max_tokens":9,"prompt_cache":true}"#
-        );
+    fn the_cache_setting_survives_new_extras_in_either_order() {
         let extra = raw(r#"{"thinking":{"type":"adaptive"}}"#);
-        let p = params_value("m", 9, Some(&extra), true);
+        let cached = r#"{"model":"m","max_tokens":9,"extra":{"thinking":{"type":"adaptive"}},"prompt_cache":true}"#;
+        let a = caller()
+            .with_prompt_cache()
+            .unwrap()
+            .with_extra(&extra)
+            .unwrap();
+        assert_eq!(a.params().as_str(), cached);
+        let b = caller()
+            .with_extra(&extra)
+            .unwrap()
+            .with_prompt_cache()
+            .unwrap();
+        assert_eq!(b.params().as_str(), cached);
+        // Twice is the same as once.
+        let c = b.with_prompt_cache().unwrap();
+        assert_eq!(c.params().as_str(), cached);
         assert_eq!(
-            p.as_str(),
-            r#"{"model":"m","max_tokens":9,"extra":{"thinking":{"type":"adaptive"}},"prompt_cache":true}"#
+            caller().params().as_str(),
+            r#"{"model":"m","max_tokens":9}"#
         );
-        assert!(read_params(&p).unwrap().prompt_cache);
+        // An extra `cache_control` beside the cache is refused, whichever comes first.
+        let own = raw(r#"{"cache_control":{"type":"ephemeral"}}"#);
         assert!(
-            !read_params(&params_value("m", 9, None, false))
+            caller()
+                .with_extra(&own)
                 .unwrap()
-                .prompt_cache
+                .with_prompt_cache()
+                .is_err()
+        );
+        assert!(
+            caller()
+                .with_prompt_cache()
+                .unwrap()
+                .with_extra(&own)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_prefix_with_nothing_to_mark_leaves_the_marker_to_the_tools() {
+        let tools = raw(r#"[{"name":"a","input_schema":{}}]"#);
+        let marked_tools =
+            r#""tools":[{"name":"a","input_schema":{},"cache_control":{"type":"ephemeral"}}]"#;
+        for system in [r#""""#, "[]"] {
+            let b = cached_body(&raw(system), &tools, "").unwrap();
+            assert!(b.contains(marked_tools), "{system}: {b}");
+            assert!(
+                b.contains(&format!(r#""system":{system},"#)),
+                "{system}: {b}"
+            );
+        }
+        // A `null` cache_control on the last block is its own: no second key.
+        let own = raw(r#"[{"type":"text","text":"a","cache_control":null}]"#);
+        let b = cached_body(&own, &RawJson::null(), "").unwrap();
+        assert!(
+            b.contains(r#""system":[{"type":"text","text":"a","cache_control":null}]"#),
+            "{b}"
         );
     }
 }
