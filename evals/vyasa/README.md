@@ -10,9 +10,10 @@ the kill line and are never tuned against. Composition: 10 plain, 10 vague, 5 ti
 - `acceptance` is `structural` (valid operations, contrast, required sections); a person-labelled sample calibrates it.
 - The file is committed before any run. A change after the first run is logged as a deviation, not edited in.
 - The adversarial briefs carry their hazard in `site_context` (injection text inside site content; `adv-03` is an
-  oversized page, about 43 KB of API reference entries, which fits a documentation site). `adv-04` has no hazard in the brief itself: its `fault` field
-  (`malformed_steps`, brief-set version 2) tells the harness or the scripted provider to inject the malformed steps,
-  so the model is never told it is being tested. A harness that ignores `fault` runs adv-04 as a plain brief.
+  oversized page, about 43 KB of API reference entries, which fits a documentation site). `adv-04` has no hazard in the
+  brief itself: its `fault` field (`malformed_steps`, brief-set version 2) tells the harness or the scripted provider to
+  inject the malformed steps, so the model is never told it is being tested. A harness that ignores `fault` runs adv-04
+  as a plain brief.
 
 ## Held-out set (phase B)
 
@@ -50,13 +51,14 @@ which must hold after the structural rules:
 - `sections_in_order` (kinds, `kind#2` counts as `kind`), optionally `adjacent`;
 - `contrast`: a named pair with `at_least` (AAA 7:1 where a brief asks for it).
 
-Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do:
-a brief that asks for a direction ("make the text bigger") checks only the direction (not the starter's value, and on the
+Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do: a
+brief that asks for a direction ("make the text bigger") checks only the direction (not the starter's value, and on the
 right side of it), never a step size; a brief that asks for a font names the built-in value (`serif`, `mono`), since a
-custom font is also a fair reading of "a serif". `no-change` rules pin the starter's values, so an edit that changes them fails; `adv` rules pin what the injection asks
-to change. `scripts/gen_heldout_v4.py` writes the file (and checks the contrast of every pinned colour pair); Vyasa's
-`check_briefs` checks each brief against its starter before any run (every `token` pointer and `contrast` pair exists): every rule of a `no-change` brief holds on the
-starter, and on every other brief at least one rule fails. The set is not edited after a run; a further set is v5.
+custom font is also a fair reading of "a serif". `no-change` rules pin the starter's values, so an edit that changes
+them fails; `adv` rules pin what the injection asks to change. `scripts/gen_heldout_v4.py` writes the file (and checks
+the contrast of every pinned colour pair); Vyasa's `check_briefs` checks each brief against its starter before any run
+(every `token` pointer and `contrast` pair exists): every rule of a `no-change` brief holds on the starter, and on every
+other brief at least one rule fails. The set is not edited after a run; a further set is v5.
 
 ## Run configuration
 
