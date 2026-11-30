@@ -17,8 +17,10 @@ unless a caller passes a live provider explicitly.
   saves each record and writes the reports; the measurement starts only after a smoke run whose finished runs, projected,
   are within every cap.
 - A pass takes its `Acceptance` check in `prepare` and refuses a brief set naming a check it does not `handle`.
-- `structural.rs`: the `Structural` acceptance check over the host-written `Proposal` artifact (valid operation, no
-  validator error, required sections kept, contrast).
+- `structural.rs`: the `Structural` acceptance check over the host-written `Proposal` artifact (valid operation, or a
+  stated no-change on a `no_change_ok` brief; no validator error, required sections kept, contrast).
+- `examples/rescore.rs`: re-score a finished measurement offline with the current structural check (records +
+  host artifacts, chosen briefs as `no_change_ok`); the baseline must reproduce every recorded verdict.
 - `killline.rs`: the kill-line rule as one pure function; the tolerance is an input.
 - `measure.rs`: a `CappedRun` to its `Report`: stats per arm (slots, then harnesses, in configuration order), the kill
   line over the old/new pair of each slot under a `Judging` rule stated before the run (old, new, strong slot, cost
