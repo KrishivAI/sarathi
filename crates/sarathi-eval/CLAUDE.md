@@ -14,7 +14,8 @@ unless a caller passes a live provider explicitly.
   group; earlier records count; arms are `<harness>.<slot>`; `CappedRun::stopped` goes to `Report::stopped` and
   `ArmPair::stopped`). A pass that spends money uses `run_within_caps_journaled` with a `Journal`: every record is
   saved as its run ends and a restarted pass takes the saved ones as `done`, so only the missing runs are made.
-- `pass.rs`: `Pass`, one pass that spends money (`PassKind` smoke, tuning round, measurement) over one root that holds
+- `pass.rs`: `Pass`, one pass that spends money (`PassKind` smoke, tuning round, measurement; a measurement's
+  `judging` is `None` when its row's rule is not an old/new pair, and the report then has no kill line) over one root that holds
   every pass's records: earlier spend is read from disk, `prepare` is the dry run (`Summary`), `run` locks the root,
   saves each record and writes the reports; the measurement starts only after a smoke run whose finished runs, projected,
   are within every cap.
