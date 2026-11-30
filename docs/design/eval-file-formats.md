@@ -5,7 +5,7 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 
 ## Brief set (`*.jsonl`)
 
-- Line 1 is the header `{"sarathi_brief_set": 2}`; every further line is one brief. Written version: `BRIEF_SET_VERSION`.
+- Line 1 is the header `{"sarathi_brief_set": 3}`; every further line is one brief. Written version: `BRIEF_SET_VERSION`.
 - Brief fields: `id` (unique, a plain path component), `split` (`tuning` | `measurement`), `site_context`, `text`,
   `allowed_models` (the *slots* a brief may run on, such as `strong`; not model ids), `acceptance` (name of the check), and from version 2 an optional `fault` (a fault the harness must inject, e.g.
   `malformed_steps`), and from version 3 an optional `no_change_ok` (true when the starter check found that leaving the
@@ -55,7 +55,7 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 
 - One JSON object: `proposal` (2, `PROPOSAL_VERSION`), `errors`, `required_sections`, `sections`, `contrast`
   (`pair`, `ratio`), and from version 2 an optional `no_change_reason` (the run's final answer when it issued no
-  operation). Version 1 still reads; unknown fields and any other version are refused, and a refused artifact is a run
+  operation and finished, not cut off by a step or budget cap). Version 1 still reads, without `no_change_reason`; unknown fields and any other version are refused, and a refused artifact is a run
   not accepted.
 - Accepted: at least one valid operation (or, on a brief with `no_change_ok`, no operation issued at all and a
   non-blank `no_change_reason`; the other rules then apply to the unchanged site), no error, at least one required section and none missing, at least one

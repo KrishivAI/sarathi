@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       vyasa_ref:
-        description: "vyasa-cms/vyasa ref whose ai-eval runs the briefs"
+        description: "vyasa-cms/vyasa branch whose ai-eval runs the briefs (a branch name only: no tag, SHA or pull ref, so no fork's code gets the key)"
         default: main
       live:
         description: "call the provider (false: dry run, no spend)"
@@ -48,16 +48,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.HAS_KEY == 'true'
         with: { persist-credentials: false, path: sarathi }
+      # Only a branch of vyasa-cms/vyasa runs with the key: `refs/pull/N/head` and a fork commit's SHA also resolve
+      # in that public repository, so anything that is not a plain name under `refs/heads/` there is refused.
+      - name: Check the Vyasa ref is a branch
+        id: vyasa
+        if: env.HAS_KEY == 'true'
+        run: |
+          if ! [[ "$VYASA_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$VYASA_REF" == refs/* ]] || [[ "$VYASA_REF" == *..* ]]; then
+            echo "::error::vyasa_ref must be a plain branch name of vyasa-cms/vyasa"
+            exit 1
+          fi
+          if ! git ls-remote --exit-code --heads https://github.com/vyasa-cms/vyasa "refs/heads/$VYASA_REF" > /dev/null; then
+            echo "::error::vyasa_ref '$VYASA_REF' is not a branch of vyasa-cms/vyasa"
+            exit 1
+          fi
+          echo "ref=refs/heads/$VYASA_REF" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.HAS_KEY == 'true'
-        with: { persist-credentials: false, repository: vyasa-cms/vyasa, ref: "${{ env.VYASA_REF }}", path: vyasa }
+        with: { persist-credentials: false, repository: vyasa-cms/vyasa, ref: "${{ steps.vyasa.outputs.ref }}", path: vyasa }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: env.HAS_KEY == 'true'
         with: { toolchain: "1.99" }
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: env.HAS_KEY == 'true'
         with: { workspaces: vyasa }
-      # Vyasa pins Sarathi by rev; the patch builds its ai-eval on this checkout instead.
+      # Vyasa pins Sarathi by rev; the patch builds its ai-eval on this checkout instead. The list must name every
+      # Sarathi crate Vyasa depends on: a missing one is built twice (the pinned and the patched copy) and the build
+      # fails with type errors between the two.
       - name: Build ai-eval on this Sarathi
         if: env.HAS_KEY == 'true'
         working-directory: vyasa
@@ -69,6 +86,7 @@ jobs:
           cargo build --release -p vyasa-ai-eval --bin ai-eval "${patch[@]}"
           echo "VYASA_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Measure (cheap model, held-out set)
+        id: measure
         if: env.HAS_KEY == 'true'
         env:
           VYASA_AI_ANTHROPIC_KEY: ${{ secrets.SARATHI_NIGHTLY_ANTHROPIC_KEY }}
@@ -82,29 +100,46 @@ jobs:
             --config sarathi/evals/vyasa/nightly-run.json --briefs sarathi/evals/vyasa/heldout.jsonl \
             --root "$out/root" --artifacts "$out/artifacts" --date "$(date -u +%F)" \
             --cost-tolerance old-spread "${live[@]}" > "$out/measure.log" 2>&1 || rc=$?
-          leak=$(grep -r -l -F -- "$VYASA_AI_ANTHROPIC_KEY" "$out" | wc -l)
-          auth=$(grep -r -l -i -E 'x-api-key|authorization:' "$out" | wc -l)
-          echo "rc=$rc files_with_key=$leak files_with_auth_header=$auth"
-          if [ "$leak" != 0 ] || [ "$auth" != 0 ]; then
-            echo "::error::the run output holds a key or an auth header; nothing is uploaded"
+          # grep exits 0 on a hit, 1 when clean and 2 on an error: only 1 is clean, so a failed scan uploads nothing.
+          scan() {
+            local st=0
+            grep -r -q "$@" "$out" || st=$?
+            case "$st" in
+              0) echo hit ;;
+              1) echo clean ;;
+              *) echo error ;;
+            esac
+          }
+          leak=$(scan -F -- "$VYASA_AI_ANTHROPIC_KEY")
+          auth=$(scan -i -E 'x-api-key|authorization:')
+          echo "rc=$rc key=$leak auth_header=$auth"
+          if [ "$leak" != clean ] || [ "$auth" != clean ]; then
+            echo "::error::the run output holds a key or an auth header, or could not be scanned; nothing is uploaded"
             rm -rf "$out"
             exit 1
           fi
+          # Only what passed the scan is uploaded, from its own directory, and only once the scan has run.
+          up="$RUNNER_TEMP/upload"
+          mkdir -p "$up"
+          cp "$out/measure.log" "$up/"
+          if [ -d "$out/root" ]; then
+            (cd "$out" && find root \( -name report.json -o -name report.md \) -exec cp --parents {} "$up/" \;)
+          fi
+          echo "scanned=true" >> "$GITHUB_OUTPUT"
           tail -40 "$out/measure.log"
           {
             echo "## Nightly cheap arm $(date -u +%F)"
             echo "Sarathi \`$GITHUB_SHA\`, Vyasa \`$VYASA_SHA\`, live=$LIVE, ai-eval rc=$rc"
             echo
-            find "$out/root" -name report.md -exec cat {} \;
+            if [ -d "$out/root" ]; then
+              find "$out/root" -name report.md -exec cat {} \;
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && env.HAS_KEY == 'true'
+        if: always() && env.HAS_KEY == 'true' && steps.measure.outputs.scanned == 'true'
         with:
           name: nightly-cheap-arm
-          path: |
-            ${{ runner.temp }}/eval/root/**/report.json
-            ${{ runner.temp }}/eval/root/**/report.md
-            ${{ runner.temp }}/eval/measure.log
+          path: ${{ runner.temp }}/upload
           if-no-files-found: ignore
           retention-days: 30

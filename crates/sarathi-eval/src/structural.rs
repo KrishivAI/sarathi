@@ -37,8 +37,9 @@ pub struct Proposal {
     pub sections: Vec<String>,
     /// The contrast of each text colour pair of the result.
     pub contrast: Vec<Contrast>,
-    /// The run's final answer when it issued no operation: why it left the site as it is. Version 2; absent when the
-    /// run changed something or the host does not report it.
+    /// The run's final answer when it issued no operation and finished (not cut off by a step or budget cap, whose
+    /// stock reply is no reason): why it left the site as it is. Version 2; absent when the run changed something, was
+    /// cut off, or the host does not report it. A version-1 proposal that carries it is refused as unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_change_reason: Option<String>,
 }
@@ -128,6 +129,12 @@ impl Structural {
         if p.proposal == 0 || p.proposal > PROPOSAL_VERSION {
             return Err(Rejection::Unreadable(format!(
                 "version {}, this crate reads 1 to {PROPOSAL_VERSION}",
+                p.proposal
+            )));
+        }
+        if p.proposal < 2 && p.no_change_reason.is_some() {
+            return Err(Rejection::Unreadable(format!(
+                "version {} has no `no_change_reason` (it came in version 2)",
                 p.proposal
             )));
         }
