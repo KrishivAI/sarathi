@@ -121,11 +121,12 @@ pub fn report(
     });
     Ok(Report {
         date: date.to_owned(),
-        arms,
         prices,
         kill_line,
         deviations,
         stopped: run.stopped_slots(),
+        categories: crate::report::categories(&arms),
+        arms,
     })
 }
 

@@ -10,7 +10,7 @@ use sarathi_eval::config::{
     CappedRun, CappedRunError, ConfigError, Journal, RunConfig, run_within_caps,
     run_within_caps_journaled,
 };
-use sarathi_eval::metrics::{Purpose, RunRecord, TokenUsage};
+use sarathi_eval::metrics::{Escalation, Purpose, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 use sarathi_eval::runner::{
     Acceptance, Arm, Harness, HarnessError, HarnessOutput, RunnerError, read_records, record_path,
     save_record,
@@ -59,6 +59,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             allowed_models: vec!["strong".into()],
             acceptance: "structural".into(),
             fault: None,
+            no_change_ok: false,
         })
         .collect()
 }
@@ -338,7 +339,7 @@ fn a_file_that_is_not_a_whole_record_in_its_place_is_an_error_not_skipped() {
     let r = record().unwrap();
     let good = serde_json::to_string(&r).unwrap();
     let mut newer = r.clone();
-    newer.version = 2;
+    newer.version = RUN_RECORD_VERSION + 1;
     let mut zero = r.clone();
     zero.version = 0;
     let mut moved = r.clone();
@@ -370,4 +371,114 @@ fn a_file_that_is_not_a_whole_record_in_its_place_is_an_error_not_skipped() {
         assert!(e.to_string().contains(file), "{why}: {e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+fn escalation(model: &str) -> Escalation {
+    Escalation {
+        model: model.into(),
+        reason: "missing section".into(),
+        usage: TokenUsage {
+            input_tokens: 1_000,
+            ..TokenUsage::default()
+        },
+        steps: 1,
+        wall_ms: 5,
+    }
+}
+
+#[test]
+fn a_record_is_written_as_version_2_and_a_version_1_record_still_reads() {
+    let r = record().unwrap();
+    assert_eq!((r.version, RUN_RECORD_VERSION), (2, 2));
+    let dir = temp("versions");
+    save_record(&dir, DATE, &r).unwrap();
+    let path = record_path(&dir, DATE, &r);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"version\": 2"), "{text}");
+    assert!(
+        !text.contains("escalation"),
+        "no second rung, no field: {text}"
+    );
+    // A version-1 record as a crate before the ladder wrote it reads unchanged.
+    let mut v1: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v1["version"] = serde_json::json!(1);
+    std::fs::write(&path, v1.to_string()).unwrap();
+    let mut want = r.clone();
+    want.version = 1;
+    assert_eq!(
+        read_records(&dir, DATE, Purpose::Measure).unwrap(),
+        std::slice::from_ref(&want)
+    );
+    // A version-1 record with `escalation` (written by the PB3 measurement build before the bump) keeps its second
+    // rung, so its spend still counts.
+    v1["escalation"] = serde_json::to_value(escalation("claude-sonnet-5-5")).unwrap();
+    std::fs::write(&path, v1.to_string()).unwrap();
+    want.escalation = Some(escalation("claude-sonnet-5-5"));
+    assert_eq!(
+        read_records(&dir, DATE, Purpose::Measure).unwrap(),
+        std::slice::from_ref(&want)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_done_record_escalated_on_a_slot_without_escalate_to_is_refused() {
+    let c = config(170).unwrap();
+    let mut r = record().unwrap();
+    r.escalation = Some(escalation("claude-sonnet-5-5"));
+    let log = RefCell::new(Vec::new());
+    let e = pass(&c, &briefs(1), &log, &[], &[r], &mut |_| Ok(())).unwrap_err();
+    assert!(
+        matches!(&e, CappedRunError::Done { why, .. } if why.contains("escalate_to")),
+        "{e}"
+    );
+    assert!(log.borrow().is_empty(), "refused before any run");
+}
+
+/// Answers once with a second rung on `model`, which its slot does not name.
+struct Escalates<'a>(&'a RefCell<Vec<String>>);
+impl Harness for Escalates<'_> {
+    fn run(&self, b: &Brief, _m: &str, run: u32) -> Result<HarnessOutput, HarnessError> {
+        self.0.borrow_mut().push(format!("run {} {run}", b.id));
+        Ok(HarnessOutput {
+            escalation: Some(Box::new(escalation("claude-sonnet-5-5"))),
+            ..HarnessOutput::default()
+        })
+    }
+}
+
+#[test]
+fn a_new_run_escalated_against_its_slot_is_saved_and_stops_the_pass() {
+    let c = config(170).unwrap();
+    let log = RefCell::new(Vec::new());
+    let harness = Escalates(&log);
+    let arms = [Arm {
+        name: RunConfig::arm_name("new", "strong"),
+        slot: "strong".into(),
+        model: c.slots[0].model.clone(),
+        harness: &harness,
+    }];
+    let saved = RefCell::new(Vec::new());
+    let e = run_within_caps_journaled(
+        &c,
+        &briefs(2),
+        &arms,
+        &Always,
+        Purpose::Measure,
+        &[],
+        Journal {
+            done: &[],
+            save: &mut |r| {
+                saved.borrow_mut().push(r.clone());
+                Ok(())
+            },
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, CappedRunError::Escalation { why, .. } if why.contains("escalate_to")),
+        "{e}"
+    );
+    assert_eq!(log.borrow().len(), 1, "no further run");
+    assert_eq!(saved.borrow().len(), 1, "the billed run is on disk");
 }

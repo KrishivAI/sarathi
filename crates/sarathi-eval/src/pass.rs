@@ -57,8 +57,10 @@ pub enum PassKind<'a> {
     /// The measurement: every measurement brief on every slot and harness, as often as the configuration says, judged
     /// by a rule fixed before the first run.
     Measure {
-        /// The kill-line rule.
-        judging: Judging<'a>,
+        /// The kill-line rule over the old and new harness; `None` for a measurement whose rule is not an old/new pair
+        /// (a row that compares arms of one harness, such as a ladder against the strong slot): the report then has no
+        /// kill line and the row's own rule, fixed before the run, is applied to `report.json`.
+        judging: Option<Judging<'a>>,
     },
 }
 
@@ -230,7 +232,7 @@ impl<'a> Pass<'a> {
         let unused = Unused;
         let arms = arms(&config, |_, _| &unused);
         check_plan(&briefs, &arms, config.runs, purpose)?;
-        done_runs(&done, &briefs, &arms, config.runs, purpose)?;
+        done_runs(&done, &briefs, &arms, &config, purpose)?;
 
         let prices = config.price_table();
         let mut spent = spent_by_slot(&earlier, &prices)?;
@@ -342,7 +344,7 @@ impl<'a> Pass<'a> {
             },
         )?;
         let judging = match &this.kind {
-            PassKind::Measure { judging } => Some(judging),
+            PassKind::Measure { judging } => judging.as_ref(),
             _ => None,
         };
         let report = measure::report(&this.config, &run, judging, date, deviations)?;
@@ -396,7 +398,9 @@ fn narrow(
         }
         PassKind::Measure { judging } => {
             // Before any spend: a rule the report would refuse afterwards.
-            measure::check(&c, judging)?;
+            if let Some(j) = judging {
+                measure::check(&c, j)?;
+            }
             (split(crate::brief::Split::Measurement), Purpose::Measure)
         }
     };

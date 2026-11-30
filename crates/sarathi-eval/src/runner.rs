@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::brief::{Brief, Split};
 pub use crate::metrics::Purpose;
-use crate::metrics::{RUN_RECORD_VERSION, RunRecord, TokenUsage};
+use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 
 /// What a harness reports for one run of one brief.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -27,6 +27,9 @@ pub struct HarnessOutput {
     pub steps: u32,
     /// Wall time in milliseconds, measured by the harness (so tests inject it).
     pub wall_ms: u64,
+    /// The second rung, when a [`crate::ladder::Ladder`] escalated: then `usage`, `steps` and `wall_ms` are the first
+    /// rung's and the artifact and op counts the second rung's. `None` from every other harness.
+    pub escalation: Option<Box<Escalation>>,
 }
 
 /// A harness could not finish a run. Whatever the run spent before it failed is reported and billed, so the error
@@ -253,6 +256,7 @@ pub fn run_one(
         steps: 0,
         wall_ms: 0,
         error: None,
+        escalation: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -262,11 +266,13 @@ pub fn run_one(
             rec.usage = out.usage;
             rec.steps = out.steps;
             rec.wall_ms = out.wall_ms;
+            rec.escalation = out.escalation.map(|e| *e);
         }
         Err(e) => {
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
+            rec.escalation = e.partial.escalation.map(|e| *e);
             rec.error = Some(e.message);
         }
     }
@@ -444,6 +450,7 @@ mod tests {
             allowed_models: vec!["new".into()],
             acceptance: "a".into(),
             fault: None,
+            no_change_ok: false,
         }
     }
 
@@ -640,6 +647,7 @@ mod tests {
             steps: 0,
             wall_ms: 0,
             error: None,
+            escalation: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -678,6 +686,7 @@ mod tests {
             steps: 0,
             wall_ms: 0,
             error: None,
+            escalation: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

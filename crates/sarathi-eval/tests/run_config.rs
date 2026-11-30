@@ -11,6 +11,8 @@ use sarathi_eval::runner::{Acceptance, Arm, Harness, HarnessError, HarnessOutput
 
 const A9: &str = include_str!("../../../evals/vyasa/a9-run.json");
 const SET: &str = include_str!("../../../evals/vyasa/briefs.jsonl");
+const NIGHTLY: &str = include_str!("../../../evals/vyasa/nightly-run.json");
+const HELDOUT: &str = include_str!("../../../evals/vyasa/heldout.jsonl");
 
 #[test]
 fn the_committed_configuration_has_three_slots_within_the_total_cap() {
@@ -47,6 +49,35 @@ fn the_committed_configuration_has_three_slots_within_the_total_cap() {
     assert_eq!(prices.models.len(), 3);
     let strong = prices.models["claude-sonnet-5-5"];
     assert!(strong.cache_write.is_some_and(|w| w > strong.input));
+}
+
+#[test]
+fn the_nightly_configuration_runs_the_cheap_model_once_per_held_out_brief_under_three_dollars() {
+    let c = RunConfig::from_json(NIGHTLY).unwrap();
+    assert_eq!(c.runs, 1);
+    assert_eq!(c.harnesses, ["old", "new"]);
+    // ai-eval judges the slot `strong`; the nightly fills it with the cheap model.
+    let slots: Vec<(&str, &str, u64, bool)> = c
+        .slots
+        .iter()
+        .map(|s| (s.slot.as_str(), s.model.as_str(), s.cap_usd, s.native_tools))
+        .collect();
+    assert_eq!(slots, [("strong", "claude-haiku-5-5", 3, true)]);
+    assert_eq!(c.total_cap_usd, 3);
+    let cheap = c.price_table().models["claude-haiku-5-5"];
+    assert!(cheap.cache_write.is_some_and(|w| w > cheap.input));
+    let set = parse_brief_set(HELDOUT).unwrap();
+    assert_eq!(
+        set.iter().filter(|b| b.split == Split::Measurement).count(),
+        60
+    );
+    for b in &set {
+        assert!(
+            b.allowed_models.iter().any(|m| m == "strong"),
+            "{} does not allow strong",
+            b.id
+        );
+    }
 }
 
 fn with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<RunConfig, ConfigError> {
@@ -100,6 +131,23 @@ fn broken_configurations_are_refused() {
             "caps over total",
             Box::new(|v: &mut serde_json::Value| v["total_cap_usd"] = json!(209)),
         ),
+        (
+            "escalates to an unknown slot",
+            Box::new(|v: &mut serde_json::Value| v["slots"][1]["escalate_to"] = json!("best")),
+        ),
+        (
+            "escalates to itself",
+            Box::new(|v: &mut serde_json::Value| {
+                v["slots"][1]["escalate_to"] = json!("cheap-tools");
+            }),
+        ),
+        (
+            "a chain of three rungs",
+            Box::new(|v: &mut serde_json::Value| {
+                v["slots"][2]["escalate_to"] = json!("cheap-tools");
+                v["slots"][1]["escalate_to"] = json!("strong");
+            }),
+        ),
     ] {
         assert!(
             matches!(with(|v| edit(v)), Err(ConfigError::Invalid(_))),
@@ -109,6 +157,13 @@ fn broken_configurations_are_refused() {
     assert!(
         matches!(with(|v| v["extra"] = json!(1)), Err(ConfigError::Parse(_))),
         "unknown field"
+    );
+    let ladder = with(|v| v["slots"][1]["escalate_to"] = json!("strong"));
+    assert_eq!(
+        ladder
+            .ok()
+            .and_then(|c| c.slot("cheap-tools").and_then(|s| s.escalate_to.clone())),
+        Some("strong".to_owned())
     );
 }
 
@@ -150,6 +205,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             ],
             acceptance: "structural".into(),
             fault: None,
+            no_change_ok: false,
         })
         .collect()
 }
@@ -291,4 +347,131 @@ fn an_arm_must_match_its_configured_slot() {
         run_within_caps(&c, &bs, &[unknown], &Always, Purpose::Measure, &[]),
         Err(CappedRunError::Arm { .. })
     ));
+}
+
+#[test]
+fn a_ladder_slot_pays_for_both_rungs_against_its_own_cap() {
+    use sarathi_eval::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord};
+    let c = with(|v| v["slots"][1]["escalate_to"] = serde_json::json!("strong"));
+    let Ok(c) = c else {
+        panic!("ladder configuration refused");
+    };
+    let million = TokenUsage {
+        input_tokens: 1_000_000,
+        ..TokenUsage::default()
+    };
+    let rec = RunRecord {
+        version: RUN_RECORD_VERSION,
+        purpose: Purpose::Measure,
+        brief: "plain-01".into(),
+        arm: "new.cheap-tools".into(),
+        slot: "cheap-tools".into(),
+        model: "gpt-5-mini".into(),
+        run: 0,
+        accepted: true,
+        valid_ops: 1,
+        total_ops: 1,
+        usage: million,
+        steps: 3,
+        wall_ms: 10,
+        error: None,
+        escalation: Some(Escalation {
+            model: "claude-sonnet-5-5".into(),
+            reason: "missing section".into(),
+            usage: million,
+            steps: 2,
+            wall_ms: 10,
+        }),
+    };
+    let spent = spent_by_slot(&[rec], &c.price_table());
+    // 1M input on gpt-5-mini ($0.25) + 1M input on the strong model ($2), both on the ladder's slot.
+    assert_eq!(
+        spent.ok().and_then(|s| s.get("cheap-tools").copied()),
+        Some(2_250_000)
+    );
+}
+
+#[test]
+fn the_pb3_configuration_measures_the_ladder_beside_both_of_its_rungs() {
+    const PB3: &str = include_str!("../../../evals/vyasa/pb3-run.json");
+    let c = RunConfig::from_json(PB3).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (3, ["new".to_owned()].as_slice())
+    );
+    let slots: Vec<(&str, &str, Option<&str>)> = c
+        .slots
+        .iter()
+        .map(|s| (s.slot.as_str(), s.model.as_str(), s.escalate_to.as_deref()))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("strong", "claude-sonnet-5-5", None),
+            ("cheap-tools", "claude-haiku-5-5", None),
+            ("ladder", "claude-haiku-5-5", Some("strong")),
+        ]
+    );
+    for m in ["claude-sonnet-5-5", "claude-haiku-5-5"] {
+        let p = c.price_table().models[m];
+        assert!(p.cache_write.is_some_and(|w| w > p.input), "{m}");
+    }
+    // Every held-out brief allows every slot the pass runs.
+    for b in parse_brief_set(HELDOUT).unwrap() {
+        for s in &c.slots {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
+}
+
+#[test]
+fn a_record_escalates_only_to_its_slots_escalate_to() {
+    use sarathi_eval::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord};
+    let Ok(c) = with(|v| v["slots"][1]["escalate_to"] = serde_json::json!("strong")) else {
+        panic!("ladder configuration refused");
+    };
+    assert_eq!(
+        c.escalation_model("cheap-tools"),
+        Some(c.slots[0].model.as_str())
+    );
+    assert_eq!(c.escalation_model("strong"), None);
+    let rec = |slot: &str, to: Option<&str>| RunRecord {
+        version: RUN_RECORD_VERSION,
+        purpose: Purpose::Measure,
+        brief: "plain-01".into(),
+        arm: format!("new.{slot}"),
+        slot: slot.into(),
+        model: "m".into(),
+        run: 0,
+        accepted: true,
+        valid_ops: 1,
+        total_ops: 1,
+        usage: TokenUsage::default(),
+        steps: 1,
+        wall_ms: 1,
+        error: None,
+        escalation: to.map(|m| Escalation {
+            model: m.into(),
+            reason: "r".into(),
+            usage: TokenUsage::default(),
+            steps: 1,
+            wall_ms: 1,
+        }),
+    };
+    let strong = c.slots[0].model.clone();
+    assert_eq!(
+        c.check_escalation(&rec("cheap-tools", Some(&strong))),
+        Ok(())
+    );
+    assert_eq!(c.check_escalation(&rec("cheap-tools", None)), Ok(()));
+    assert!(
+        c.check_escalation(&rec("cheap-tools", Some("other")))
+            .is_err()
+    );
+    assert!(c.check_escalation(&rec("strong", Some(&strong))).is_err());
 }

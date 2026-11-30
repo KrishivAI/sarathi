@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-/// The brief-set format version this crate writes (2 added `fault`). It reads this version and the one before.
-pub const BRIEF_SET_VERSION: u32 = 2;
+/// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`). It reads this version and
+/// every one before.
+pub const BRIEF_SET_VERSION: u32 = 3;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +40,10 @@ pub struct Brief {
     /// so the model is never told it is being tested. Version 2; absent in version 1 sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fault: Option<String>,
+    /// The starter check found that leaving the site as it is answers this brief (it asks for what the starter
+    /// already has), so a run that makes no edit and says why is accepted. Version 3; false when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_change_ok: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -169,6 +174,7 @@ mod tests {
             allowed_models: vec!["m".into()],
             acceptance: "structural".into(),
             fault: None,
+            no_change_ok: false,
         }
     }
 
@@ -226,8 +232,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":3}"),
-            Err(BriefError::Version(3))
+            parse_brief_set("{\"sarathi_brief_set\":4}"),
+            Err(BriefError::Version(4))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

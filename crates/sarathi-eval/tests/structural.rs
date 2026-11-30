@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The structural acceptance check: each rule refuses on its own, and says which.
 
-use sarathi_eval::runner::HarnessOutput;
+use sarathi_eval::brief::{Brief, Split};
+use sarathi_eval::runner::{Acceptance, HarnessOutput};
 use sarathi_eval::structural::{Contrast, Proposal, Rejection, Structural};
 
 fn good() -> Proposal {
     Proposal {
-        proposal: 1,
+        proposal: 2,
         errors: Vec::new(),
         required_sections: vec!["header".into(), "footer".into()],
         sections: vec!["header".into(), "hero".into(), "footer".into()],
@@ -20,6 +21,20 @@ fn good() -> Proposal {
                 ratio: 21.0,
             },
         ],
+        no_change_reason: None,
+    }
+}
+
+fn brief(no_change_ok: bool) -> Brief {
+    Brief {
+        id: "b".into(),
+        split: Split::Measurement,
+        site_context: "a site".into(),
+        text: "keep it".into(),
+        allowed_models: vec!["strong".into()],
+        acceptance: "structural".into(),
+        fault: None,
+        no_change_ok,
     }
 }
 
@@ -35,7 +50,10 @@ fn output(artifact: String, valid_ops: u32) -> HarnessOutput {
 fn check(edit: impl FnOnce(&mut Proposal)) -> Result<(), Rejection> {
     let mut p = good();
     edit(&mut p);
-    Structural::default().check(&output(p.to_artifact().unwrap_or_default(), 1))
+    Structural::default().check(
+        &brief(false),
+        &output(p.to_artifact().unwrap_or_default(), 1),
+    )
 }
 
 #[test]
@@ -47,7 +65,7 @@ fn a_sound_proposal_is_accepted() {
 fn a_run_with_no_valid_operation_is_refused() {
     let a = good().to_artifact().unwrap();
     assert_eq!(
-        Structural::default().check(&output(a, 0)),
+        Structural::default().check(&brief(false), &output(a, 0)),
         Err(Rejection::NoValidOp)
     );
 }
@@ -86,13 +104,13 @@ fn every_pair_needs_the_minimum_contrast_and_a_real_ratio() {
     p.contrast[0].ratio = 0.5;
     let lax = Structural { min_contrast: 0.0 };
     assert!(matches!(
-        lax.check(&output(p.to_artifact().unwrap(), 1)),
+        lax.check(&brief(false), &output(p.to_artifact().unwrap(), 1)),
         Err(Rejection::Contrast { .. })
     ));
     // A stricter minimum is applied.
     let strict = Structural { min_contrast: 7.0 };
     assert!(matches!(
-        strict.check(&output(good().to_artifact().unwrap(), 1)),
+        strict.check(&brief(false), &output(good().to_artifact().unwrap(), 1)),
         Err(Rejection::Contrast { .. })
     ));
 }
@@ -100,7 +118,9 @@ fn every_pair_needs_the_minimum_contrast_and_a_real_ratio() {
 #[test]
 fn an_artifact_that_is_not_a_proposal_is_refused() {
     let mut other_version = good();
-    other_version.proposal = 2;
+    other_version.proposal = 3;
+    let mut version_zero = good();
+    version_zero.proposal = 0;
     let mut not_finite = good();
     not_finite.contrast[0].ratio = f64::NAN;
     let mut unknown: serde_json::Value =
@@ -111,9 +131,87 @@ fn an_artifact_that_is_not_a_proposal_is_refused() {
         "{}".to_owned(),
         unknown.to_string(),
         other_version.to_artifact().unwrap(),
+        version_zero.to_artifact().unwrap(),
         not_finite.to_artifact().unwrap(),
     ] {
-        let r = Structural::default().check(&output(artifact.clone(), 1));
+        let r = Structural::default().check(&brief(false), &output(artifact.clone(), 1));
         assert!(matches!(r, Err(Rejection::Unreadable(_))), "{artifact}");
     }
+}
+
+fn no_change(reason: Option<&str>, total_ops: u32) -> HarnessOutput {
+    let mut p = good();
+    p.no_change_reason = reason.map(str::to_owned);
+    HarnessOutput {
+        artifact: p.to_artifact().unwrap_or_default(),
+        valid_ops: 0,
+        total_ops,
+        ..HarnessOutput::default()
+    }
+}
+
+#[test]
+fn a_justified_no_change_passes_only_where_the_brief_allows_it() {
+    let s = Structural::default();
+    let why = Some("The headings are already serif and the body is sans.");
+    assert_eq!(s.check(&brief(true), &no_change(why, 0)), Ok(()));
+    assert!(s.accepts(&brief(true), &no_change(why, 0)));
+    // The brief does not allow it.
+    assert_eq!(
+        s.check(&brief(false), &no_change(why, 0)),
+        Err(Rejection::NoValidOp)
+    );
+    // Every operation failed: the run tried to change something.
+    assert_eq!(
+        s.check(&brief(true), &no_change(why, 1)),
+        Err(Rejection::NoValidOp)
+    );
+    // No reason, or a blank one.
+    for reason in [None, Some(""), Some("  \n")] {
+        assert_eq!(
+            s.check(&brief(true), &no_change(reason, 0)),
+            Err(Rejection::NoChangeUnexplained),
+            "{reason:?}"
+        );
+    }
+}
+
+#[test]
+fn a_no_change_still_meets_the_other_rules() {
+    let mut p = good();
+    p.no_change_reason = Some("nothing to do".into());
+    p.contrast[0].ratio = 3.0;
+    let out = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        ..HarnessOutput::default()
+    };
+    assert!(matches!(
+        Structural::default().check(&brief(true), &out),
+        Err(Rejection::Contrast { .. })
+    ));
+}
+
+#[test]
+fn a_version_1_proposal_is_read() {
+    let mut v: serde_json::Value = serde_json::from_str(&good().to_artifact().unwrap()).unwrap();
+    v["proposal"] = serde_json::json!(1);
+    assert_eq!(
+        Structural::default().check(&brief(false), &output(v.to_string(), 1)),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_version_1_proposal_with_a_no_change_reason_is_refused() {
+    let mut p = good();
+    p.proposal = 1;
+    p.no_change_reason = Some("nothing to do".into());
+    let out = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        ..HarnessOutput::default()
+    };
+    assert!(matches!(
+        Structural::default().check(&brief(true), &out),
+        Err(Rejection::Unreadable(_))
+    ));
 }

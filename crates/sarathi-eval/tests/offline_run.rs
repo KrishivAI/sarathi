@@ -47,6 +47,7 @@ fn once() -> Result<(String, String), String> {
             allowed_models: vec!["new".into()],
             acceptance: "a".into(),
             fault: None,
+            no_change_ok: false,
         })
         .collect();
     let h = Scripted;
@@ -78,6 +79,7 @@ fn once() -> Result<(String, String), String> {
         kill_line: None,
         deviations: 0,
         stopped: vec![],
+        categories: vec![],
     };
     Ok((
         to_json(&report).map_err(|e| e.to_string())?,
