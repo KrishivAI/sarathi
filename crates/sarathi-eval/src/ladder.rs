@@ -236,6 +236,26 @@ mod tests {
     }
 
     #[test]
+    fn a_run_whose_first_rung_fails_the_check_is_accepted_on_the_second() {
+        let first = fixed(Ok(output(proposal(&["faq"], None), 3, 10)));
+        let then = fixed(Ok(output(proposal(&["hero"], None), 1, 99)));
+        let t = RuntimeCheck::default();
+        let arm = Arm {
+            name: "new.cheap".into(),
+            slot: "cheap".into(),
+            model: "cheap-model".into(),
+            harness: &ladder(&first, &then, &t),
+        };
+        let rec = run_one(&brief(false), &arm, &Accepts, 0, Purpose::Measure);
+        assert!(rec.accepted, "{rec:?}");
+        assert_eq!((rec.valid_ops, rec.usage.input_tokens), (1, 10));
+        assert_eq!(
+            rec.escalation.map(|e| (e.model, e.usage.input_tokens)),
+            Some(("strong-model".into(), 99))
+        );
+    }
+
+    #[test]
     fn a_no_change_answer_escalates_even_on_a_brief_that_allows_it() {
         // At runtime nobody knows the brief allows no change: the reasoned no-op escalates.
         let no_op = output(proposal(&["hero"], Some("already warm")), 0, 10);

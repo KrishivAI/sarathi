@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
-`sarathi-eval` reads and writes three file formats. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules below say what a change must do.
+`sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
+reads N and N-1 (brief sets are at version 3, run records and proposals at 2, the rest at 1); the rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
 
@@ -14,6 +14,16 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
   silently as an older one. A newer version number is refused with `BriefError::Version`.
 - N-1 rule: a change that adds a field bumps the version; the new reader accepts the old file by defaulting the
   field, and the old reader refuses the new file by version.
+
+## Run configuration (`evals/**/*-run.json`)
+
+- `version` (1, `RUN_CONFIG_VERSION`), `runs`, `harnesses`, `slots`, `total_cap_usd`, `prices_checked`. A slot is
+  `slot`, `model`, `native_tools`, `cap_usd`, `price` (`input`, `output`, `cached_input`, `cache_write`) and an
+  optional `escalate_to`: another configured slot whose model reruns the brief from the starter when this slot's
+  output fails the runtime check (a two-rung ladder). It must not name the slot itself or a slot that escalates in
+  turn (no chains).
+- Unknown fields are refused (`deny_unknown_fields`), so a reader from before `escalate_to` refuses a ladder
+  configuration rather than running the slot as a plain one.
 
 ## Cassette (`*.jsonl`)
 
@@ -28,8 +38,20 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 
 - One pretty-printed JSON object per run: `brief`, `arm` (unique name, e.g. `new.strong`), `slot` (the slot the arm
   filled), `model` (the concrete id; the price key), `run`, `accepted`, `valid_ops`, `total_ops`, `usage`, `steps`,
-  `wall_ms`, `error`.
-- **Versioned from the start of this change:** `version` (1, `RUN_RECORD_VERSION`) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
+  `wall_ms`, `error`, and from version 2 an optional `escalation` (a ladder slot's second rung: `model`, `reason`,
+  `usage`, `steps`, `wall_ms`; left out when the run did not escalate). On an escalated record `model`, `usage`,
+  `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
+  `valid_ops`, `total_ops`, `error`) are the final rung's. A run's cost is both rungs, each at its own model's
+  price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
+- An escalated record's `escalation.model` must be the model of the slot its slot's `escalate_to` names; a done
+  record that does not match is refused before any run, and a new run that does not match stops the pass after it
+  is saved.
+- Version 2 (`RUN_RECORD_VERSION`) exists so that a reader built for version 1 refuses an escalated record by version
+  instead of reading it as a one-rung run and dropping the second rung's spend. Version 1 still reads. Version-1
+  records that carry `escalation` were written by the PB3 measurement build (Sarathi `pb3/ladder` cc75efd and the
+  measurement branch `measure/pb3-cache` 85f6d4c) before the bump: they read under version 2 with the second rung
+  kept and are not made again; only a version-1 reader would drop it, and such a reader is never pointed at them.
+- **Versioned from the start of this change:** `version` (2, `RUN_RECORD_VERSION`; 1 before the ladder) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
 - Components of the path (`date`, `arm`, `brief`) are checked to be plain names before anything is written.
 - A pass that spends money saves each record as its run ends (`save_record`): written and synced to
   `<run>.json.tmp`, then renamed, and never over an existing record. One writer per run directory.
@@ -45,6 +67,9 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 - One root holds every pass of a measurement: `<pass>` is `smoke`, `measure` or `tune-<round>` (rounds from 1). Under a
   pass is one date (a stopped pass is resumed under it), holding the run records (`tune/` or `measure/`, as above) and
   `report.md` and `report.json`. `<root>/lock` is locked while a pass runs.
+- `report.json` arms, briefs and categories carry `escalated` (runs that went to a second rung; left out when 0), and
+  an arm's `models` lists both rungs' models. `report.md` adds an escalation line per arm and an escalated row per
+  category. An unjudged measurement (`judging: None`) writes "Kill line: not evaluated".
 - Both reports carry a row per arm and brief category (`categories` in `report.json`: `arm`, `category`, `briefs`,
   `runs`, `accepted`, `accept_rate`, `pass_all_rate`). The category is the brief id up to its last `-` (`adv-03` is
   `adv`, `no-change-01` is `no-change`), so a brief set names its categories through its ids.

@@ -428,3 +428,50 @@ fn the_pb3_configuration_measures_the_ladder_beside_both_of_its_rungs() {
         }
     }
 }
+
+#[test]
+fn a_record_escalates_only_to_its_slots_escalate_to() {
+    use sarathi_eval::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord};
+    let Ok(c) = with(|v| v["slots"][1]["escalate_to"] = serde_json::json!("strong")) else {
+        panic!("ladder configuration refused");
+    };
+    assert_eq!(
+        c.escalation_model("cheap-tools"),
+        Some(c.slots[0].model.as_str())
+    );
+    assert_eq!(c.escalation_model("strong"), None);
+    let rec = |slot: &str, to: Option<&str>| RunRecord {
+        version: RUN_RECORD_VERSION,
+        purpose: Purpose::Measure,
+        brief: "plain-01".into(),
+        arm: format!("new.{slot}"),
+        slot: slot.into(),
+        model: "m".into(),
+        run: 0,
+        accepted: true,
+        valid_ops: 1,
+        total_ops: 1,
+        usage: TokenUsage::default(),
+        steps: 1,
+        wall_ms: 1,
+        error: None,
+        escalation: to.map(|m| Escalation {
+            model: m.into(),
+            reason: "r".into(),
+            usage: TokenUsage::default(),
+            steps: 1,
+            wall_ms: 1,
+        }),
+    };
+    let strong = c.slots[0].model.clone();
+    assert_eq!(
+        c.check_escalation(&rec("cheap-tools", Some(&strong))),
+        Ok(())
+    );
+    assert_eq!(c.check_escalation(&rec("cheap-tools", None)), Ok(()));
+    assert!(
+        c.check_escalation(&rec("cheap-tools", Some("other")))
+            .is_err()
+    );
+    assert!(c.check_escalation(&rec("strong", Some(&strong))).is_err());
+}

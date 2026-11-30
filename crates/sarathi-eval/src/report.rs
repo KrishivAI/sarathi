@@ -195,7 +195,7 @@ pub fn to_markdown(r: &Report) -> String {
         }
     }
     match &r.kill_line {
-        None => o.push_str("Kill line: not evaluated (this run has no judging rule: one harness, a tuning pass or a smoke run).\n"),
+        None => o.push_str("Kill line: not evaluated (this run has no judging rule: one harness, a tuning pass, a smoke run or a measurement made without one).\n"),
         Some(k) => {
             let word = match k.outcome {
                 Outcome::Pass => "PASS",

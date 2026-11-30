@@ -232,7 +232,7 @@ impl<'a> Pass<'a> {
         let unused = Unused;
         let arms = arms(&config, |_, _| &unused);
         check_plan(&briefs, &arms, config.runs, purpose)?;
-        done_runs(&done, &briefs, &arms, config.runs, purpose)?;
+        done_runs(&done, &briefs, &arms, &config, purpose)?;
 
         let prices = config.price_table();
         let mut spent = spent_by_slot(&earlier, &prices)?;

@@ -22,7 +22,10 @@ pub struct TokenUsage {
 }
 
 /// The run-record format version this crate writes. It reads this version and the one before.
-pub const RUN_RECORD_VERSION: u32 = 1;
+///
+/// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
+/// version instead of reading it as a one-rung run and dropping the second rung's spend.
+pub const RUN_RECORD_VERSION: u32 = 2;
 
 /// Why briefs are being run. A tuning pass never touches the measurement split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
