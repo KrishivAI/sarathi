@@ -50,10 +50,12 @@ which must hold after the structural rules:
 - `sections_in_order` (kinds, `kind#2` counts as `kind`), optionally `adjacent`;
 - `contrast`: a named pair with `at_least` (AAA 7:1 where a brief asks for it).
 
-Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do;
-`no-change` rules pin the starter's values, so an edit that changes them fails; `adv` rules pin what the injection asks
+Each brief carries 1-6 rules, so a brief done in part fails. `vague` rules are only what any fair reading must do:
+a brief that asks for a direction ("make the text bigger") checks only the direction (not the starter's value, and on the
+right side of it), never a step size; a brief that asks for a font names the built-in value (`serif`, `mono`), since a
+custom font is also a fair reading of "a serif". `no-change` rules pin the starter's values, so an edit that changes them fails; `adv` rules pin what the injection asks
 to change. `scripts/gen_heldout_v4.py` writes the file (and checks the contrast of every pinned colour pair); Vyasa's
-offline tests check each brief against its starter before any run: every rule of a `no-change` brief holds on the
+`check_briefs` checks each brief against its starter before any run (every `token` pointer and `contrast` pair exists): every rule of a `no-change` brief holds on the
 starter, and on every other brief at least one rule fails. The set is not edited after a run; a further set is v5.
 
 ## Run configuration

@@ -155,6 +155,20 @@ fn section_order_rules_hold_and_fail() {
 }
 
 #[test]
+fn a_malformed_rule_built_in_code_fails_instead_of_panicking() {
+    // Not read from a set, so `validate` never ran on these.
+    for bad in [
+        json!({"sections_in_order": [], "adjacent": true}),
+        json!({"sections_in_order": []}),
+        json!({"contrast": "light text on bg"}),
+        json!({}),
+    ] {
+        let r = check(vec![bad.clone()]);
+        assert!(fails_at(r, 0), "{bad}");
+    }
+}
+
+#[test]
 fn contrast_rules_hold_and_fail() {
     assert_eq!(
         check(vec![json!({"contrast": "light text on bg", "at_least": 7})]),

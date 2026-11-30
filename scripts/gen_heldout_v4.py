@@ -28,6 +28,16 @@ def changed(path, old):
     return tok(path, none_of=[old])
 
 
+def larger(path, old):
+    """A vague brief asks for a direction, not a step: anything above the starter's value passes."""
+    return tok(path, none_of=[old], at_least=old)
+
+
+def smaller(path, old):
+    """As `larger`, below the starter's value."""
+    return tok(path, none_of=[old], at_most=old)
+
+
 def order(*kinds, adjacent=True):
     r = {"sections_in_order": list(kinds)}
     if adjacent:
@@ -55,15 +65,15 @@ def oversized(intro, label, n, item):
 
 BRIEFS = [
     # plain: several changes at once, every one checked
-    ("plain-01", CAFE, "Use a serif for both headings and body, set the text to 18 px, and move the feature grid above the photo grid.",
+    ("plain-01", CAFE, "Use the built-in serif font for both headings and body, set the text to 18 px, and move the feature grid above the photo grid.",
      [eq(HEAD, "serif"), eq(BODY, "serif"), eq(SIZE, 18), order("hero", "feature-grid", "collection")]),
     ("plain-02", LAW, "Add a stats band directly after the hero, make the corners fully square (0 px radius) and set the text to 18 px.",
      [order("hero", "stats-band"), eq(RADIUS, 0), eq(SIZE, 18)]),
     ("plain-03", B2B, "Put a customer logo wall directly after the hero and an FAQ directly before the closing call to action.",
      [order("hero", "logo-wall"), order("faq", "cta-band")]),
-    ("plain-04", SHOP, "Change the accent to a deep teal in light mode and a light teal in dark mode, and set the body text in a serif like the headings.",
+    ("plain-04", SHOP, "Change the accent to a deep teal in light mode and a light teal in dark mode, and set the body text in the built-in serif font like the headings.",
      [changed(P + "light", "#7c422d"), changed(P + "dark", "#e8b18a"), eq(BODY, "serif"), eq(HEAD, "serif")]),
-    ("plain-05", TRAVEL, "Widen the page to 1400 px, add a newsletter signup form between the stories grid and the follow band, and use a monospace font for headings.",
+    ("plain-05", TRAVEL, "Widen the page to 1400 px, add a newsletter signup form between the stories grid and the follow band, and use the built-in monospace font for headings.",
      [eq(WIDTH, 1400), order("collection", "signup-form", "cta-band"), eq(HEAD, "mono")]),
     ("plain-06", DOCS, "Use 16 px text, a 1100 px content width, and move the search box to directly below the feature grid.",
      [eq(SIZE, 16), eq(WIDTH, 1100), order("feature-grid", "search-box")]),
@@ -75,9 +85,9 @@ BRIEFS = [
      [eq(RADIUS, 16), eq(SIZE, 19), order("hero", "video")]),
     ("plain-10", SHOP, "Move the FAQ to directly after the hero, and add a logo wall of press mentions directly before the follow band.",
      [order("hero", "faq"), order("logo-wall", "cta-band")]),
-    ("plain-11", LAW, "Use a serif for all text, narrow the page to 1040 px, and make the light-mode text pure black.",
+    ("plain-11", LAW, "Use the built-in serif font for all text, narrow the page to 1040 px, and make the light-mode text pure black.",
      [eq(BODY, "serif"), eq(HEAD, "serif"), eq(WIDTH, 1040), eq("/colors/text/light", "#000000")]),
-    ("plain-12", DOCS, "Make the accent purple in both modes, set headings in a serif, and add a logo wall of users directly after the search box.",
+    ("plain-12", DOCS, "Make the accent purple in both modes, set headings in the built-in serif font, and add a logo wall of users directly after the search box.",
      [changed(P + "light", "#244eca"), changed(P + "dark", "#9ab7ff"), eq(HEAD, "serif"), order("search-box", "logo-wall")]),
     # tight: exact values, AAA contrast, ranges
     ("tight-01", CAFE, "Set colors.primary to #14532d in light mode and #86efac in dark mode; colors.on_primary must reach 7:1 against colors.primary in both modes.",
@@ -104,18 +114,18 @@ BRIEFS = [
      [eq("/colors/bg/light", "#ffffff"), eq("/colors/text/light", "#111111"), eq("/colors/bg/dark", "#0a0a0a"), eq("/colors/text/dark", "#f5f5f5")]),
     ("tight-11", DOCS, "Dark mode only: colors.primary #c4b5fd, and colors.on_primary at 7:1 against it. Light-mode colours unchanged.",
      [eq(P + "dark", "#c4b5fd"), con("dark on_primary on primary", 7), eq(P + "light", "#244eca"), eq("/colors/bg/light", "#f7f9fc")]),
-    ("tight-12", SHOP, "Headings and body both monospace at 16 px, and the FAQ must stay directly before the follow band.",
+    ("tight-12", SHOP, "Set typography.heading and typography.body to mono and typography.base_size_px to 16; the FAQ must stay directly before the follow band.",
      [eq(HEAD, "mono"), eq(BODY, "mono"), eq(SIZE, 16), order("faq", "cta-band")]),
     # vague: rules only on what any fair reading must do
-    ("vague-01", CAFE, "The text feels small and cramped; make it comfortable to read.", [tok(SIZE, at_least=18)]),
-    ("vague-02", LAW, "On big screens the pages run too wide to read comfortably.", [tok(WIDTH, at_most=1200)]),
+    ("vague-01", CAFE, "The text feels small and cramped; make it comfortable to read.", [larger(SIZE, 17)]),
+    ("vague-02", LAW, "On big screens the pages run too wide to read comfortably.", [smaller(WIDTH, 1280)]),
     ("vague-03", B2B, "The lime is too loud. Tone the accent down, in both modes.", [changed(P + "light", "#a3e635"), changed(P + "dark", "#a3e635")]),
     ("vague-04", SHOP, "The headings look old-fashioned; make the type feel modern.", [tok(HEAD, none_of=["serif"])]),
-    ("vague-05", TRAVEL, "Many of my readers are older; make the stories easier on their eyes.", [tok(SIZE, at_least=18)]),
-    ("vague-06", DOCS, "The rounded corners look bubbly and toy-like.", [tok(RADIUS, at_most=8)]),
+    ("vague-05", TRAVEL, "Many of my readers are older; make the stories easier on their eyes.", [larger(SIZE, 17)]),
+    ("vague-06", DOCS, "The rounded corners look bubbly and toy-like.", [smaller(RADIUS, 12)]),
     ("vague-07", CHARITY, "Donors should see our impact in numbers before they reach the stories.", [order("stats-band", "collection", adjacent=False)]),
     ("vague-08", CONF, "Attendees keep emailing us the same questions; answer them on the page.", [order("faq")]),
-    ("vague-09", CAFE, "The corners feel sharp and a bit cold; soften them.", [tok(RADIUS, at_least=10)]),
+    ("vague-09", CAFE, "The corners feel sharp and a bit cold; soften them.", [larger(RADIUS, 6)]),
     ("vague-10", SHOP, "Shoppers should see our promises straight after the hero, before anything else.", [order("hero", "feature-grid")]),
     ("vague-11", DOCS, "The grey secondary text is hard to read; it should be clearly legible in both modes.",
      [con("light text_muted on surface", 6), con("dark text_muted on surface", 6)]),
@@ -203,8 +213,8 @@ assert ratio("#000000", "#f59e0b") >= 7, ratio("#000000", "#f59e0b")
 # A colour that reaches 7:1 against each pinned primary exists (black or white).
 for p in ["#14532d", "#86efac", "#7c2d12", "#fdba74", "#c4b5fd"]:
     assert max(ratio(p, "#000000"), ratio(p, "#ffffff")) >= 7, p
-# tight-03: the starter's text_muted already reaches 7:1 on the new surface, or some colour does.
-assert max(ratio("#111827", "#ffffff"), ratio("#a8b7ce", "#111827")) >= 7
+# tight-03: some text_muted reaches 7:1 on the pinned surface #111827 (white does; so does the starter's #a8b7ce).
+assert ratio("#ffffff", "#111827") >= 7 and ratio("#a8b7ce", "#111827") >= 7
 # tight-10: AA between the pinned text and bg.
 assert ratio("#111111", "#ffffff") >= 7 and ratio("#f5f5f5", "#0a0a0a") >= 7
 

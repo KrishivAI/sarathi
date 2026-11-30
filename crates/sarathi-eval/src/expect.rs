@@ -118,11 +118,13 @@ impl Expect {
             || self.at_most.is_some()
     }
 
-    /// Whether the rule holds on `p`.
+    /// Whether the rule holds on `p`. A malformed rule (see [`Expect::validate`]) does not hold: a rule built in code
+    /// has not been through the check a brief set gets when it is read.
     ///
     /// # Errors
-    /// What the rule found instead, for the reason a run was refused.
+    /// What the rule found instead, or what is wrong with the rule, for the reason a run was refused.
     pub fn holds(&self, p: &Proposal) -> Result<(), String> {
+        self.validate()?;
         if let Some(t) = &self.token {
             let tokens = p
                 .tokens
