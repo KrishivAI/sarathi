@@ -37,6 +37,11 @@ pub struct SlotConfig {
     pub cap_usd: u64,
     /// The model's price.
     pub price: Price,
+    /// Another slot whose model runs the brief again when this slot's output fails the runtime check
+    /// ([`crate::ladder::Ladder`]): this slot is then a two-rung ladder that starts on its own model. The named slot
+    /// must be configured and not escalate itself. Both rungs' spend counts against this slot's cap. Absent: no ladder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalate_to: Option<String>,
 }
 
 /// A run configuration: the slots, the harnesses that each run every slot, and the caps.
@@ -110,6 +115,26 @@ impl RunConfig {
                 return bad(format!("slot `{}` has a zero cap", s.slot));
             }
             sum = sum.saturating_add(s.cap_usd);
+            if let Some(to) = &s.escalate_to {
+                match self.slot(to) {
+                    None => {
+                        return bad(format!(
+                            "slot `{}` escalates to `{to}`, which is not configured",
+                            s.slot
+                        ));
+                    }
+                    Some(t) if t.slot == s.slot => {
+                        return bad(format!("slot `{}` escalates to itself", s.slot));
+                    }
+                    Some(t) if t.escalate_to.is_some() => {
+                        return bad(format!(
+                            "slot `{}` escalates to `{to}`, which escalates too (a ladder has two rungs)",
+                            s.slot
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
         }
         if sum > self.total_cap_usd {
             return bad(format!(

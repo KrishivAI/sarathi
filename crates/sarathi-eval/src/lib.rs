@@ -8,6 +8,7 @@ pub mod caller;
 pub mod cassette;
 pub mod config;
 pub mod killline;
+pub mod ladder;
 pub mod measure;
 pub mod metrics;
 pub mod pass;

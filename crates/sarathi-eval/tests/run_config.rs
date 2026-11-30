@@ -131,6 +131,23 @@ fn broken_configurations_are_refused() {
             "caps over total",
             Box::new(|v: &mut serde_json::Value| v["total_cap_usd"] = json!(209)),
         ),
+        (
+            "escalates to an unknown slot",
+            Box::new(|v: &mut serde_json::Value| v["slots"][1]["escalate_to"] = json!("best")),
+        ),
+        (
+            "escalates to itself",
+            Box::new(|v: &mut serde_json::Value| {
+                v["slots"][1]["escalate_to"] = json!("cheap-tools");
+            }),
+        ),
+        (
+            "a chain of three rungs",
+            Box::new(|v: &mut serde_json::Value| {
+                v["slots"][2]["escalate_to"] = json!("cheap-tools");
+                v["slots"][1]["escalate_to"] = json!("strong");
+            }),
+        ),
     ] {
         assert!(
             matches!(with(|v| edit(v)), Err(ConfigError::Invalid(_))),
@@ -140,6 +157,13 @@ fn broken_configurations_are_refused() {
     assert!(
         matches!(with(|v| v["extra"] = json!(1)), Err(ConfigError::Parse(_))),
         "unknown field"
+    );
+    let ladder = with(|v| v["slots"][1]["escalate_to"] = json!("strong"));
+    assert_eq!(
+        ladder
+            .ok()
+            .and_then(|c| c.slot("cheap-tools").and_then(|s| s.escalate_to.clone())),
+        Some("strong".to_owned())
     );
 }
 
@@ -323,4 +347,84 @@ fn an_arm_must_match_its_configured_slot() {
         run_within_caps(&c, &bs, &[unknown], &Always, Purpose::Measure, &[]),
         Err(CappedRunError::Arm { .. })
     ));
+}
+
+#[test]
+fn a_ladder_slot_pays_for_both_rungs_against_its_own_cap() {
+    use sarathi_eval::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord};
+    let c = with(|v| v["slots"][1]["escalate_to"] = serde_json::json!("strong"));
+    let Ok(c) = c else {
+        panic!("ladder configuration refused");
+    };
+    let million = TokenUsage {
+        input_tokens: 1_000_000,
+        ..TokenUsage::default()
+    };
+    let rec = RunRecord {
+        version: RUN_RECORD_VERSION,
+        purpose: Purpose::Measure,
+        brief: "plain-01".into(),
+        arm: "new.cheap-tools".into(),
+        slot: "cheap-tools".into(),
+        model: "gpt-5-mini".into(),
+        run: 0,
+        accepted: true,
+        valid_ops: 1,
+        total_ops: 1,
+        usage: million,
+        steps: 3,
+        wall_ms: 10,
+        error: None,
+        escalation: Some(Escalation {
+            model: "claude-sonnet-5-5".into(),
+            reason: "missing section".into(),
+            usage: million,
+            steps: 2,
+            wall_ms: 10,
+        }),
+    };
+    let spent = spent_by_slot(&[rec], &c.price_table());
+    // 1M input on gpt-5-mini ($0.25) + 1M input on the strong model ($2), both on the ladder's slot.
+    assert_eq!(
+        spent.ok().and_then(|s| s.get("cheap-tools").copied()),
+        Some(2_250_000)
+    );
+}
+
+#[test]
+fn the_pb3_configuration_measures_the_ladder_beside_both_of_its_rungs() {
+    const PB3: &str = include_str!("../../../evals/vyasa/pb3-run.json");
+    let c = RunConfig::from_json(PB3).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (3, ["new".to_owned()].as_slice())
+    );
+    let slots: Vec<(&str, &str, Option<&str>)> = c
+        .slots
+        .iter()
+        .map(|s| (s.slot.as_str(), s.model.as_str(), s.escalate_to.as_deref()))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("strong", "claude-sonnet-5-5", None),
+            ("cheap-tools", "claude-haiku-5-5", None),
+            ("ladder", "claude-haiku-5-5", Some("strong")),
+        ]
+    );
+    for m in ["claude-sonnet-5-5", "claude-haiku-5-5"] {
+        let p = c.price_table().models[m];
+        assert!(p.cache_write.is_some_and(|w| w > p.input), "{m}");
+    }
+    // Every held-out brief allows every slot the pass runs.
+    for b in parse_brief_set(HELDOUT).unwrap() {
+        for s in &c.slots {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
 }

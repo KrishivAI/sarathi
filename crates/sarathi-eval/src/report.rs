@@ -48,6 +48,17 @@ pub struct CategoryStats {
     pub accept_rate: f64,
     /// Briefs with `pass^k`, over those briefs.
     pub pass_all_rate: f64,
+    /// Runs that escalated to a second rung. Left out of `report.json` when 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub escalated: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The category of a brief id: the id up to its last `-`, or the whole id when it has none.
@@ -79,6 +90,7 @@ pub fn categories(arms: &[ArmStats]) -> Vec<CategoryStats> {
                 pass_all_rate: f64::from(
                     u32::try_from(bs.iter().filter(|b| b.pass_all).count()).unwrap_or(u32::MAX),
                 ) / nb,
+                escalated: bs.iter().map(|b| b.escalated).sum(),
             });
         }
     }
@@ -132,6 +144,15 @@ pub fn to_markdown(r: &Report) -> String {
     for a in &r.arms {
         o.push_str(&format!("- {} models: {}\n", a.arm, a.models.join(", ")));
     }
+    for a in r.arms.iter().filter(|a| a.escalated > 0) {
+        o.push_str(&format!(
+            "- {} escalated: {} of {} runs ({})\n",
+            a.arm,
+            a.escalated,
+            a.runs,
+            pct(f64::from(a.escalated) / f64::from(a.runs.max(1)))
+        ));
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -160,6 +181,18 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
         o.push('\n');
+        let escalated: Vec<&CategoryStats> =
+            r.categories.iter().filter(|c| c.escalated > 0).collect();
+        if !escalated.is_empty() {
+            o.push_str("| arm | category | escalated | of runs |\n|---|---|---|---|\n");
+            for c in escalated {
+                o.push_str(&format!(
+                    "| {} | {} | {} | {} |\n",
+                    c.arm, c.category, c.escalated, c.runs
+                ));
+            }
+            o.push('\n');
+        }
     }
     match &r.kill_line {
         None => o.push_str("Kill line: not evaluated (this run has no judging rule: one harness, a tuning pass or a smoke run).\n"),
@@ -218,6 +251,7 @@ mod tests {
                 steps: 2,
                 wall_ms: 10,
                 error: None,
+                escalation: None,
             })
             .collect()
     }
@@ -279,6 +313,36 @@ mod tests {
         assert!(m.contains("Kill line: **PASS**"));
         assert!(m.contains("Deviations from the committed protocol: 0"));
         assert!(m.contains("$0.000000"), "{m}");
+    }
+
+    #[test]
+    fn escalations_are_reported_per_arm_and_category_and_absent_when_none() {
+        let mut r = report();
+        let json = to_json(&r).unwrap();
+        assert!(!json.contains("escalated"), "{json}");
+        let plain = to_markdown(&r);
+        assert!(!plain.contains("escalated"), "{plain}");
+        let mut esc = runs("new/strong", &[true, false, true]);
+        for e in &mut esc[..2] {
+            e.escalation = Some(crate::metrics::Escalation {
+                model: "m".into(),
+                reason: "missing section".into(),
+                usage: TokenUsage::default(),
+                steps: 1,
+                wall_ms: 5,
+            });
+        }
+        r.arms[1] = arm_stats("new/strong", &esc, &r.prices).unwrap();
+        r.categories = categories(&r.arms);
+        let m = to_markdown(&r);
+        assert!(
+            m.contains("- new/strong escalated: 2 of 3 runs (66.7%)"),
+            "{m}"
+        );
+        assert!(m.contains("| new/strong | b | 2 | 3 |"), "{m}");
+        assert!(!m.contains("old/strong escalated"), "{m}");
+        let json = to_json(&r).unwrap();
+        assert!(json.contains("\"escalated\": 2"), "{json}");
     }
 
     #[test]

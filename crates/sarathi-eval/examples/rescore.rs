@@ -125,6 +125,7 @@ fn run(args: &[String]) -> Res<()> {
             usage: rec.usage,
             steps: rec.steps,
             wall_ms: rec.wall_ms,
+            escalation: rec.escalation.clone().map(Box::new),
         };
         let base = check.check(brief, &out);
         if base.is_ok() != rec.accepted {
