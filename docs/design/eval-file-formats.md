@@ -5,7 +5,7 @@ reads N and N-1. Version 1 is the first of each, so no N-1 exists yet; the rules
 
 ## Brief set (`*.jsonl`)
 
-- Line 1 is the header `{"sarathi_brief_set": 2}`; every further line is one brief. Written version: `BRIEF_SET_VERSION`.
+- Line 1 is the header `{"sarathi_brief_set": 3}`; every further line is one brief. Written version: `BRIEF_SET_VERSION`.
 - Brief fields: `id` (unique, a plain path component), `split` (`tuning` | `measurement`), `site_context`, `text`,
   `allowed_models` (the *slots* a brief may run on, such as `strong`; not model ids), `acceptance` (name of the check), and from version 2 an optional `fault` (a fault the harness must inject, e.g.
   `malformed_steps`), and from version 3 an optional `no_change_ok` (true when the starter check found that leaving the
