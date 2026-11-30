@@ -37,6 +37,11 @@ pub struct SlotConfig {
     pub cap_usd: u64,
     /// The model's price.
     pub price: Price,
+    /// Another slot whose model runs the brief again when this slot's output fails the runtime check
+    /// ([`crate::ladder::Ladder`]): this slot is then a two-rung ladder that starts on its own model. The named slot
+    /// must be configured and not escalate itself. Both rungs' spend counts against this slot's cap. Absent: no ladder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalate_to: Option<String>,
 }
 
 /// A run configuration: the slots, the harnesses that each run every slot, and the caps.
@@ -110,6 +115,26 @@ impl RunConfig {
                 return bad(format!("slot `{}` has a zero cap", s.slot));
             }
             sum = sum.saturating_add(s.cap_usd);
+            if let Some(to) = &s.escalate_to {
+                match self.slot(to) {
+                    None => {
+                        return bad(format!(
+                            "slot `{}` escalates to `{to}`, which is not configured",
+                            s.slot
+                        ));
+                    }
+                    Some(t) if t.slot == s.slot => {
+                        return bad(format!("slot `{}` escalates to itself", s.slot));
+                    }
+                    Some(t) if t.escalate_to.is_some() => {
+                        return bad(format!(
+                            "slot `{}` escalates to `{to}`, which escalates too (a ladder has two rungs)",
+                            s.slot
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
         }
         if sum > self.total_cap_usd {
             return bad(format!(
@@ -136,6 +161,31 @@ impl RunConfig {
     #[must_use]
     pub fn slot(&self, slot: &str) -> Option<&SlotConfig> {
         self.slots.iter().find(|s| s.slot == slot)
+    }
+
+    /// The model a run of `slot` escalates to: the model of the slot its `escalate_to` names, if any.
+    #[must_use]
+    pub fn escalation_model(&self, slot: &str) -> Option<&str> {
+        let to = self.slot(slot)?.escalate_to.as_deref()?;
+        self.slot(to).map(|t| t.model.as_str())
+    }
+
+    /// Why `r`'s second rung does not match its slot's `escalate_to`: an escalation on a slot without one, or to
+    /// another model than the named slot's.
+    ///
+    /// # Errors
+    /// The mismatch, in words.
+    pub fn check_escalation(&self, r: &RunRecord) -> Result<(), &'static str> {
+        let Some(e) = &r.escalation else {
+            return Ok(());
+        };
+        match self.escalation_model(&r.slot) {
+            None => Err("escalated on a slot with no `escalate_to`"),
+            Some(m) if m != e.model => {
+                Err("escalated to another model than its slot's `escalate_to`")
+            }
+            Some(_) => Ok(()),
+        }
     }
 
     /// The arm name of a harness in a slot.
@@ -242,6 +292,19 @@ pub enum CappedRunError {
         /// What does not match.
         why: &'static str,
     },
+    /// A new run escalated to another model than its slot's `escalate_to` (or on a slot without one). The run was
+    /// made, billed and saved, and no further run was made.
+    #[error("run (arm `{arm}`, brief `{brief}`, run {run}): {why}")]
+    Escalation {
+        /// The record's arm.
+        arm: String,
+        /// The record's brief.
+        brief: String,
+        /// The record's repetition.
+        run: u32,
+        /// What does not match.
+        why: &'static str,
+    },
     /// A new record could not be saved, so no further run was made. The run it was for was made (and billed) and is
     /// not on disk.
     #[error("a record could not be saved, so no further run was made: {0}")]
@@ -327,7 +390,7 @@ pub fn run_within_caps_journaled(
     let mut spent = spent_by_slot(earlier, &prices)?;
     // The runner's own checks and plan order, then the runs one by one.
     check_plan(briefs, arms, config.runs, purpose)?;
-    let done = done_runs(journal.done, briefs, arms, config.runs, purpose)?;
+    let done = done_runs(journal.done, briefs, arms, config, purpose)?;
     for (slot, cost) in spent_by_slot(journal.done, &prices)? {
         let s = spent.entry(slot).or_default();
         *s = s.saturating_add(cost);
@@ -375,17 +438,26 @@ pub fn run_within_caps_journaled(
         (journal.save)(&rec).map_err(CappedRunError::Save)?;
         let c = prices.cost_micro(&rec)?;
         spent.insert(arm.slot.clone(), so_far.saturating_add(c));
+        config
+            .check_escalation(&rec)
+            .map_err(|why| CappedRunError::Escalation {
+                arm: rec.arm.clone(),
+                brief: rec.brief.clone(),
+                run: rec.run,
+                why,
+            })?;
         out.records.push(rec);
     }
     Ok(out)
 }
 
-/// The `done` records by (arm, brief, repetition), each checked to be a run of this pass and there once.
+/// The `done` records by (arm, brief, repetition), each checked to be a run of this pass, escalated only as its
+/// slot's `escalate_to` says, and there once.
 pub(crate) fn done_runs<'r>(
     done: &'r [RunRecord],
     briefs: &[Brief],
     arms: &[Arm<'_>],
-    runs: u32,
+    config: &RunConfig,
     purpose: Purpose,
 ) -> Result<BTreeMap<(&'r str, &'r str, u32), &'r RunRecord>, CappedRunError> {
     let mut out = BTreeMap::new();
@@ -408,7 +480,8 @@ pub(crate) fn done_runs<'r>(
         if !briefs.iter().any(|b| b.id == r.brief) {
             return Err(refuse("no such brief in this pass"));
         }
-        if r.run >= runs {
+        config.check_escalation(r).map_err(refuse)?;
+        if r.run >= config.runs {
             return Err(refuse("a repetition this pass does not make"));
         }
         if out

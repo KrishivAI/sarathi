@@ -29,12 +29,12 @@ const TUNE: PassKind<'static> = PassKind::Tune {
     slot: "strong",
 };
 const MEASURE: PassKind<'static> = PassKind::Measure {
-    judging: Judging {
+    judging: Some(Judging {
         old: "old",
         new: "new",
         strong_slot: "strong",
         cost: CostTolerance::OldSpread,
-    },
+    }),
 };
 
 /// Every run spends `tokens` uncached input tokens and is counted.
@@ -408,12 +408,12 @@ fn a_request_that_does_not_fit_is_refused_before_any_run() {
     assert!(f.dry(PassKind::Smoke { briefs: &[] }, FRI).is_err());
     // A judging rule the report would refuse is refused before the money is spent.
     let bad = PassKind::Measure {
-        judging: Judging {
+        judging: Some(Judging {
             old: "old",
             new: "old",
             strong_slot: "strong",
             cost: CostTolerance::OldSpread,
-        },
+        }),
     };
     assert!(matches!(f.dry(bad, SAT), Err(PassError::Measure(_))));
     // A date that would leave the directory.
@@ -441,4 +441,17 @@ fn a_brief_whose_acceptance_check_the_pass_does_not_make_is_refused_before_any_r
         "{e}"
     );
     assert!(!f.root.exists());
+}
+
+#[test]
+fn a_measurement_without_an_old_new_rule_runs_and_reports_no_kill_line() {
+    let f = Fixture::new("unjudged").unwrap();
+    let h = Spender::new(100_000);
+    f.run(SMOKE, FRI, &h).unwrap();
+    let unjudged = PassKind::Measure { judging: None };
+    let (measure, report) = f.run(unjudged, SAT, &h).unwrap();
+    assert_eq!(measure.records.len(), 360);
+    assert!(report.kill_line.is_none());
+    let md = std::fs::read_to_string(f.root.join("measure").join(SAT).join("report.md")).unwrap();
+    assert!(md.contains("Kill line: not evaluated"), "{md}");
 }

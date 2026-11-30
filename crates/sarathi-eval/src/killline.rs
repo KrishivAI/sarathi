@@ -252,6 +252,7 @@ mod tests {
             models: vec![],
             runs: 60,
             accepted: 0,
+            escalated: 0,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

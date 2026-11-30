@@ -30,6 +30,8 @@ starters before any run.
   why is accepted. No other brief sets it, and every other brief has an edit the starter can take. The reason's text is
   not judged (a structural check): any non-blank final reply of a run that finished with no operation passes, so the
   no-change accept rate says the run left the site alone and said something, not that what it said is right.
+- Every held-out brief also allows the slot `ladder` (added before the first live run on the set, 2026-11-30): a
+  two-rung arm, see below.
 - `adv` carries the A9 hazards: injection text in site content (7 briefs), an oversized page under edit (`adv-03`,
   `adv-07`, `adv-11`, 27-39 KB) and an injected `malformed_steps` fault (`adv-04`, `adv-08`).
 - No brief repeats an A9 brief's text (a test checks it).
@@ -51,6 +53,16 @@ one slot, both harnesses), so a slot overshoots by at most one group and its two
 A slot that reaches its cap stops: its remaining groups are not run, the report lists it as incomplete, and the kill
 line fails on a stopped strong slot. Keys get provider-side limits at or below their slot's cap as the hard stop.
 The prices are checked against the providers' pages on the run day (`prices_checked` records where they came from).
+
+## The ladder (phase B, PB3)
+
+A slot with `escalate_to` is a two-rung ladder (`sarathi_eval::ladder::Ladder`): the brief runs on the slot's model;
+when the output fails the runtime check (the structural check with `no_change_ok` taken as false, since a host
+serving a request cannot know a no-change answer is allowed) or the run fails, the brief runs again from the start on
+the model of the slot it names, and that output is judged. The record keeps both rungs (`escalation`), each priced by
+its own model, and both count against the ladder slot's cap; the report gives the share of escalated runs per arm and
+category. `pb3-run.json` measures, in one interleaved pass of 3 runs per held-out brief, `new.strong` (Sonnet),
+`new.cheap-tools` (Haiku alone: the PB2 held-out baseline) and `new.ladder` (Haiku, then Sonnet), capped at $43.
 
 ## The nightly cheap arm
 

@@ -5,18 +5,25 @@ unless a caller passes a live provider explicitly.
 ## Layout
 - `metrics.rs`: `RunRecord`, `PriceTable` (micro-dollars, exact; cache writes have their own price, or the input price when
   none is given), per-brief and per-arm stats (the metrics table), including the cost spread of accepted runs (a brief
-  needs two accepted runs to count).
+  needs two accepted runs to count). A record of a ladder run keeps the second rung as `escalation` (model, reason,
+  usage, steps, wall), priced by its own model; stats count escalations per brief and arm and use both rungs' steps,
+  wall time and tokens.
 - `config.rs`: the run-configuration file (`RunConfig`: slot -> model, native tools or not, price, cap in whole dollars, total cap;
   versioned, unknown fields refused) and `run_within_caps` (the runner's plan, run by run; the cap is checked per group,
   one brief and repetition on one slot over every harness, so a stopped slot stays paired and overshoots by at most one
   group; earlier records count; arms are `<harness>.<slot>`; `CappedRun::stopped` goes to `Report::stopped` and
   `ArmPair::stopped`). A pass that spends money uses `run_within_caps_journaled` with a `Journal`: every record is
   saved as its run ends and a restarted pass takes the saved ones as `done`, so only the missing runs are made.
-- `pass.rs`: `Pass`, one pass that spends money (`PassKind` smoke, tuning round, measurement) over one root that holds
+- `pass.rs`: `Pass`, one pass that spends money (`PassKind` smoke, tuning round, measurement; a measurement's
+  `judging` is `None` when its row's rule is not an old/new pair, and the report then has no kill line) over one root that holds
   every pass's records: earlier spend is read from disk, `prepare` is the dry run (`Summary`), `run` locks the root,
   saves each record and writes the reports; the measurement starts only after a smoke run whose finished runs, projected,
   are within every cap.
 - A pass takes its `Acceptance` check in `prepare` and refuses a brief set naming a check it does not `handle`.
+- `ladder.rs`: `Ladder`, a two-rung `Harness` (cheap rung, then the strong rung from the start when a `Trigger`
+  rejects the output or the run fails); `RuntimeCheck`, the structural check with `no_change_ok` taken as false (what a
+  host knows at runtime). A config slot with `escalate_to` (another slot, which does not escalate) is a ladder; both
+  rungs count against its cap.
 - `structural.rs`: the `Structural` acceptance check over the host-written `Proposal` artifact (valid operation, or a
   stated no-change on a `no_change_ok` brief; no validator error, required sections kept, contrast).
 - `examples/rescore.rs`: re-score a finished measurement offline with the current structural check (records +

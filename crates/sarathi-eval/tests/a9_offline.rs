@@ -565,6 +565,7 @@ impl Harness for Theme {
             steps: u32::try_from(cassette.entries.len()).unwrap_or(u32::MAX),
             // Wall time is not part of a replay's identity: a fixed number keeps the two reports comparable.
             wall_ms: 0,
+            escalation: None,
         })
     }
 }

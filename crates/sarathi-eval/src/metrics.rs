@@ -22,7 +22,10 @@ pub struct TokenUsage {
 }
 
 /// The run-record format version this crate writes. It reads this version and the one before.
-pub const RUN_RECORD_VERSION: u32 = 1;
+///
+/// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
+/// version instead of reading it as a one-rung run and dropping the second rung's spend.
+pub const RUN_RECORD_VERSION: u32 = 2;
 
 /// Why briefs are being run. A tuning pass never touches the measurement split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +46,23 @@ impl Purpose {
             Self::Measure => "measure",
         }
     }
+}
+
+/// The second rung of a run that escalated ([`crate::ladder::Ladder`]): the brief run again, from the start, on a
+/// stronger model, because the first rung's output did not pass the runtime check. Its usage is priced by its own
+/// model, so a run's cost is both rungs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Escalation {
+    /// Model id of the second rung, a key into the [`PriceTable`].
+    pub model: String,
+    /// Why the first rung's output was not kept (the runtime check's rejection, or the run's error).
+    pub reason: String,
+    /// Tokens the second rung used.
+    pub usage: TokenUsage,
+    /// Model calls the second rung made.
+    pub steps: u32,
+    /// Wall time of the second rung in milliseconds.
+    pub wall_ms: u64,
 }
 
 /// What one run of one brief by one arm produced.
@@ -77,6 +97,44 @@ pub struct RunRecord {
     pub wall_ms: u64,
     /// Why the run failed before the acceptance check, if it did.
     pub error: Option<String>,
+    /// The second rung, when the run escalated. Then `model`, `usage`, `steps` and `wall_ms` are the first rung's and
+    /// the artifact, op counts, acceptance and `error` are the second rung's. Absent in records of runs that did not
+    /// escalate (every record written before escalation existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalation: Option<Escalation>,
+}
+
+impl RunRecord {
+    /// Tokens of every rung.
+    #[must_use]
+    pub fn total_usage(&self) -> TokenUsage {
+        let mut u = self.usage;
+        if let Some(e) = &self.escalation {
+            u.input_tokens = u.input_tokens.saturating_add(e.usage.input_tokens);
+            u.output_tokens = u.output_tokens.saturating_add(e.usage.output_tokens);
+            u.cached_input_tokens = u
+                .cached_input_tokens
+                .saturating_add(e.usage.cached_input_tokens);
+            u.cache_write_input_tokens = u
+                .cache_write_input_tokens
+                .saturating_add(e.usage.cache_write_input_tokens);
+        }
+        u
+    }
+
+    /// Model calls of every rung.
+    #[must_use]
+    pub fn total_steps(&self) -> u32 {
+        self.steps
+            .saturating_add(self.escalation.as_ref().map_or(0, |e| e.steps))
+    }
+
+    /// Wall time of every rung (they run one after the other), milliseconds.
+    #[must_use]
+    pub fn total_wall_ms(&self) -> u64 {
+        self.wall_ms
+            .saturating_add(self.escalation.as_ref().map_or(0, |e| e.wall_ms))
+    }
 }
 
 /// Price of one model, in micro-dollars per million tokens (integers keep the sums exact).
@@ -115,21 +173,28 @@ pub enum MetricsError {
 }
 
 impl PriceTable {
-    /// Cost of a run in micro-dollars, rounded down.
+    /// Cost of a run in micro-dollars, rounded down: every rung, each priced by its own model.
     ///
     /// # Errors
-    /// [`MetricsError::NoPrice`] when the model is not in the table.
+    /// [`MetricsError::NoPrice`] when a rung's model is not in the table.
     pub fn cost_micro(&self, run: &RunRecord) -> Result<u64, MetricsError> {
+        let mut total = self.cost_scaled(&run.model, run.usage)?;
+        if let Some(e) = &run.escalation {
+            total = total.saturating_add(self.cost_scaled(&e.model, e.usage)?);
+        }
+        Ok(u64::try_from(total / 1_000_000).unwrap_or(u64::MAX))
+    }
+
+    /// Cost of `u` on `model` in micro-dollars times a million (rounded down once, over every rung).
+    fn cost_scaled(&self, model: &str, u: TokenUsage) -> Result<u128, MetricsError> {
         let p = self
             .models
-            .get(&run.model)
-            .ok_or_else(|| MetricsError::NoPrice(run.model.clone()))?;
-        let u = run.usage;
-        let total = u128::from(u.input_tokens) * u128::from(p.input)
+            .get(model)
+            .ok_or_else(|| MetricsError::NoPrice(model.to_owned()))?;
+        Ok(u128::from(u.input_tokens) * u128::from(p.input)
             + u128::from(u.output_tokens) * u128::from(p.output)
             + u128::from(u.cached_input_tokens) * u128::from(p.cached_input)
-            + u128::from(u.cache_write_input_tokens) * u128::from(p.cache_write.unwrap_or(p.input));
-        Ok(u64::try_from(total / 1_000_000).unwrap_or(u64::MAX))
+            + u128::from(u.cache_write_input_tokens) * u128::from(p.cache_write.unwrap_or(p.input)))
     }
 }
 
@@ -150,6 +215,10 @@ pub struct BriefStats {
     pub pass_all: bool,
     /// Total cost of the runs, micro-dollars.
     pub cost_micro: u64,
+    /// Runs that escalated to a second rung. Left out of a report when 0, so a run without a ladder reports as
+    /// before; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub escalated: u32,
     /// Run-to-run spread of the cost of the accepted runs: their standard deviation over their mean, in population
     /// form like [`BriefStats::accept_std`]; `None` when fewer than two runs were accepted (one value shows no
     /// spread, and counting it as 0 would tighten the arm's tolerance). Rejected runs are left out here, although
@@ -166,12 +235,16 @@ pub struct ArmStats {
     /// The purpose of every run counted (`None` when the arm has no runs). The kill line refuses anything but
     /// the measurement.
     pub purpose: Option<Purpose>,
-    /// Concrete model ids the runs used, sorted: the model per run is part of the result.
+    /// Concrete model ids the runs used (both rungs of an escalated run), sorted: the model per run is part of the
+    /// result.
     pub models: Vec<String>,
     /// Runs counted.
     pub runs: u32,
     /// Runs accepted.
     pub accepted: u32,
+    /// Runs that escalated to a second rung ([`Escalation`]). Left out of a report when 0; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub escalated: u32,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -189,16 +262,24 @@ pub struct ArmStats {
     /// brief has two accepted runs.
     #[serde(default)]
     pub cost_spread: f64,
-    /// Mean model calls per run.
+    /// Mean model calls per run (every rung of an escalated run).
     pub steps_mean: f64,
-    /// Median wall time, milliseconds.
+    /// Median wall time, milliseconds (every rung of an escalated run).
     pub wall_p50_ms: u64,
-    /// 95th percentile wall time, milliseconds.
+    /// 95th percentile wall time, milliseconds (every rung of an escalated run).
     pub wall_p95_ms: u64,
     /// Cached input over all input tokens (0.0 when there were none). Reported, not gating.
     pub cache_read_share: f64,
     /// Per-brief numbers, ordered by brief id.
     pub briefs: Vec<BriefStats>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Nearest-rank percentile of a sorted slice; `p` in `1..=100`. Empty input gives 0.
@@ -253,7 +334,9 @@ pub fn arm_stats(
     let mut models: Vec<String> = runs
         .iter()
         .filter(|r| r.arm == arm)
-        .map(|r| r.model.clone())
+        .flat_map(|r| {
+            std::iter::once(r.model.clone()).chain(r.escalation.as_ref().map(|e| e.model.clone()))
+        })
         .collect();
     models.sort_unstable();
     models.dedup();
@@ -285,6 +368,8 @@ pub fn arm_stats(
             accept_std: (p * (1.0 - p)).sqrt(),
             pass_all: accepted == k,
             cost_micro: cost,
+            escalated: u32::try_from(rs.iter().filter(|r| r.escalation.is_some()).count())
+                .unwrap_or(u32::MAX),
             cost_spread: if accepted_costs.len() < 2 {
                 None
             } else {
@@ -298,10 +383,13 @@ pub fn arm_stats(
     let nb = briefs.len().max(1) as f64;
     let valid: u64 = own.iter().map(|r| u64::from(r.valid_ops)).sum();
     let total_ops: u64 = own.iter().map(|r| u64::from(r.total_ops)).sum();
-    let input: u64 = own.iter().map(|r| r.usage.input_tokens).sum();
-    let cached: u64 = own.iter().map(|r| r.usage.cached_input_tokens).sum();
-    let steps: u64 = own.iter().map(|r| u64::from(r.steps)).sum();
-    let mut walls: Vec<u64> = own.iter().map(|r| r.wall_ms).collect();
+    let input: u64 = own.iter().map(|r| r.total_usage().input_tokens).sum();
+    let cached: u64 = own
+        .iter()
+        .map(|r| r.total_usage().cached_input_tokens)
+        .sum();
+    let steps: u64 = own.iter().map(|r| u64::from(r.total_steps())).sum();
+    let mut walls: Vec<u64> = own.iter().map(|r| r.total_wall_ms()).collect();
     walls.sort_unstable();
     Ok(ArmStats {
         arm: arm.to_owned(),
@@ -309,6 +397,7 @@ pub fn arm_stats(
         models,
         runs: n_runs,
         accepted,
+        escalated: briefs.iter().map(|b| b.escalated).sum(),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -356,6 +445,7 @@ mod tests {
             steps: 4,
             wall_ms: 1000 * u64::from(n + 1),
             error: None,
+            escalation: None,
         }
     }
 
@@ -403,6 +493,100 @@ mod tests {
         assert_eq!(u.cache_write_input_tokens, 0);
         let p: Price = serde_json::from_str(r#"{"input":1,"output":2,"cached_input":3}"#).unwrap();
         assert_eq!(p.cache_write, None);
+    }
+
+    fn escalated(mut r: RunRecord) -> RunRecord {
+        r.escalation = Some(Escalation {
+            model: "s".into(),
+            reason: "missing section".into(),
+            usage: TokenUsage {
+                input_tokens: 1_000_000,
+                output_tokens: 0,
+                cached_input_tokens: 1_000_000,
+                cache_write_input_tokens: 0,
+            },
+            steps: 2,
+            wall_ms: 500,
+        });
+        r
+    }
+
+    fn with_strong(mut t: PriceTable) -> PriceTable {
+        t.models.insert(
+            "s".to_owned(),
+            Price {
+                input: 10_000_000,
+                output: 0,
+                cached_input: 1_000_000,
+                cache_write: None,
+            },
+        );
+        t
+    }
+
+    #[test]
+    fn an_escalated_run_costs_both_rungs_each_at_its_own_price() {
+        let r = escalated(run("b", "a", 0, true));
+        // First rung $10.80 on `m`; second 1M in at $10 + 1M cached at $1 = $11 on `s`.
+        assert_eq!(with_strong(prices()).cost_micro(&r), Ok(21_800_000));
+        // The second rung's model must be priced too: never a free escalation.
+        assert_eq!(
+            prices().cost_micro(&r),
+            Err(MetricsError::NoPrice("s".into()))
+        );
+    }
+
+    #[test]
+    fn rounding_is_once_over_both_rungs() {
+        let mut r = run("b", "a", 0, true);
+        r.usage = TokenUsage {
+            input_tokens: 1,
+            ..TokenUsage::default()
+        };
+        let mut r = escalated(r);
+        if let Some(e) = r.escalation.as_mut() {
+            e.usage = TokenUsage {
+                input_tokens: 1,
+                ..TokenUsage::default()
+            };
+        }
+        // 1 token at $3/M + 1 token at $10/M = 13 micro-dollars, exact.
+        assert_eq!(with_strong(prices()).cost_micro(&r), Ok(13));
+    }
+
+    #[test]
+    fn arm_stats_count_escalations_and_both_rungs() {
+        let runs = [
+            escalated(run("b1", "a", 0, true)),
+            run("b1", "a", 1, true),
+            escalated(run("b2", "a", 0, false)),
+        ];
+        let s = arm_stats("a", &runs, &with_strong(prices())).unwrap();
+        assert_eq!(s.escalated, 2);
+        assert_eq!(
+            s.briefs.iter().map(|b| b.escalated).collect::<Vec<_>>(),
+            [1, 1]
+        );
+        assert_eq!(s.models, ["m", "s"]);
+        // Steps: (4 + 2) + 4 + (4 + 2) over 3 runs.
+        assert!((s.steps_mean - 16.0 / 3.0).abs() < 1e-12);
+        // Walls 1500, 2000, 1500 (run 0 of b1 and b2 take 1000 + 500).
+        assert_eq!((s.wall_p50_ms, s.wall_p95_ms), (1500, 2000));
+        // Every rung reads 1M uncached and 1M cached: 5M cached over 10M input.
+        assert!((s.cache_read_share - 5.0 / 10.0).abs() < 1e-12);
+        assert_eq!(s.cost_micro, 2 * 21_800_000 + 10_800_000);
+    }
+
+    #[test]
+    fn records_without_an_escalation_read_and_write_as_before() {
+        let r = run("b", "a", 0, true);
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(!text.contains("escalation"));
+        let back: RunRecord = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, r);
+        let e = escalated(run("b", "a", 0, true));
+        let back: RunRecord = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!(back, e);
     }
 
     #[test]
