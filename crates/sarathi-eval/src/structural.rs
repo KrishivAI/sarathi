@@ -48,7 +48,7 @@ pub struct Proposal {
     pub tokens: Option<serde_json::Value>,
     /// What kind of no-change answer `no_change_reason` is, as the run declared it. Version 4; absent when the run
     /// declared none (or changed something). The acceptance check ignores it: the brief says whether no change is
-    /// right. A runtime trigger ([`crate::ladder::RuntimeCheck`]) may keep an [`NoChangeKind::AlreadyMet`] answer. A
+    /// right. A runtime trigger ([`crate::ladder::AlreadyMetCheck`]) may keep an [`NoChangeKind::AlreadyMet`] answer. A
     /// version-3 or older proposal that carries it is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_change_kind: Option<NoChangeKind>,

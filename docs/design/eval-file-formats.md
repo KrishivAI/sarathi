@@ -1,7 +1,8 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 3, run records at 2, proposals at 4, the rest at 1); the rules below say what a change must do.
+reads N and N-1 (brief sets are at version 4, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
 

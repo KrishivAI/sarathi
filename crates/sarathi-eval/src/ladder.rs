@@ -4,10 +4,11 @@
 //! second output is the run's. The record keeps both rungs ([`Escalation`]), each priced by its own model.
 //!
 //! The trigger is what a host can know while serving a request, not the acceptance check: [`RuntimeCheck`] is the
-//! structural check with the brief's `no_change_ok` set to false, because at runtime nothing says a request allows no
-//! change. [`AlreadyMetCheck`] is the same check but keeps a no-op the run itself declared
-//! [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still escalates. The acceptance check then judges
-//! the final output on the brief as written.
+//! structural check without the brief's own rules (`expect`, the evaluation's answer key, which a host does not have)
+//! and with the brief's `no_change_ok` set to false, because at runtime nothing says a request allows no change. The
+//! general rules (validator errors, required sections, contrast) still apply. [`AlreadyMetCheck`] is the same check
+//! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
+//! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
 use crate::brief::Brief;
 use crate::metrics::Escalation;
@@ -27,24 +28,38 @@ pub struct RuntimeCheck(pub Structural);
 
 impl Trigger for RuntimeCheck {
     fn escalate(&self, brief: &Brief, out: &HarnessOutput) -> Option<String> {
-        let mut strict = brief.clone();
-        strict.no_change_ok = false;
-        self.0.check(&strict, out).err().map(|r| r.to_string())
+        self.0
+            .check(&host_view(brief, false), out)
+            .err()
+            .map(|r| r.to_string())
     }
 }
 
 /// The runtime check that keeps a declared `already_met` no-op: a first rung that issued no operation, declared
 /// [`NoChangeKind::AlreadyMet`] and gave a non-blank reason is judged as if the brief allowed no change (the other
-/// rules still apply to the unchanged site); a no-op of any other kind, or with no kind, escalates as under
-/// [`RuntimeCheck`]. A wrong `already_met` cannot be caught here; that is the risk a measurement has to size.
+/// general rules still apply to the unchanged site); a no-op of any other kind, or with no kind, escalates as under
+/// [`RuntimeCheck`]. Like [`RuntimeCheck`] it does not read the brief's own rules, so a wrong `already_met` cannot be
+/// caught here; that is the risk a measurement has to size.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct AlreadyMetCheck(pub Structural);
 
 impl Trigger for AlreadyMetCheck {
     fn escalate(&self, brief: &Brief, out: &HarnessOutput) -> Option<String> {
-        let mut runtime = brief.clone();
-        runtime.no_change_ok = declares_already_met(out);
-        self.0.check(&runtime, out).err().map(|r| r.to_string())
+        self.0
+            .check(&host_view(brief, declares_already_met(out)), out)
+            .err()
+            .map(|r| r.to_string())
+    }
+}
+
+/// The brief as a host sees it while serving the request: no rules of its own (`expect` is the evaluation's answer
+/// key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
+/// same knowledge.
+fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
+    Brief {
+        no_change_ok,
+        expect: Vec::new(),
+        ..brief.clone()
     }
 }
 
@@ -121,6 +136,7 @@ mod tests {
 
     use super::*;
     use crate::brief::Split;
+    use crate::expect::Expect;
     use crate::metrics::{Purpose, TokenUsage};
     use crate::runner::{Acceptance, Arm, run_one};
     use crate::structural::{Contrast, NoChangeKind, PROPOSAL_VERSION, Proposal};
@@ -431,5 +447,68 @@ mod tests {
         );
         let r = t.escalate(&brief(false), &out);
         assert!(r.as_deref().is_some_and(|r| r.contains("hero")), "{r:?}");
+    }
+
+    /// The test brief with one rule of its own that the proposals here cannot meet (they report no tokens).
+    fn ruled_brief() -> Brief {
+        Brief {
+            expect: vec![Expect {
+                token: Some("/typography/base_size_px".into()),
+                equals: Some(serde_json::json!(18)),
+                ..Expect::default()
+            }],
+            ..brief(false)
+        }
+    }
+
+    fn arm<'a>(h: &'a Ladder<'a>) -> Arm<'a> {
+        Arm {
+            name: "new.cheap".into(),
+            slot: "cheap".into(),
+            model: "cheap-model".into(),
+            harness: h,
+        }
+    }
+
+    #[test]
+    fn a_wrong_already_met_no_op_is_kept_and_then_not_accepted() {
+        // The brief's rule fails on the unchanged site; a host cannot know that, so the declared no-op is kept and only
+        // the acceptance check (which reads the rule) refuses it.
+        let b = ruled_brief();
+        let no_op = output(
+            declared(
+                &["hero"],
+                Some("already 18 px"),
+                Some(NoChangeKind::AlreadyMet),
+            ),
+            0,
+            10,
+        );
+        let first = fixed(Ok(no_op));
+        let then = fixed(Ok(output(proposal(&["hero"], None), 1, 99)));
+        let t = AlreadyMetCheck::default();
+        let l = ladder(&first, &then, &t);
+        let rec = run_one(&b, &arm(&l), &Accepts, 0, Purpose::Measure);
+        assert!(then.log.borrow().is_empty());
+        assert!(rec.escalation.is_none(), "{rec:?}");
+        assert!(!rec.accepted, "{rec:?}");
+    }
+
+    #[test]
+    fn an_edit_that_breaks_a_brief_rule_is_kept_by_both_triggers_and_then_not_accepted() {
+        let b = ruled_brief();
+        let edit = output(proposal(&["hero"], None), 1, 10);
+        for t in [
+            &RuntimeCheck::default() as &dyn Trigger,
+            &AlreadyMetCheck::default(),
+        ] {
+            assert_eq!(t.escalate(&b, &edit), None);
+            let first = fixed(Ok(edit.clone()));
+            let then = fixed(Ok(output(proposal(&["hero"], None), 1, 99)));
+            let l = ladder(&first, &then, t);
+            let rec = run_one(&b, &arm(&l), &Accepts, 0, Purpose::Measure);
+            assert!(then.log.borrow().is_empty());
+            assert!(!rec.accepted, "{rec:?}");
+        }
     }
 }
