@@ -35,6 +35,7 @@ fn proposal() -> Proposal {
             "colors": {"primary": {"light": "#15803D", "dark": "#86efac"}},
             "typography": {"body": "serif", "base_size_px": 18}
         })),
+        no_change_kind: None,
     }
 }
 

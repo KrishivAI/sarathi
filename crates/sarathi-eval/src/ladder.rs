@@ -5,12 +5,14 @@
 //!
 //! The trigger is what a host can know while serving a request, not the acceptance check: [`RuntimeCheck`] is the
 //! structural check with the brief's `no_change_ok` set to false, because at runtime nothing says a request allows no
-//! change. The acceptance check then judges the final output on the brief as written.
+//! change. [`AlreadyMetCheck`] is the same check but keeps a no-op the run itself declared
+//! [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still escalates. The acceptance check then judges
+//! the final output on the brief as written.
 
 use crate::brief::Brief;
 use crate::metrics::Escalation;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
-use crate::structural::Structural;
+use crate::structural::{NoChangeKind, Proposal, Structural};
 
 /// Decides whether a first rung's output is kept.
 pub trait Trigger {
@@ -29,6 +31,29 @@ impl Trigger for RuntimeCheck {
         strict.no_change_ok = false;
         self.0.check(&strict, out).err().map(|r| r.to_string())
     }
+}
+
+/// The runtime check that keeps a declared `already_met` no-op: a first rung that issued no operation, declared
+/// [`NoChangeKind::AlreadyMet`] and gave a non-blank reason is judged as if the brief allowed no change (the other
+/// rules still apply to the unchanged site); a no-op of any other kind, or with no kind, escalates as under
+/// [`RuntimeCheck`]. A wrong `already_met` cannot be caught here; that is the risk a measurement has to size.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AlreadyMetCheck(pub Structural);
+
+impl Trigger for AlreadyMetCheck {
+    fn escalate(&self, brief: &Brief, out: &HarnessOutput) -> Option<String> {
+        let mut runtime = brief.clone();
+        runtime.no_change_ok = declares_already_met(out);
+        self.0.check(&runtime, out).err().map(|r| r.to_string())
+    }
+}
+
+/// Whether `out` issued no operation and its proposal declares [`NoChangeKind::AlreadyMet`]. An unreadable artifact
+/// declares nothing (the check then refuses it on its own).
+fn declares_already_met(out: &HarnessOutput) -> bool {
+    out.total_ops == 0
+        && serde_json::from_str::<Proposal>(&out.artifact)
+            .is_ok_and(|p| p.no_change_kind == Some(NoChangeKind::AlreadyMet))
 }
 
 /// Two rungs: `first` on the arm's model, then `then` on `then_model` when `trigger` rejects the first output or the
@@ -98,7 +123,7 @@ mod tests {
     use crate::brief::Split;
     use crate::metrics::{Purpose, TokenUsage};
     use crate::runner::{Acceptance, Arm, run_one};
-    use crate::structural::{Contrast, PROPOSAL_VERSION, Proposal};
+    use crate::structural::{Contrast, NoChangeKind, PROPOSAL_VERSION, Proposal};
 
     /// Answers with a fixed output (or failure) and logs the model it was called with.
     struct Fixed {
@@ -136,6 +161,10 @@ mod tests {
     }
 
     fn proposal(sections: &[&str], reason: Option<&str>) -> String {
+        declared(sections, reason, None)
+    }
+
+    fn declared(sections: &[&str], reason: Option<&str>, kind: Option<NoChangeKind>) -> String {
         serde_json::to_string(&Proposal {
             proposal: PROPOSAL_VERSION,
             errors: Vec::new(),
@@ -147,6 +176,7 @@ mod tests {
             }],
             no_change_reason: reason.map(str::to_owned),
             tokens: None,
+            no_change_kind: kind,
         })
         .unwrap_or_default()
     }
@@ -186,7 +216,7 @@ mod tests {
         }
     }
 
-    fn ladder<'a>(first: &'a Fixed, then: &'a Fixed, t: &'a RuntimeCheck) -> Ladder<'a> {
+    fn ladder<'a>(first: &'a Fixed, then: &'a Fixed, t: &'a dyn Trigger) -> Ladder<'a> {
         Ladder {
             first,
             then,
@@ -312,5 +342,61 @@ mod tests {
                 .map(|e| (e.usage.input_tokens, e.steps, e.wall_ms)),
             Some((5, 1, 7))
         );
+    }
+
+    /// What `trigger` says about a first rung that issued `ops` operations (all failed when `ops` is 0 but `tried`).
+    fn verdict(t: &dyn Trigger, reason: Option<&str>, kind: Option<NoChangeKind>, tried: u32) -> Option<String> {
+        let out = HarnessOutput {
+            total_ops: tried,
+            ..output(declared(&["hero"], reason, kind), 0, 10)
+        };
+        t.escalate(&brief(false), &out)
+    }
+
+    #[test]
+    fn a_declared_already_met_no_op_is_kept_and_the_second_rung_never_runs() {
+        let met = Some(NoChangeKind::AlreadyMet);
+        let first = fixed(Ok(output(declared(&["hero"], Some("the hero is warm"), met), 0, 10)));
+        let then = fixed(Ok(output(proposal(&["hero"], None), 1, 99)));
+        let t = AlreadyMetCheck::default();
+        let out = ladder(&first, &then, &t).run(&brief(false), "cheap-model", 0);
+        assert_eq!(out.ok(), first.out.clone().ok());
+        assert!(then.log.borrow().is_empty());
+    }
+
+    #[test]
+    fn every_other_no_op_still_escalates_under_the_already_met_check() {
+        let t = AlreadyMetCheck::default();
+        let met = Some(NoChangeKind::AlreadyMet);
+        let why = Some("names are needed first");
+        // Another kind, or none: escalate as under the plain runtime check.
+        for kind in [Some(NoChangeKind::NeedsInput), Some(NoChangeKind::Declined), None] {
+            let r = verdict(&t, why, kind, 0);
+            assert!(r.as_deref().is_some_and(|r| r.contains("nothing was proposed")), "{kind:?}: {r:?}");
+        }
+        // `already_met` without a reason, or after operations that all failed (the run tried to change something).
+        let r = verdict(&t, Some("  "), met, 0);
+        assert!(r.as_deref().is_some_and(|r| r.contains("no reason")), "{r:?}");
+        let r = verdict(&t, why, met, 2);
+        assert!(r.as_deref().is_some_and(|r| r.contains("nothing was proposed")), "{r:?}");
+    }
+
+    #[test]
+    fn the_plain_runtime_check_escalates_a_declared_already_met_no_op() {
+        let r = verdict(&RuntimeCheck::default(), Some("already warm"), Some(NoChangeKind::AlreadyMet), 0);
+        assert!(r.is_some());
+    }
+
+    #[test]
+    fn a_kept_already_met_no_op_still_answers_to_the_other_rules() {
+        // The unchanged site lost nothing, but a no-op over a site that fails a rule is no answer.
+        let t = AlreadyMetCheck::default();
+        let out = output(
+            declared(&["faq"], Some("already warm"), Some(NoChangeKind::AlreadyMet)),
+            0,
+            10,
+        );
+        let r = t.escalate(&brief(false), &out);
+        assert!(r.as_deref().is_some_and(|r| r.contains("hero")), "{r:?}");
     }
 }

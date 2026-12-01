@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 3, run records and proposals at 2, the rest at 1); the rules below say what a change must do.
+reads N and N-1 (brief sets are at version 3, run records at 2, proposals at 4, the rest at 1); the rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
 
@@ -78,11 +78,15 @@ reads N and N-1 (brief sets are at version 3, run records and proposals at 2, th
 
 ## Proposal (the artifact the structural check reads)
 
-- One JSON object: `proposal` (2, `PROPOSAL_VERSION`), `errors`, `required_sections`, `sections`, `contrast`
-  (`pair`, `ratio`), and from version 2 an optional `no_change_reason` (the run's final answer when it issued no
-  operation and finished, not cut off by a step or budget cap). Version 1 still reads, without `no_change_reason`; unknown fields and any other version are refused, and a refused artifact is a run
-  not accepted.
+- One JSON object: `proposal` (4, `PROPOSAL_VERSION`), `errors`, `required_sections`, `sections`, `contrast`
+  (`pair`, `ratio`), from version 2 an optional `no_change_reason` (the run's final answer when it issued no
+  operation and finished, not cut off by a step or budget cap), from version 3 an optional `tokens` (the host's final
+  token set, which a brief's `token` rules point into), and from version 4 an optional `no_change_kind`
+  (`already_met`, `needs_input` or `declined`: what the run declared its no-change answer to be). Every earlier version
+  still reads, without the fields that came later; a proposal carrying a field its version lacks, unknown fields and
+  any other version are refused, and a refused artifact is a run not accepted.
 - Accepted: at least one valid operation (or, on a brief with `no_change_ok`, no operation issued at all and a
   non-blank `no_change_reason`; the other rules then apply to the unchanged site), no error, at least one required section and none missing, at least one
-  contrast pair and every ratio from the minimum (4.5) to 21. It is stored in no run record.
+  contrast pair and every ratio from the minimum (4.5) to 21. The acceptance check ignores `no_change_kind`; the
+  ladder's `AlreadyMetCheck` trigger keeps a no-op declared `already_met` with a reason. It is stored in no run record.
 
