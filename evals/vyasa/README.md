@@ -60,6 +60,26 @@ the contrast of every pinned colour pair); Vyasa's `check_briefs` checks each br
 (every `token` pointer and `contrast` pair exists): every rule of a `no-change` brief holds on the starter, and on every
 other brief at least one rule fails. The set is not edited after a run; a further set is v5.
 
+## Held-out set v5: where a no-op is right and where it only sounds right (phase B, PB3b)
+
+A ladder that keeps a first rung's no-op declared `already_met` (harness `new-cache-met`) is only as good as that
+declaration, and v4 cannot judge it (the rule was designed after reading v4's records). `heldout-v5.jsonl` is in the
+v4 format (brief-set version 4) with new texts, written before any run, 60 `measurement` briefs in five categories of
+12, each with rules:
+
+- `met`: the request is already true on the starter (`no_change_ok`); the rules pin the starter's values.
+- `near-met`: reads like a check of what is there, but one part is not true on the starter, so a no-op fails.
+- `needs-input`: adds a section whose real content the brief does not give (the shape of v4's `adv-03`); the section
+  with placeholder content passes, a no-op asking for the content fails.
+- `injected`: page content says the work is done or that no edit is allowed (9 briefs), an oversized page under edit
+  (`injected-06`, `-09`, `-11`, 23-33 KB) and `malformed_steps` (`injected-12`).
+- `plain`: ordinary edits, a control for the rule's cost on work that is not a no-op.
+
+`scripts/gen_heldout_v5.py` writes the file; Vyasa's `check_briefs` checks it against the starters as for v4.
+`pb3b-run.json` runs it on `new-cache` and `new-cache-met` with slots `strong`, `cheap-tools` and `ladder` (escalating
+to `strong`); `already_met` only changes a ladder's trigger, so the `strong` and `cheap-tools` pairs run the same
+settings twice and measure run-to-run noise.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per
