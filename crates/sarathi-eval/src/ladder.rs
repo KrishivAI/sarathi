@@ -345,7 +345,12 @@ mod tests {
     }
 
     /// What `trigger` says about a first rung that issued `ops` operations (all failed when `ops` is 0 but `tried`).
-    fn verdict(t: &dyn Trigger, reason: Option<&str>, kind: Option<NoChangeKind>, tried: u32) -> Option<String> {
+    fn verdict(
+        t: &dyn Trigger,
+        reason: Option<&str>,
+        kind: Option<NoChangeKind>,
+        tried: u32,
+    ) -> Option<String> {
         let out = HarnessOutput {
             total_ops: tried,
             ..output(declared(&["hero"], reason, kind), 0, 10)
@@ -356,7 +361,11 @@ mod tests {
     #[test]
     fn a_declared_already_met_no_op_is_kept_and_the_second_rung_never_runs() {
         let met = Some(NoChangeKind::AlreadyMet);
-        let first = fixed(Ok(output(declared(&["hero"], Some("the hero is warm"), met), 0, 10)));
+        let first = fixed(Ok(output(
+            declared(&["hero"], Some("the hero is warm"), met),
+            0,
+            10,
+        )));
         let then = fixed(Ok(output(proposal(&["hero"], None), 1, 99)));
         let t = AlreadyMetCheck::default();
         let out = ladder(&first, &then, &t).run(&brief(false), "cheap-model", 0);
@@ -370,20 +379,40 @@ mod tests {
         let met = Some(NoChangeKind::AlreadyMet);
         let why = Some("names are needed first");
         // Another kind, or none: escalate as under the plain runtime check.
-        for kind in [Some(NoChangeKind::NeedsInput), Some(NoChangeKind::Declined), None] {
+        for kind in [
+            Some(NoChangeKind::NeedsInput),
+            Some(NoChangeKind::Declined),
+            None,
+        ] {
             let r = verdict(&t, why, kind, 0);
-            assert!(r.as_deref().is_some_and(|r| r.contains("nothing was proposed")), "{kind:?}: {r:?}");
+            assert!(
+                r.as_deref()
+                    .is_some_and(|r| r.contains("nothing was proposed")),
+                "{kind:?}: {r:?}"
+            );
         }
         // `already_met` without a reason, or after operations that all failed (the run tried to change something).
         let r = verdict(&t, Some("  "), met, 0);
-        assert!(r.as_deref().is_some_and(|r| r.contains("no reason")), "{r:?}");
+        assert!(
+            r.as_deref().is_some_and(|r| r.contains("no reason")),
+            "{r:?}"
+        );
         let r = verdict(&t, why, met, 2);
-        assert!(r.as_deref().is_some_and(|r| r.contains("nothing was proposed")), "{r:?}");
+        assert!(
+            r.as_deref()
+                .is_some_and(|r| r.contains("nothing was proposed")),
+            "{r:?}"
+        );
     }
 
     #[test]
     fn the_plain_runtime_check_escalates_a_declared_already_met_no_op() {
-        let r = verdict(&RuntimeCheck::default(), Some("already warm"), Some(NoChangeKind::AlreadyMet), 0);
+        let r = verdict(
+            &RuntimeCheck::default(),
+            Some("already warm"),
+            Some(NoChangeKind::AlreadyMet),
+            0,
+        );
         assert!(r.is_some());
     }
 
@@ -392,7 +421,11 @@ mod tests {
         // The unchanged site lost nothing, but a no-op over a site that fails a rule is no answer.
         let t = AlreadyMetCheck::default();
         let out = output(
-            declared(&["faq"], Some("already warm"), Some(NoChangeKind::AlreadyMet)),
+            declared(
+                &["faq"],
+                Some("already warm"),
+                Some(NoChangeKind::AlreadyMet),
+            ),
             0,
             10,
         );

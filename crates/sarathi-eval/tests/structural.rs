@@ -243,13 +243,22 @@ fn the_acceptance_check_ignores_the_declared_no_change_kind() {
     p.proposal = 4;
     p.no_change_reason = Some("already warm".into());
     let s = Structural::default();
-    for kind in [Some(NoChangeKind::AlreadyMet), Some(NoChangeKind::NeedsInput), Some(NoChangeKind::Declined), None] {
+    for kind in [
+        Some(NoChangeKind::AlreadyMet),
+        Some(NoChangeKind::NeedsInput),
+        Some(NoChangeKind::Declined),
+        None,
+    ] {
         p.no_change_kind = kind;
         let out = HarnessOutput {
             artifact: p.to_artifact().unwrap(),
             ..HarnessOutput::default()
         };
-        assert_eq!(s.check(&brief(false), &out), Err(Rejection::NoValidOp), "{kind:?}");
+        assert_eq!(
+            s.check(&brief(false), &out),
+            Err(Rejection::NoValidOp),
+            "{kind:?}"
+        );
         assert_eq!(s.check(&brief(true), &out), Ok(()), "{kind:?}");
     }
 }
@@ -261,8 +270,14 @@ fn a_no_change_kind_is_written_in_snake_case() {
     p.no_change_kind = Some(NoChangeKind::AlreadyMet);
     let v: serde_json::Value = serde_json::from_str(&p.to_artifact().unwrap()).unwrap();
     assert_eq!(v["no_change_kind"], "already_met");
-    for (text, kind) in [("needs_input", NoChangeKind::NeedsInput), ("declined", NoChangeKind::Declined)] {
-        assert_eq!(serde_json::from_value::<NoChangeKind>(serde_json::json!(text)).unwrap(), kind);
+    for (text, kind) in [
+        ("needs_input", NoChangeKind::NeedsInput),
+        ("declined", NoChangeKind::Declined),
+    ] {
+        assert_eq!(
+            serde_json::from_value::<NoChangeKind>(serde_json::json!(text)).unwrap(),
+            kind
+        );
     }
     assert!(serde_json::from_value::<NoChangeKind>(serde_json::json!("maybe")).is_err());
 }
