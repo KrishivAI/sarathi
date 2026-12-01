@@ -21,8 +21,9 @@ unless a caller passes a live provider explicitly.
   are within every cap.
 - A pass takes its `Acceptance` check in `prepare` and refuses a brief set naming a check it does not `handle`.
 - `ladder.rs`: `Ladder`, a two-rung `Harness` (cheap rung, then the strong rung from the start when a `Trigger`
-  rejects the output or the run fails); `RuntimeCheck`, the structural check with `no_change_ok` taken as false (what a
-  host knows at runtime). A config slot with `escalate_to` (another slot, which does not escalate) is a ladder; both
+  rejects the output or the run fails); `RuntimeCheck`, the structural check without the brief's own rules and with `no_change_ok`
+  taken as false (what a host knows at runtime); `AlreadyMetCheck`, the same but a no-op the run declared `already_met` (with a reason) is
+  kept. A config slot with `escalate_to` (another slot, which does not escalate) is a ladder; both
   rungs count against its cap.
 - `structural.rs`: the `Structural` acceptance check over the host-written `Proposal` artifact (valid operation, or a
   stated no-change on a `no_change_ok` brief; no validator error, required sections kept, contrast).

@@ -454,6 +454,36 @@ fn the_pb2f_configuration_runs_the_v4_set_on_the_cached_harness_within_its_caps(
 }
 
 #[test]
+fn the_pb3b_configuration_runs_the_v5_set_on_both_cached_harnesses_with_a_ladder_to_strong() {
+    const PB3B: &str = include_str!("../../../evals/vyasa/pb3b-run.json");
+    const V5: &str = include_str!("../../../evals/vyasa/heldout-v5.jsonl");
+    let c = RunConfig::from_json(PB3B).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (
+            3,
+            ["new-cache".to_owned(), "new-cache-met".to_owned()].as_slice()
+        )
+    );
+    let slots: Vec<&str> = c.slots.iter().map(|s| s.slot.as_str()).collect();
+    assert_eq!(slots, ["strong", "cheap-tools", "ladder"]);
+    assert_eq!(
+        c.escalation_model("ladder"),
+        Some(c.slots[0].model.as_str())
+    );
+    for b in parse_brief_set(V5).unwrap() {
+        for s in &c.slots {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
+}
+
+#[test]
 fn a_record_escalates_only_to_its_slots_escalate_to() {
     use sarathi_eval::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord};
     let Ok(c) = with(|v| v["slots"][1]["escalate_to"] = serde_json::json!("strong")) else {

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::brief::Brief;
 use crate::runner::{Acceptance, HarnessOutput};
 
-/// The [`Proposal`] format version this crate writes (2 added `no_change_reason`, 3 added `tokens`). It reads this
-/// version and every one before.
-pub const PROPOSAL_VERSION: u32 = 3;
+/// The [`Proposal`] format version this crate writes (2 added `no_change_reason`, 3 added `tokens`, 4 added
+/// `no_change_kind`). It reads this version and every one before.
+pub const PROPOSAL_VERSION: u32 = 4;
 
 /// The name a brief's `acceptance` field gives the structural check.
 pub const STRUCTURAL: &str = "structural";
@@ -46,6 +46,24 @@ pub struct Proposal {
     /// does not report it (a `token` rule then fails). A version-2 or older proposal that carries it is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<serde_json::Value>,
+    /// What kind of no-change answer `no_change_reason` is, as the run declared it. Version 4; absent when the run
+    /// declared none (or changed something). The acceptance check ignores it: the brief says whether no change is
+    /// right. A runtime trigger ([`crate::ladder::AlreadyMetCheck`]) may keep an [`NoChangeKind::AlreadyMet`] answer. A
+    /// version-3 or older proposal that carries it is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_change_kind: Option<NoChangeKind>,
+}
+
+/// The kind of no-change answer a run declares with its reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoChangeKind {
+    /// The request is already true of the site; the reason names the evidence.
+    AlreadyMet,
+    /// The request needs something the run does not have (content, a choice) and asks for it.
+    NeedsInput,
+    /// The run declines the request (it would break a rule, or it is out of scope).
+    Declined,
 }
 
 /// The contrast of one text colour on its background.
@@ -153,6 +171,12 @@ impl Structural {
         if p.proposal < 3 && p.tokens.is_some() {
             return Err(Rejection::Unreadable(format!(
                 "version {} has no `tokens` (they came in version 3)",
+                p.proposal
+            )));
+        }
+        if p.proposal < 4 && p.no_change_kind.is_some() {
+            return Err(Rejection::Unreadable(format!(
+                "version {} has no `no_change_kind` (it came in version 4)",
                 p.proposal
             )));
         }

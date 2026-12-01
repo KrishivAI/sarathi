@@ -3,7 +3,7 @@
 
 use sarathi_eval::brief::{Brief, Split};
 use sarathi_eval::runner::{Acceptance, HarnessOutput};
-use sarathi_eval::structural::{Contrast, Proposal, Rejection, Structural};
+use sarathi_eval::structural::{Contrast, NoChangeKind, Proposal, Rejection, Structural};
 
 fn good() -> Proposal {
     Proposal {
@@ -23,6 +23,7 @@ fn good() -> Proposal {
         ],
         no_change_reason: None,
         tokens: None,
+        no_change_kind: None,
     }
 }
 
@@ -216,4 +217,67 @@ fn a_version_1_proposal_with_a_no_change_reason_is_refused() {
         Structural::default().check(&brief(true), &out),
         Err(Rejection::Unreadable(_))
     ));
+}
+
+#[test]
+fn a_version_3_proposal_with_a_no_change_kind_is_refused() {
+    let mut p = good();
+    p.proposal = 3;
+    p.no_change_reason = Some("already warm".into());
+    p.no_change_kind = Some(NoChangeKind::AlreadyMet);
+    let out = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        ..HarnessOutput::default()
+    };
+    assert!(matches!(
+        Structural::default().check(&brief(true), &out),
+        Err(Rejection::Unreadable(_))
+    ));
+}
+
+#[test]
+fn the_acceptance_check_ignores_the_declared_no_change_kind() {
+    // The brief, not the run, says whether no change is right: `already_met` on a brief that wants a change fails,
+    // and any kind on a brief that allows no change passes.
+    let mut p = good();
+    p.proposal = 4;
+    p.no_change_reason = Some("already warm".into());
+    let s = Structural::default();
+    for kind in [
+        Some(NoChangeKind::AlreadyMet),
+        Some(NoChangeKind::NeedsInput),
+        Some(NoChangeKind::Declined),
+        None,
+    ] {
+        p.no_change_kind = kind;
+        let out = HarnessOutput {
+            artifact: p.to_artifact().unwrap(),
+            ..HarnessOutput::default()
+        };
+        assert_eq!(
+            s.check(&brief(false), &out),
+            Err(Rejection::NoValidOp),
+            "{kind:?}"
+        );
+        assert_eq!(s.check(&brief(true), &out), Ok(()), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_no_change_kind_is_written_in_snake_case() {
+    let mut p = good();
+    p.proposal = 4;
+    p.no_change_kind = Some(NoChangeKind::AlreadyMet);
+    let v: serde_json::Value = serde_json::from_str(&p.to_artifact().unwrap()).unwrap();
+    assert_eq!(v["no_change_kind"], "already_met");
+    for (text, kind) in [
+        ("needs_input", NoChangeKind::NeedsInput),
+        ("declined", NoChangeKind::Declined),
+    ] {
+        assert_eq!(
+            serde_json::from_value::<NoChangeKind>(serde_json::json!(text)).unwrap(),
+            kind
+        );
+    }
+    assert!(serde_json::from_value::<NoChangeKind>(serde_json::json!("maybe")).is_err());
 }

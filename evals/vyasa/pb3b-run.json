@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "runs": 3,
+  "harnesses": ["new-cache", "new-cache-met"],
+  "slots": [
+    {
+      "slot": "strong",
+      "model": "claude-sonnet-5-5",
+      "native_tools": true,
+      "cap_usd": 15,
+      "price": { "input": 2000000, "output": 10000000, "cached_input": 100000, "cache_write": 2500000 }
+    },
+    {
+      "slot": "cheap-tools",
+      "model": "claude-haiku-5-5",
+      "native_tools": true,
+      "cap_usd": 2,
+      "price": { "input": 100000, "output": 500000, "cached_input": 10000, "cache_write": 125000 }
+    },
+    {
+      "slot": "ladder",
+      "model": "claude-haiku-5-5",
+      "native_tools": true,
+      "cap_usd": 8,
+      "price": { "input": 100000, "output": 500000, "cached_input": 10000, "cache_write": 125000 },
+      "escalate_to": "strong"
+    }
+  ],
+  "total_cap_usd": 25,
+  "prices_checked": "2026-11-30 15:14 CET, Anthropic pricing page (platform.claude.com/docs/en/about-claude/pricing), per MTok: claude-sonnet-5-5 input $2, output $10, cache hit $0.10, 5m cache write $2.50; claude-haiku-5-5 (prompts up to 100,000 tokens) input $0.10, output $0.50, cache hit $0.01, 5m cache write $0.125. Check both again on the run day. PB3b: the v5 held-out set (heldout-v5.jsonl) on new-cache and new-cache-met, slots strong, cheap-tools and ladder (escalate_to strong), one interleaved pass. Kill line: new-cache-met.ladder vs new-cache.ladder. strong and cheap-tools run the same settings under both harnesses (already_met only changes a ladder's trigger), so their pairs measure run-to-run noise. Caps from PB2(f) on v4 ($5.22 / $0.41 / $1.29 per harness) with room for more no-op escalations on the v1 ladder."
+}
