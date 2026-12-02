@@ -158,6 +158,15 @@ Brief-set version 6 adds the `sections_exactly` rule (with optional `ignoring`);
 writes both. `pb5-run.json` runs it on `new-cache-met-ph` and `new-cache-met-ph-vg` (the policy), slots `cheap-tools`
 and `ladder`, `strong` as the ladder's second rung only.
 
+PB5 run (2026-12-02, 1,008 runs, $2.67): the policy did not raise acceptance. On v8 the ladder slot accepted 63/72
+with `new-cache-met-ph-vg` against 64/72 without it, and `cheap-tools` accepted 63/72 on both. No run on any arm
+added, dropped or moved a home section (no `sections_exactly` refusal), `vague-shape` was 24/24 everywhere, and A9's
+failure did not recur. Three briefs failed on every arm, the control `vague-mood-clean-02` included, because their
+token rule is narrower than a fair reading: `vague-mood-07` (the runs gave body text a drop cap and line height, not
+a new font), `vague-mood-09` (they made the donate band urgent, not the primary colour) and `vague-mood-clean-02`
+(heavier, tighter headings in the same font). These are faults in the set, not in the model. The set stays as
+measured; a later set needs an any-of token rule for such briefs. Without them, both ladder arms accept 63/63.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per
