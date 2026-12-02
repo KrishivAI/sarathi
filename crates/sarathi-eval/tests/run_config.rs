@@ -529,3 +529,63 @@ fn a_record_escalates_only_to_its_slots_escalate_to() {
     );
     assert!(c.check_escalation(&rec("strong", Some(&strong))).is_err());
 }
+
+#[test]
+fn the_pb3c_configuration_runs_cheap_tools_and_a_ladder_whose_strong_rung_has_no_arm_of_its_own() {
+    const PB3C: &str = include_str!("../../../evals/vyasa/pb3c-run.json");
+    const SET: &str = include_str!("../../../evals/vyasa/heldout-pb3c.jsonl");
+    let c = RunConfig::from_json(PB3C).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (
+            3,
+            ["new-cache-met".to_owned(), "new-cache-met-ph".to_owned()].as_slice()
+        )
+    );
+    let arms: Vec<&str> = c.arm_slots().map(|s| s.slot.as_str()).collect();
+    assert_eq!(arms, ["cheap-tools", "ladder"]);
+    assert_eq!(
+        c.escalation_model("ladder"),
+        c.slot("strong").map(|s| s.model.as_str())
+    );
+    let briefs = parse_brief_set(SET).unwrap();
+    assert_eq!(briefs.len(), 72);
+    for b in &briefs {
+        for s in c.arm_slots() {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
+}
+
+#[test]
+fn a_slot_without_an_arm_must_be_only_a_running_slots_second_rung() {
+    let no_arm = |v: &mut serde_json::Value| v["slots"][0]["arm"] = serde_json::json!(false);
+    // Nothing escalates to it: it would never run.
+    assert!(with(no_arm).is_err());
+    // A running slot escalates to it: it is a ladder's second rung.
+    let Ok(c) = with(|v| {
+        no_arm(v);
+        v["slots"][1]["escalate_to"] = serde_json::json!("strong");
+    }) else {
+        panic!("a second rung without an arm was refused");
+    };
+    assert_eq!(c.arm_slots().count(), c.slots.len() - 1);
+    assert!(c.arm_slots().all(|s| s.slot != "strong"));
+    // Written back, `arm` appears only where it is false.
+    let text = serde_json::to_string(&c).unwrap();
+    assert_eq!(text.matches("\"arm\"").count(), 1);
+    // Every slot without an arm: nothing runs.
+    assert!(
+        with(|v| {
+            for i in 0..3 {
+                v["slots"][i]["arm"] = serde_json::json!(false);
+            }
+        })
+        .is_err()
+    );
+}

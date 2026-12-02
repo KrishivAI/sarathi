@@ -80,6 +80,29 @@ v4 format (brief-set version 4) with new texts, written before any run, 60 `meas
 to `strong`); `already_met` only changes a ladder's trigger, so the `strong` and `cheap-tools` pairs run the same
 settings twice and measure run-to-run noise.
 
+## Held-out set v6: needs-input, placeholders or a question (phase B, PB3c)
+
+PB3c tests one Vyasa prompt line: when a request asks for content the site does not have, build what was asked with
+marked placeholders (`[Magazine name]`) and name them in the reply; answer `needs_input` only when nothing useful can
+be built. `heldout-v6-ni.jsonl` (brief-set version 5) holds 12 new `measurement` briefs, written before any PB3c run,
+category `needs-input-v6`:
+
+- `needs-input-v6-01` to `-08`: a section whose real content (names, quotes, figures, logos, links) the brief does
+  not give: a partner grid, funders' logos, reader testimonials, sales figures, pricing plans, press logos, a billing
+  FAQ, partner links. Building the section passes; a no-op fails. Vyasa has no testimonial, team or pricing kind, so
+  those are a feature grid at a position the starter does not have one.
+- `-09` to `-12`: a value only the person has (their brand colour, their designer's font, their brand guide's radius,
+  their audit's text size), where nothing partial is useful. They set `no_change_ok`, pin the starter's value and
+  carry the version 5 rule `{"no_change_kind": "needs_input"}`: a placeholder edit fails, and so does a no-op declared
+  `already_met` or `declined`.
+
+`heldout-pb3c.jsonl` is the run set: v6 followed by v5's 60 briefs unchanged (the guard; v5's own `needs-input` is
+reported, not judged). `scripts/gen_heldout_v6.py` writes both; Vyasa's `check_briefs` checks them against the
+starters (a `no_change_kind` rule is about the run, so the starter check leaves it out). `pb3c-run.json` runs the set
+on `new-cache-met` (Vyasa's prompt as it is) and `new-cache-met-ph` (with the placeholder line), slots `cheap-tools`
+and `ladder`. `strong` is configured as `arm: false`: it is only the ladder's second rung, runs no arm of its own, and
+its spend counts against the ladder's cap.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per

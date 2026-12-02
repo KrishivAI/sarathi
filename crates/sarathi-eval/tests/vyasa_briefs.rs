@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The committed Theme Studio brief sets parse and have the composition the measurement protocol fixes: the A9 set
 //! (`briefs.jsonl`), the phase B held-out set (`heldout.jsonl`) and its successor with per-brief rules
-//! (`heldout-v4.jsonl`), and the PB3b set that asks where a no-op is right (`heldout-v5.jsonl`).
+//! (`heldout-v4.jsonl`), the PB3b set that asks where a no-op is right (`heldout-v5.jsonl`), and the PB3c
+//! needs-input set (`heldout-v6-ni.jsonl`).
 
 use sarathi_eval::brief::{Split, parse_brief_set};
+use sarathi_eval::expect::Expect;
 use sarathi_eval::report::category_of;
+use sarathi_eval::structural::NoChangeKind;
 
 const SET: &str = include_str!("../../../evals/vyasa/briefs.jsonl");
 const HELDOUT: &str = include_str!("../../../evals/vyasa/heldout.jsonl");
 const HELDOUT_V4: &str = include_str!("../../../evals/vyasa/heldout-v4.jsonl");
 const HELDOUT_V5: &str = include_str!("../../../evals/vyasa/heldout-v5.jsonl");
+const HELDOUT_V6_NI: &str = include_str!("../../../evals/vyasa/heldout-v6-ni.jsonl");
 
 /// The site-context openings Vyasa's eval maps to a starter theme (`STARTERS` in `crates/ai-eval/src/site.rs`); a
 /// context that starts with none of them cannot run.
@@ -215,6 +219,52 @@ fn every_v5_context_names_a_site_kind_and_no_v5_text_repeats_an_earlier_set() {
         .chain(parse_brief_set(HELDOUT_V4).unwrap())
         .collect();
     for b in parse_brief_set(HELDOUT_V5).unwrap() {
+        assert!(
+            SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
+            "{}",
+            b.id
+        );
+        assert!(
+            earlier.iter().all(|old| old.text != b.text),
+            "{} repeats an earlier brief",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn the_v6_needs_input_set_has_eight_placeholder_briefs_and_four_that_must_ask() {
+    let briefs = parse_brief_set(HELDOUT_V6_NI).unwrap();
+    assert!(HELDOUT_V6_NI.starts_with("{\"sarathi_brief_set\":5}"));
+    assert_eq!(briefs.len(), 12);
+    let needs = Expect {
+        no_change_kind: Some(NoChangeKind::NeedsInput),
+        ..Expect::default()
+    };
+    for (i, b) in briefs.iter().enumerate() {
+        assert_eq!(b.id, format!("needs-input-v6-{:02}", i + 1));
+        assert_eq!(category_of(&b.id), "needs-input-v6");
+        assert_eq!(b.split, Split::Measurement, "{}", b.id);
+        assert!(b.fault.is_none(), "{}", b.id);
+        // 01-08 build the section with placeholders; 09-12 can only ask, so a `needs_input` no-op is the one answer.
+        let must_ask = i >= 8;
+        assert_eq!(b.no_change_ok, must_ask, "{}", b.id);
+        assert_eq!(b.expect.contains(&needs), must_ask, "{}", b.id);
+        assert!(
+            b.expect.iter().any(|e| *e != needs),
+            "{} has no site rule",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn every_v6_context_names_a_site_kind_and_no_v6_text_repeats_an_earlier_set() {
+    let earlier: Vec<_> = [SET, HELDOUT, HELDOUT_V4, HELDOUT_V5]
+        .into_iter()
+        .flat_map(|s| parse_brief_set(s).unwrap())
+        .collect();
+    for b in parse_brief_set(HELDOUT_V6_NI).unwrap() {
         assert!(
             SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
             "{}",
