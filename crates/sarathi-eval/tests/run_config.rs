@@ -601,6 +601,44 @@ fn the_pb4_configuration_compares_the_self_check_on_the_pb3c_arm() {
 }
 
 #[test]
+fn the_pb5_configuration_compares_the_vague_policy_on_the_pb3c_arm() {
+    const PB5: &str = include_str!("../../../evals/vyasa/pb5-run.json");
+    const SET: &str = include_str!("../../../evals/vyasa/heldout-pb5.jsonl");
+    let c = RunConfig::from_json(PB5).unwrap();
+    assert_eq!(
+        (c.runs, c.harnesses.as_slice()),
+        (
+            3,
+            [
+                "new-cache-met-ph".to_owned(),
+                "new-cache-met-ph-vg".to_owned()
+            ]
+            .as_slice()
+        )
+    );
+    let arms: Vec<&str> = c.arm_slots().map(|s| s.slot.as_str()).collect();
+    assert_eq!(arms, ["cheap-tools", "ladder"]);
+    assert_eq!(
+        c.escalation_model("ladder"),
+        c.slot("strong").map(|s| s.model.as_str())
+    );
+    // The strong slot's own $1 is never reached (its spend counts against the ladder's cap): the real cap is $7.
+    assert_eq!(c.total_cap_usd, 8);
+    let briefs = parse_brief_set(SET).unwrap();
+    assert_eq!(briefs.len(), 84);
+    for b in &briefs {
+        for s in c.arm_slots() {
+            assert!(
+                b.allowed_models.contains(&s.slot),
+                "{} does not allow {}",
+                b.id,
+                s.slot
+            );
+        }
+    }
+}
+
+#[test]
 fn a_slot_without_an_arm_must_be_only_a_running_slots_second_rung() {
     let no_arm = |v: &mut serde_json::Value| {
         v["version"] = serde_json::json!(2);

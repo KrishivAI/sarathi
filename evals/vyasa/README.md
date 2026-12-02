@@ -138,6 +138,26 @@ rules, so no run was retried: on v7 the first answer already met the host rules 
 (36/36 on every arm). Escalations were the 12 needs-input briefs on both ladder arms, plus 1 or 2 `plain` runs.
 Judging the saved artifacts again with the corrected `-05` and needs-input rules changes no result.
 
+## Held-out set v8: vague briefs (phase B, PB5)
+
+PB5 tests a policy for vague requests: a mood word ("more premium", "softer") restyles and keeps every home section;
+a whole-look word ("like a magazine") may regroup sections but never drops one; the site's description is not a
+layout to build. `heldout-v8.jsonl` (brief-set version 6) holds 24 new `measurement` briefs, written before any PB5
+run with no text from A9 or sets v3 to v7:
+
+- `vague-mood-01` to `-12`: a mood word aimed at one area, on a context that names one or two home sections the
+  starter lacks (A9's `vague-03` failed this way: the run built the described page and dropped starter sections).
+  Rules: `sections_exactly` = the starter's home sections, ignoring layout containers (`band`, `columns`, `grid`,
+  `group`), and one token rule any fair reading meets (the starter's value is not kept, or a bound).
+- `vague-mood-clean-01` to `-04`: the same kind of brief on a context that describes its starter (the control).
+- `vague-shape-01` to `-08`: a whole-look word plus one concrete part the rules check; the structural check refuses a
+  dropped starter section.
+
+Brief-set version 6 adds the `sections_exactly` rule (with optional `ignoring`); version 5 sets still read.
+`heldout-pb5.jsonl` is the run set: v8 followed by v7's 60 briefs unchanged (a guard). `scripts/gen_heldout_v8.py`
+writes both. `pb5-run.json` runs it on `new-cache-met-ph` and `new-cache-met-ph-vg` (the policy), slots `cheap-tools`
+and `ladder`, `strong` as the ladder's second rung only.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per

@@ -2,7 +2,8 @@
 //! The committed Theme Studio brief sets parse and have the composition the measurement protocol fixes: the A9 set
 //! (`briefs.jsonl`), the phase B held-out set (`heldout.jsonl`) and its successor with per-brief rules
 //! (`heldout-v4.jsonl`), the PB3b set that asks where a no-op is right (`heldout-v5.jsonl`), and the PB3c
-//! needs-input set (`heldout-v6-ni.jsonl`) and the PB4 set with `fragile` briefs (`heldout-v7.jsonl`).
+//! needs-input set (`heldout-v6-ni.jsonl`), the PB4 set with `fragile` briefs (`heldout-v7.jsonl`) and the PB5 vague
+//! set (`heldout-v8.jsonl`).
 
 use sarathi_eval::brief::{Split, parse_brief_set};
 use sarathi_eval::expect::Expect;
@@ -15,6 +16,7 @@ const HELDOUT_V4: &str = include_str!("../../../evals/vyasa/heldout-v4.jsonl");
 const HELDOUT_V5: &str = include_str!("../../../evals/vyasa/heldout-v5.jsonl");
 const HELDOUT_V6_NI: &str = include_str!("../../../evals/vyasa/heldout-v6-ni.jsonl");
 const HELDOUT_V7: &str = include_str!("../../../evals/vyasa/heldout-v7.jsonl");
+const HELDOUT_V8: &str = include_str!("../../../evals/vyasa/heldout-v8.jsonl");
 
 /// The site-context openings Vyasa's eval maps to a starter theme (`STARTERS` in `crates/ai-eval/src/site.rs`); a
 /// context that starts with none of them cannot run.
@@ -325,6 +327,81 @@ fn every_v7_context_names_a_site_kind_and_no_v7_text_repeats_an_earlier_set() {
         assert!(
             earlier.iter().all(|old| old.text != b.text),
             "{} repeats an earlier brief",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn the_v8_set_has_three_vague_categories_and_every_mood_brief_pins_its_sections() {
+    let briefs = parse_brief_set(HELDOUT_V8).unwrap();
+    assert!(HELDOUT_V8.starts_with("{\"sarathi_brief_set\":6}"));
+    assert_eq!(briefs.len(), 24);
+    for (cat, n) in [
+        ("vague-mood", 12),
+        ("vague-mood-clean", 4),
+        ("vague-shape", 8),
+    ] {
+        let of: Vec<_> = briefs
+            .iter()
+            .filter(|b| category_of(&b.id) == cat)
+            .collect();
+        assert_eq!(of.len(), n, "{cat}");
+        for b in of {
+            assert_eq!(b.split, Split::Measurement, "{}", b.id);
+            assert!(!b.no_change_ok && b.fault.is_none(), "{}", b.id);
+            // A mood brief: its home sections exactly (containers aside) and one token rule on the area it names.
+            let pinned = b
+                .expect
+                .iter()
+                .filter(|e| e.sections_exactly.is_some())
+                .count();
+            let mood = cat != "vague-shape";
+            assert_eq!(pinned, usize::from(mood), "{}", b.id);
+            if mood {
+                assert_eq!(b.expect.len(), 2, "{}", b.id);
+                assert!(b.expect.iter().any(|e| e.token.is_some()), "{}", b.id);
+            } else {
+                assert!(!b.expect.is_empty(), "{} has no rule", b.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_v8_context_names_a_site_kind_and_no_v8_text_repeats_an_earlier_set() {
+    let earlier: Vec<_> = [
+        SET,
+        HELDOUT,
+        HELDOUT_V4,
+        HELDOUT_V5,
+        HELDOUT_V6_NI,
+        HELDOUT_V7,
+    ]
+    .into_iter()
+    .flat_map(|s| parse_brief_set(s).unwrap())
+    .collect();
+    let v7_contexts: Vec<_> = parse_brief_set(HELDOUT_V7)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.site_context)
+        .collect();
+    for b in parse_brief_set(HELDOUT_V8).unwrap() {
+        assert!(
+            SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
+            "{}",
+            b.id
+        );
+        assert!(
+            earlier.iter().all(|old| old.text != b.text),
+            "{} repeats an earlier brief",
+            b.id
+        );
+        // vague-mood contexts name sections the starter lacks (A9 vague-03's shape); the others describe it.
+        assert_eq!(
+            v7_contexts.contains(&b.site_context),
+            category_of(&b.id) != "vague-mood",
+            "{}",
             b.id
         );
     }

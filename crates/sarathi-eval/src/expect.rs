@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A brief's own rules ([`Expect`], brief set version 4): what the result must hold for the brief to count as done,
 //! checked by the structural check after its general rules. A rule reads only what the host reports in its
-//! [`Proposal`]: a token value, the order of the sections, the contrast of a named pair, or (brief set version 5) the
-//! kind of no-change answer the run declared.
+//! [`Proposal`]: a token value, the order of the sections (brief set version 6: or the exact list), the contrast of a named
+//! pair, or (brief set version 5) the kind of no-change answer the run declared.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 
 use crate::structural::{NoChangeKind, Proposal};
 
-/// One rule of a brief. Exactly one of `token`, `sections_in_order`, `contrast` and `no_change_kind` is set, with the
+/// One rule of a brief. Exactly one of `token`, `sections_in_order`, `sections_exactly`, `contrast` and
+/// `no_change_kind` is set, with the
 /// fields that shape takes:
 /// - `token` (a JSON pointer into the proposal's `tokens`, such as `/colors/primary/light`) with at least one of
 ///   `equals`, `one_of`, `none_of`, `at_least` and `at_most`;
 /// - `sections_in_order` (section kinds, at least one) and optionally `adjacent`;
+/// - `sections_exactly` (section kinds, at least one) and optionally `ignoring`: the result's sections, less the
+///   ignored kinds, are these, in this order, and no others (brief set version 6; for a brief that must neither add
+///   nor drop a section, where a layout container that wraps kept sections is not a new one);
 /// - `contrast` (a pair the proposal names) with `at_least`;
 /// - `no_change_kind` alone: the run declared a no-change answer of that kind (for a brief whose right answer is to
 ///   ask the person, a no-op of another kind, or an edit, fails it).
@@ -46,6 +50,13 @@ pub struct Expect {
     /// as `kind`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sections_in_order: Option<Vec<String>>,
+    /// Section kinds the result's sections must be, in this order and no others (brief set version 6; `kind#2`
+    /// counts as `kind`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sections_exactly: Option<Vec<String>>,
+    /// With `sections_exactly`: kinds left out of the result's sections before comparing (layout containers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignoring: Option<Vec<String>>,
     /// With `sections_in_order`: with no other section between them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub adjacent: bool,
@@ -58,7 +69,7 @@ pub struct Expect {
 }
 
 impl Expect {
-    /// Whether the rule has one of its three shapes and only the fields that shape takes.
+    /// Whether the rule has exactly one shape and only the fields that shape takes.
     ///
     /// # Errors
     /// What is wrong with the rule.
@@ -66,12 +77,14 @@ impl Expect {
         let shapes = [
             self.token.is_some(),
             self.sections_in_order.is_some(),
+            self.sections_exactly.is_some(),
             self.contrast.is_some(),
             self.no_change_kind.is_some(),
         ];
         if shapes.iter().filter(|s| **s).count() != 1 {
             return Err(
-                "a rule sets exactly one of `token`, `sections_in_order`, `contrast` and `no_change_kind`"
+                "a rule sets exactly one of `token`, `sections_in_order`, `sections_exactly`, `contrast` and \
+                 `no_change_kind`"
                     .into(),
             );
         }
@@ -113,6 +126,23 @@ impl Expect {
                 return Err("`sections_in_order` takes only `adjacent`".into());
             }
         }
+        if let Some(s) = &self.sections_exactly {
+            if s.is_empty() || s.iter().any(|k| k.trim().is_empty()) {
+                return Err("`sections_exactly` needs at least one non-blank kind".into());
+            }
+            if self.has_value_condition() || self.at_least.is_some() || self.adjacent {
+                return Err("`sections_exactly` takes only `ignoring`".into());
+            }
+            if self
+                .ignoring
+                .as_ref()
+                .is_some_and(|i| i.is_empty() || i.iter().any(|k| k.trim().is_empty()))
+            {
+                return Err("`ignoring` needs at least one non-blank kind".into());
+            }
+        } else if self.ignoring.is_some() {
+            return Err("`ignoring` is for `sections_exactly`".into());
+        }
         if let Some(c) = &self.contrast {
             if self.at_least.is_none() {
                 return Err(format!("contrast `{c}` has no `at_least`"));
@@ -148,12 +178,25 @@ impl Expect {
                 .ok_or_else(|| format!("token `{t}` is not in the result"))?;
             return self.token_holds(t, v);
         }
+        if let Some(want) = &self.sections_exactly {
+            let ignored = |k: &&str| {
+                self.ignoring
+                    .as_ref()
+                    .is_some_and(|i| i.iter().any(|x| x == k))
+            };
+            if section_kinds(p)
+                .filter(|k| !ignored(k))
+                .eq(want.iter().map(String::as_str))
+            {
+                return Ok(());
+            }
+            return Err(format!(
+                "sections are not exactly {want:?}; the result has {:?}",
+                p.sections
+            ));
+        }
         if let Some(order) = &self.sections_in_order {
-            let kinds: Vec<&str> = p
-                .sections
-                .iter()
-                .map(|s| s.split_once('#').map_or(s.as_str(), |(k, _)| k))
-                .collect();
+            let kinds: Vec<&str> = section_kinds(p).collect();
             let found = if self.adjacent {
                 kinds
                     .windows(order.len())
@@ -243,6 +286,13 @@ impl Expect {
         }
         Ok(())
     }
+}
+
+/// The kinds of the proposal's sections, in order (`kind#2`, the second of a kind, is `kind`).
+fn section_kinds(p: &Proposal) -> impl Iterator<Item = &str> {
+    p.sections
+        .iter()
+        .map(|s| s.split_once('#').map_or(s.as_str(), |(k, _)| k))
 }
 
 /// `equals` comparison: strings without regard to ASCII case, numbers by value, anything else exactly.

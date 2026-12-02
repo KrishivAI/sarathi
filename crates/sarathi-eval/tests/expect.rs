@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A brief's own rules (brief set version 4; version 5 adds the `no_change_kind` rule) and the proposal's tokens (proposal version 3): each rule shape holds and
+//! A brief's own rules (brief set version 4; version 5 adds the `no_change_kind` rule, 6 the `sections_exactly` rule) and the proposal's tokens (proposal version 3): each rule shape holds and
 //! fails as stated, a malformed rule is refused when the set is read, and the version rules hold.
 
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
@@ -238,11 +238,11 @@ fn a_set_round_trips_and_an_older_set_may_not_carry_rules() {
         json!({"contrast": "light text on bg", "at_least": 7}),
     )]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":5}"));
+    assert!(text.starts_with("{\"sarathi_brief_set\":6}"));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":5", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":4", 1);
     assert_eq!(parse_brief_set(&v4).unwrap().len(), 1);
-    let v3 = text.replacen("\"sarathi_brief_set\":5", "\"sarathi_brief_set\":3", 1);
+    let v3 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":3", 1);
     assert!(matches!(
         parse_brief_set(&v3),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -310,9 +310,106 @@ fn a_no_change_kind_rule_needs_brief_set_version_5() {
     let b = brief(vec![rule(json!({"no_change_kind": "needs_input"}))]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":5", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":4", 1);
     assert!(matches!(
         parse_brief_set(&v4),
         Err(BriefError::BadBrief { line: 2, .. })
     ));
+}
+
+#[test]
+fn a_sections_exactly_rule_refuses_an_added_a_dropped_and_a_moved_section() {
+    let all = json!([
+        "hero",
+        "logo-wall",
+        "feature-grid",
+        "cta-band",
+        "feature-grid"
+    ]);
+    assert_eq!(check(vec![json!({ "sections_exactly": all })]), Ok(()));
+    for bad in [
+        json!(["hero", "logo-wall", "feature-grid", "cta-band"]),
+        json!([
+            "hero",
+            "logo-wall",
+            "feature-grid",
+            "cta-band",
+            "feature-grid",
+            "faq"
+        ]),
+        json!([
+            "hero",
+            "feature-grid",
+            "logo-wall",
+            "cta-band",
+            "feature-grid"
+        ]),
+    ] {
+        assert!(
+            fails_at(check(vec![json!({ "sections_exactly": bad })]), 0),
+            "{bad}"
+        );
+    }
+    let Err(Rejection::Expectation { why, .. }) =
+        check(vec![json!({"sections_exactly": ["hero"]})])
+    else {
+        panic!("a one-section rule must fail on a five-section page");
+    };
+    assert_eq!(
+        why,
+        "sections are not exactly [\"hero\"]; the result has [\"hero\", \"logo-wall\", \"feature-grid\", \"cta-band\", \"feature-grid#2\"]"
+    );
+}
+
+#[test]
+fn a_malformed_sections_exactly_rule_is_refused() {
+    for bad in [
+        json!({"sections_exactly": []}),
+        json!({"sections_exactly": [" "]}),
+        json!({"sections_exactly": ["hero"], "adjacent": true}),
+        json!({"sections_exactly": ["hero"], "equals": 1}),
+        json!({"sections_exactly": ["hero"], "sections_in_order": ["hero"]}),
+        json!({"sections_exactly": ["hero"], "ignoring": []}),
+        json!({"sections_in_order": ["hero"], "ignoring": ["band"]}),
+        json!({"token": "/a", "equals": 1, "ignoring": ["band"]}),
+    ] {
+        let b = brief(vec![rule(bad.clone())]);
+        assert!(write_brief_set(&[b]).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_sections_exactly_rule_needs_brief_set_version_6() {
+    let b = brief(vec![rule(json!({"sections_exactly": ["hero"]}))]);
+    let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
+    assert!(text.starts_with("{\"sarathi_brief_set\":6}"));
+    assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
+    let v5 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":5", 1);
+    assert!(matches!(
+        parse_brief_set(&v5),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_sections_exactly_rule_skips_the_kinds_it_ignores() {
+    // A layout container that wraps kept sections is not a new section, when the brief says so.
+    let mut p = proposal();
+    p.sections = vec![
+        "hero".into(),
+        "band".into(),
+        "logo-wall".into(),
+        "columns".into(),
+        "feature-grid".into(),
+        "cta-band".into(),
+    ];
+    let want = json!(["hero", "logo-wall", "feature-grid", "cta-band"]);
+    assert!(fails_at(
+        check_with(&p, vec![json!({ "sections_exactly": want })]),
+        0
+    ));
+    let ignoring = json!({"sections_exactly": want, "ignoring": ["band", "columns"]});
+    assert_eq!(check_with(&p, vec![ignoring.clone()]), Ok(()));
+    p.sections.push("faq".into());
+    assert!(fails_at(check_with(&p, vec![ignoring]), 0));
 }
