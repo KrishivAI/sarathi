@@ -6,8 +6,8 @@
 //! ```
 //!
 //! `<records dir>` holds `<arm>/<brief>/<run>.json` run records; `<artifacts dir>` holds the host's
-//! `<arm>/<brief>-<run>.json` files with a `proposal` (version 1 or 2), a `changes` list, the final `reply` and
-//! `ran_out`. A run whose `changes` is empty and that finished (`ran_out` false) gets its `reply` as
+//! `<arm>/<brief>-<run>.json` files with a `proposal` (any version), a `changes` list, the final `reply` and
+//! `ran_out`. A version-1 run whose `changes` is empty and that finished (`ran_out` false) gets its `reply` as
 //! `no_change_reason`, as a version-2 host writes it: a run cut off by a step or budget cap ends on a stock reply, which
 //! is no reason. The listed brief ids are treated as `no_change_ok`.
 //!
@@ -30,8 +30,9 @@ fn read_json(path: &Path) -> Res<serde_json::Value> {
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The host proposal of one run as the artifact text, with `no_change_reason` filled from the reply when the run
-/// changed nothing and finished (an artifact without `ran_out` is taken as cut off: no reason).
+/// The host proposal of one run as the artifact text. A version-1 proposal gets `no_change_reason` from the reply when
+/// the run changed nothing and finished (an artifact without `ran_out` is taken as cut off: no reason); a later one is
+/// used as the host wrote it.
 fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
     let mut proposal = artifact
         .get("proposal")
@@ -49,7 +50,14 @@ fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
         .get("reply")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
+    // A version-2 or later host wrote its own `no_change_reason` (and later fields a version-2 proposal may not
+    // carry): only a version-1 proposal is filled in.
+    let v1 = proposal
+        .get("proposal")
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|v| v < 2);
     if let Some(obj) = proposal.as_object_mut()
+        && v1
         && unchanged
         && finished
         && !reply.trim().is_empty()
@@ -58,6 +66,26 @@ fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
         obj.insert("no_change_reason".into(), reply.into());
     }
     serde_json::to_string(&proposal).map_err(|e| e.to_string())
+}
+
+/// The artifact `file` of `arm`'s second rung: the one `<arm>-<rung>` directory under `artifacts` that holds it.
+fn second_rung(artifacts: &Path, arm: &str, file: &str) -> Res<Option<std::path::PathBuf>> {
+    let prefix = format!("{arm}-");
+    let mut found = Vec::new();
+    for d in std::fs::read_dir(artifacts).map_err(|e| format!("{}: {e}", artifacts.display()))? {
+        let d = d.map_err(|e| e.to_string())?.path();
+        let named = d
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&prefix));
+        if named && d.join(file).is_file() {
+            found.push(d.join(file));
+        }
+    }
+    match found.len() {
+        0 | 1 => Ok(found.pop()),
+        _ => Err(format!("{arm} {file}: more than one second-rung artifact")),
+    }
 }
 
 #[derive(Default)]
@@ -119,11 +147,16 @@ fn run(args: &[String]) -> Res<()> {
                 rec.brief
             )
         })?;
-        let art = read_json(
-            &Path::new(artifacts)
-                .join(&rec.arm)
-                .join(format!("{}-{}.json", rec.brief, rec.run)),
-        )?;
+        let file = format!("{}-{}.json", rec.brief, rec.run);
+        // A ladder run that escalated is judged on its second rung, whose artifact the host keeps in a sibling
+        // directory `<arm>-<rung>`; the record's operation counts are that rung's.
+        let rung = if rec.escalation.is_some() {
+            second_rung(Path::new(artifacts), &rec.arm, &file)?
+        } else {
+            None
+        };
+        let art =
+            read_json(&rung.unwrap_or_else(|| Path::new(artifacts).join(&rec.arm).join(&file)))?;
         let out = HarnessOutput {
             artifact: artifact_text(&art)?,
             valid_ops: rec.valid_ops,
