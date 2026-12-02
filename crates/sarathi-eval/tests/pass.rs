@@ -2,7 +2,7 @@
 //! Passes over one root with the committed configuration and brief set: a dry run calls and writes nothing, the smoke
 //! run, tuning and the measurement each keep their own records, and every record counts towards the caps.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -37,22 +37,25 @@ const MEASURE: PassKind<'static> = PassKind::Measure {
     }),
 };
 
-/// Every run spends `tokens` uncached input tokens and is counted.
+/// Every run spends `tokens` uncached input tokens and is counted, with the model it was called with.
 struct Spender {
     tokens: u64,
     calls: Cell<usize>,
+    models: RefCell<Vec<String>>,
 }
 impl Spender {
     fn new(tokens: u64) -> Self {
         Self {
             tokens,
             calls: Cell::new(0),
+            models: RefCell::new(Vec::new()),
         }
     }
 }
 impl Harness for Spender {
-    fn run(&self, _: &Brief, _: &str, _: u32) -> Result<HarnessOutput, HarnessError> {
+    fn run(&self, _: &Brief, model: &str, _: u32) -> Result<HarnessOutput, HarnessError> {
         self.calls.set(self.calls.get() + 1);
+        self.models.borrow_mut().push(model.to_owned());
         Ok(HarnessOutput {
             usage: TokenUsage {
                 input_tokens: self.tokens,
@@ -462,6 +465,7 @@ fn a_slot_without_an_arm_is_neither_tuned_nor_run() {
         panic!("fixture");
     };
     let mut v: serde_json::Value = serde_json::from_str(A9).unwrap();
+    v["version"] = serde_json::json!(2);
     v["slots"][0]["arm"] = serde_json::json!(false);
     v["slots"][1]["escalate_to"] = serde_json::json!("strong");
     f.config = RunConfig::from_json(&v.to_string()).unwrap();
@@ -470,4 +474,40 @@ fn a_slot_without_an_arm_is_neither_tuned_nor_run() {
     let s = f.dry(SMOKE, FRI).unwrap();
     assert!(s.slots.iter().all(|s| s.slot != "strong"));
     assert_eq!(s.slots.len(), 2);
+
+    // The pass itself, not only its summary: every harness is asked for on the two slots that run, never on `strong`,
+    // and no run reaches the strong model (the ladder's second rung is not taken: every output is accepted).
+    let h = Spender::new(1);
+    let asked = RefCell::new(Vec::new());
+    let (smoke, _) = Pass::prepare(&f.config, &f.set, SMOKE, &Always, &f.root, FRI)
+        .unwrap()
+        .run(
+            |harness: &str, slot: &SlotConfig| {
+                asked
+                    .borrow_mut()
+                    .push(RunConfig::arm_name(harness, &slot.slot));
+                &h as &dyn Harness
+            },
+            0,
+        )
+        .unwrap();
+    let mut asked = asked.into_inner();
+    asked.sort();
+    let mut want: Vec<String> = f
+        .config
+        .harnesses
+        .iter()
+        .flat_map(|h| ["cheap-tools", "fallback-no-tools"].map(|slot| RunConfig::arm_name(h, slot)))
+        .collect();
+    want.sort();
+    assert_eq!(asked, want);
+    let strong = &f.config.slot("strong").unwrap().model;
+    assert!(h.calls.get() > 0);
+    assert!(
+        !h.models.borrow().iter().any(|m| m == strong),
+        "{:?}",
+        h.models.borrow()
+    );
+    assert_eq!(smoke.records.len(), h.calls.get());
+    assert!(smoke.records.iter().all(|r| r.slot != "strong"));
 }

@@ -336,3 +336,35 @@ fn the_site_check_never_reads_a_brief_rule_or_the_no_op_rules() {
         Err(Rejection::Expectation { rule: 0, .. })
     ));
 }
+
+#[test]
+fn a_run_that_changed_the_site_fails_a_no_change_kind_rule_whatever_it_declared() {
+    // A needs-input brief: the right answer asks the person and leaves the site alone. A run that edits some other
+    // property and still declares `needs_input` must fail, though its proposal alone looks like the right no-op.
+    let mut b = brief(true);
+    b.expect = vec![sarathi_eval::expect::Expect {
+        no_change_kind: Some(NoChangeKind::NeedsInput),
+        ..Default::default()
+    }];
+    let mut p = good();
+    p.proposal = 4;
+    p.no_change_reason = Some("which colour is your brand's?".into());
+    p.no_change_kind = Some(NoChangeKind::NeedsInput);
+    let s = Structural::default();
+    let edited = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        valid_ops: 1,
+        total_ops: 1,
+        ..HarnessOutput::default()
+    };
+    assert!(
+        matches!(s.check(&b, &edited), Err(Rejection::Expectation { rule: 0, why }) if why.contains("needs_input")),
+        "{:?}",
+        s.check(&b, &edited)
+    );
+    let no_op = HarnessOutput {
+        artifact: p.to_artifact().unwrap(),
+        ..HarnessOutput::default()
+    };
+    assert_eq!(s.check(&b, &no_op), Ok(()));
+}

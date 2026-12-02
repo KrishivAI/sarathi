@@ -20,8 +20,9 @@ use crate::brief::Brief;
 use crate::metrics::{MetricsError, Price, PriceTable, Purpose, RunRecord};
 use crate::runner::{Acceptance, Arm, Planned, RunnerError, check_plan, plan, run_one};
 
-/// The run-configuration format version this crate writes.
-pub const RUN_CONFIG_VERSION: u32 = 1;
+/// The run-configuration format version this crate writes. Version 2 added a slot's `arm`; a version-1 file is read
+/// with every slot running arms of its own, and one that names `arm` is refused.
+pub const RUN_CONFIG_VERSION: u32 = 2;
 
 /// One slot of a run: the model that fills it and what it may spend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,9 @@ impl RunConfig {
         let bad = |m: String| Err(ConfigError::Invalid(m));
         if self.version == 0 || self.version > RUN_CONFIG_VERSION {
             return Err(ConfigError::Version(self.version));
+        }
+        if self.version < 2 && self.slots.iter().any(|s| !s.arm) {
+            return bad("`arm` needs run configuration version 2".into());
         }
         if self.runs == 0 {
             return bad("`runs` must be at least 1".into());

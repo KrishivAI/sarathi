@@ -263,8 +263,20 @@ fn a_version_2_proposal_is_read_but_may_not_carry_tokens() {
 
 #[test]
 fn a_no_change_kind_rule_holds_only_on_that_declared_kind() {
+    // A no-op on a brief that allows one: only the declared kind decides (an edit fails the rule whatever it
+    // declares, `structural.rs`).
+    let check_with = |p: &Proposal, rules: Vec<serde_json::Value>| {
+        let mut b = brief(rules.into_iter().map(rule).collect());
+        b.no_change_ok = true;
+        let out = HarnessOutput {
+            artifact: p.to_artifact().unwrap(),
+            ..HarnessOutput::default()
+        };
+        Structural::default().check(&b, &out)
+    };
     let mut p = proposal();
     p.proposal = 4;
+    p.no_change_reason = Some("which colour?".into());
     let needs = json!({"no_change_kind": "needs_input"});
     assert!(matches!(
         check_with(&p, vec![needs.clone()]),

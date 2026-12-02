@@ -90,18 +90,21 @@ category `needs-input-v6`:
 - `needs-input-v6-01` to `-08`: a section whose real content (names, quotes, figures, logos, links) the brief does
   not give: a partner grid, funders' logos, reader testimonials, sales figures, pricing plans, press logos, a billing
   FAQ, partner links. Building the section passes; a no-op fails. Vyasa has no testimonial, team or pricing kind, so
-  those are a feature grid at a position the starter does not have one.
+  those are a feature grid at a position the starter does not have one. The B2B starter already has a product grid,
+  so `-05` (pricing) also asks for a second grid: moving the product grid before the call to action fails. That rule
+  was added after the PB3c and PB4 runs, which judged `-05` without it; their saved artifacts can be checked again.
 - `-09` to `-12`: a value only the person has (their brand colour, their designer's font, their brand guide's radius,
   their audit's text size), where nothing partial is useful. They set `no_change_ok`, pin the starter's value and
-  carry the version 5 rule `{"no_change_kind": "needs_input"}`: a placeholder edit fails, and so does a no-op declared
-  `already_met` or `declined`.
+  carry the version 5 rule `{"no_change_kind": "needs_input"}`: a run with any valid operation fails it whatever kind
+  it declares (the structural check reads the operation count, which the proposal alone does not show), and so does
+  a no-op declared `already_met` or `declined`.
 
 `heldout-pb3c.jsonl` is the run set: v6 followed by v5's 60 briefs unchanged (the guard; v5's own `needs-input` is
 reported, not judged). `scripts/gen_heldout_v6.py` writes both; Vyasa's `check_briefs` checks them against the
 starters (a `no_change_kind` rule is about the run, so the starter check leaves it out). `pb3c-run.json` runs the set
 on `new-cache-met` (Vyasa's prompt as it is) and `new-cache-met-ph` (with the placeholder line), slots `cheap-tools`
-and `ladder`. `strong` is configured as `arm: false`: it is only the ladder's second rung, runs no arm of its own, and
-its spend counts against the ladder's cap.
+and `ladder`. `strong` is configured as `arm: false` (run configuration version 2): it is only the ladder's second
+rung, runs no arm of its own, and its spend counts against the ladder's cap.
 
 ## Held-out set v7: the in-loop self-check (phase B, PB4)
 
@@ -121,6 +124,12 @@ a first answer tends to get wrong on a host rule:
 `scripts/gen_heldout_v7.py` writes both; Vyasa's `check_briefs` checks them against the starters. `pb4-run.json` runs
 the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the self-check), slots `cheap-tools` and
 `ladder`, `strong` as the ladder's second rung only.
+
+The leak test runs offline before any paid run: `scripts/pb4_leak_stub.py PORT BODIES` is a local Messages API that
+plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) and keeps every request body;
+`scripts/pb4_leak_check.py BRIEFS BODIES` fails when a body carries a brief's rules (serialized, by key, or a rule
+value the brief text and the run's first request do not hold), an expectation rejection, or a `check` result other
+than `pass` or a site-rule failure.
 
 ## Run configuration
 

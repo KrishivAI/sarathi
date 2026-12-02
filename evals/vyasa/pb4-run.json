@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "runs": 3,
   "harnesses": ["new-cache-met-ph", "new-cache-met-ph-chk"],
   "slots": [

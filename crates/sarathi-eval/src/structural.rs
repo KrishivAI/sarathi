@@ -149,7 +149,8 @@ impl Structural {
     ///
     /// A run with no valid operation passes only when the brief sets `no_change_ok`, the run issued no operation at
     /// all (a run whose operations all failed tried to change something) and the proposal states a non-blank
-    /// `no_change_reason`; the other rules then apply to the unchanged site.
+    /// `no_change_reason`; the other rules then apply to the unchanged site. A run with a valid operation fails every
+    /// `no_change_kind` rule, whatever kind it declared.
     ///
     /// # Errors
     /// The first [`Rejection`] that applies.
@@ -170,6 +171,20 @@ impl Structural {
         }
         self.host_rules(&p)?;
         for (rule, e) in brief.expect.iter().enumerate() {
+            // A `no_change_kind` rule asks for a no-op: a run that changed the site fails it whatever it declared,
+            // since the proposal alone cannot show the change (only `out`'s operation count does).
+            if let Some(kind) = e.no_change_kind
+                && out.valid_ops > 0
+            {
+                return Err(Rejection::Expectation {
+                    rule,
+                    why: format!(
+                        "the run changed the site ({} operations); the brief expects a `{}` no-change answer",
+                        out.valid_ops,
+                        crate::expect::kind_name(kind)
+                    ),
+                });
+            }
             e.holds(&p)
                 .map_err(|why| Rejection::Expectation { rule, why })?;
         }

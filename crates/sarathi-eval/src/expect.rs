@@ -255,7 +255,7 @@ fn same(v: &Value, want: &Value) -> bool {
 }
 
 /// A no-change kind as a brief writes it (`needs_input`), for a refusal's reason.
-fn kind_name(k: NoChangeKind) -> &'static str {
+pub(crate) fn kind_name(k: NoChangeKind) -> &'static str {
     match k {
         NoChangeKind::AlreadyMet => "already_met",
         NoChangeKind::NeedsInput => "needs_input",

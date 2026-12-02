@@ -91,8 +91,8 @@ fn with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<RunConfig, ConfigEr
 fn broken_configurations_are_refused() {
     use serde_json::json;
     assert!(matches!(
-        with(|v| v["version"] = json!(2)),
-        Err(ConfigError::Version(2))
+        with(|v| v["version"] = json!(3)),
+        Err(ConfigError::Version(3))
     ));
     assert!(matches!(
         with(|v| v["version"] = json!(0)),
@@ -602,7 +602,10 @@ fn the_pb4_configuration_compares_the_self_check_on_the_pb3c_arm() {
 
 #[test]
 fn a_slot_without_an_arm_must_be_only_a_running_slots_second_rung() {
-    let no_arm = |v: &mut serde_json::Value| v["slots"][0]["arm"] = serde_json::json!(false);
+    let no_arm = |v: &mut serde_json::Value| {
+        v["version"] = serde_json::json!(2);
+        v["slots"][0]["arm"] = serde_json::json!(false);
+    };
     // Nothing escalates to it: it would never run.
     assert!(with(no_arm).is_err());
     // A running slot escalates to it: it is a ladder's second rung.
@@ -620,10 +623,36 @@ fn a_slot_without_an_arm_must_be_only_a_running_slots_second_rung() {
     // Every slot without an arm: nothing runs.
     assert!(
         with(|v| {
+            v["version"] = serde_json::json!(2);
             for i in 0..3 {
                 v["slots"][i]["arm"] = serde_json::json!(false);
             }
         })
         .is_err()
     );
+}
+
+#[test]
+fn a_version_1_configuration_reads_with_every_slot_running_and_may_not_name_arm() {
+    // The A9 file is the committed version-1 (N-1) fixture: read with every slot running arms of its own.
+    let c = RunConfig::from_json(A9).unwrap();
+    assert_eq!(c.version, 1);
+    assert_eq!(c.arm_slots().count(), c.slots.len());
+    // `arm` came with version 2: a version-1 file that names it is refused, not read as a newer one.
+    let e = with(|v| {
+        v["slots"][0]["arm"] = serde_json::json!(false);
+        v["slots"][1]["escalate_to"] = serde_json::json!("strong");
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&e, ConfigError::Invalid(m) if m.contains("version 2")),
+        "{e}"
+    );
+    // The same file as version 2 is read.
+    with(|v| {
+        v["version"] = serde_json::json!(2);
+        v["slots"][0]["arm"] = serde_json::json!(false);
+        v["slots"][1]["escalate_to"] = serde_json::json!("strong");
+    })
+    .unwrap();
 }
