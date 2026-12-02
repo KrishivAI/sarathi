@@ -622,8 +622,8 @@ fn the_pb5_configuration_compares_the_vague_policy_on_the_pb3c_arm() {
         c.escalation_model("ladder"),
         c.slot("strong").map(|s| s.model.as_str())
     );
-    // The strong slot's own $1 is never reached (its spend counts against the ladder's cap): the real cap is $7.
-    assert_eq!(c.total_cap_usd, 8);
+    // The strong slot's own $1 is never reached (its spend counts against the ladder's cap): the real cap is $8.
+    assert_eq!(c.total_cap_usd, 9);
     let briefs = parse_brief_set(SET).unwrap();
     assert_eq!(briefs.len(), 84);
     for b in &briefs {
