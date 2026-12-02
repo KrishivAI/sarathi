@@ -131,6 +131,13 @@ plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) 
 value the brief text and the run's first request do not hold), an expectation rejection, or a `check` result other
 than `pass` or a site-rule failure.
 
+PB4 run (2026-12-02, 864 runs, $2.48): the self-check did not raise acceptance. On the ladder slot
+`new-cache-met-ph-chk` accepted 215/216 against 216/216 without it, and on `cheap-tools` 215/216 against 214/216.
+Runs called `check` about once each (1.02 to 1.04 calls per run). No run finished with a draft that failed the site
+rules, so no run was retried: on v7 the first answer already met the host rules every time, `fragile` included
+(36/36 on every arm). Escalations were the 12 needs-input briefs on both ladder arms, plus 1 or 2 `plain` runs.
+Judging the saved artifacts again with the corrected `-05` and needs-input rules changes no result.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per
