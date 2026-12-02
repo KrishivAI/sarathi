@@ -42,6 +42,22 @@ pub struct SlotConfig {
     /// must be configured and not escalate itself. Both rungs' spend counts against this slot's cap. Absent: no ladder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalate_to: Option<String>,
+    /// Whether the slot runs arms of its own (default). `false`: the slot is only a ladder's second rung, named by
+    /// another slot's `escalate_to`, and no harness runs on it directly (PB3c leaves the strong arm out this way).
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub arm: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 /// A run configuration: the slots, the harnesses that each run every slot, and the caps.
@@ -136,6 +152,22 @@ impl RunConfig {
                 }
             }
         }
+        if !self.slots.iter().any(|s| s.arm) {
+            return bad("every slot is `arm: false`, so nothing would run".into());
+        }
+        if let Some(s) = self.slots.iter().find(|s| {
+            !s.arm
+                && (s.escalate_to.is_some()
+                    || !self
+                        .slots
+                        .iter()
+                        .any(|o| o.arm && o.escalate_to.as_deref() == Some(s.slot.as_str())))
+        }) {
+            return bad(format!(
+                "slot `{}` is `arm: false` but is not only the second rung of a slot that runs",
+                s.slot
+            ));
+        }
         if sum > self.total_cap_usd {
             return bad(format!(
                 "slot caps add up to ${sum}, more than the total cap ${}",
@@ -155,6 +187,11 @@ impl RunConfig {
                 .map(|s| (s.model.clone(), s.price))
                 .collect(),
         }
+    }
+
+    /// The slots that run arms of their own: every slot but those marked `arm: false`.
+    pub fn arm_slots(&self) -> impl Iterator<Item = &SlotConfig> {
+        self.slots.iter().filter(|s| s.arm)
     }
 
     /// The slot named `slot`.

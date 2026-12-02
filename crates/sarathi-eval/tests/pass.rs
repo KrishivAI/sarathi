@@ -455,3 +455,19 @@ fn a_measurement_without_an_old_new_rule_runs_and_reports_no_kill_line() {
     let md = std::fs::read_to_string(f.root.join("measure").join(SAT).join("report.md")).unwrap();
     assert!(md.contains("Kill line: not evaluated"), "{md}");
 }
+
+#[test]
+fn a_slot_without_an_arm_is_neither_tuned_nor_run() {
+    let Some(mut f) = Fixture::new("no-arm") else {
+        panic!("fixture");
+    };
+    let mut v: serde_json::Value = serde_json::from_str(A9).unwrap();
+    v["slots"][0]["arm"] = serde_json::json!(false);
+    v["slots"][1]["escalate_to"] = serde_json::json!("strong");
+    f.config = RunConfig::from_json(&v.to_string()).unwrap();
+    let e = f.dry(TUNE, FRI).unwrap_err();
+    assert!(matches!(e, PassError::Invalid(_)), "{e}");
+    let s = f.dry(SMOKE, FRI).unwrap();
+    assert!(s.slots.iter().all(|s| s.slot != "strong"));
+    assert_eq!(s.slots.len(), 2);
+}

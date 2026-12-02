@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::expect::Expect;
 
-/// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`). It
-/// reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 4;
+/// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
+/// the `no_change_kind` rule). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 5;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +146,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 5 && b.expect.iter().any(|e| e.no_change_kind.is_some()) {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "the `no_change_kind` rule came in brief set version 5; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -252,8 +261,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":5}"),
-            Err(BriefError::Version(5))
+            parse_brief_set("{\"sarathi_brief_set\":6}"),
+            Err(BriefError::Version(6))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

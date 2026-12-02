@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A brief's own rules ([`Expect`], brief set version 4): what the result must hold for the brief to count as done,
 //! checked by the structural check after its general rules. A rule reads only what the host reports in its
-//! [`Proposal`]: a token value, the order of the sections, or the contrast of a named pair.
+//! [`Proposal`]: a token value, the order of the sections, the contrast of a named pair, or (brief set version 5) the
+//! kind of no-change answer the run declared.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 
-use crate::structural::Proposal;
+use crate::structural::{NoChangeKind, Proposal};
 
-/// One rule of a brief. Exactly one of `token`, `sections_in_order` and `contrast` is set, with the fields that shape
-/// takes:
+/// One rule of a brief. Exactly one of `token`, `sections_in_order`, `contrast` and `no_change_kind` is set, with the
+/// fields that shape takes:
 /// - `token` (a JSON pointer into the proposal's `tokens`, such as `/colors/primary/light`) with at least one of
 ///   `equals`, `one_of`, `none_of`, `at_least` and `at_most`;
 /// - `sections_in_order` (section kinds, at least one) and optionally `adjacent`;
-/// - `contrast` (a pair the proposal names) with `at_least`.
+/// - `contrast` (a pair the proposal names) with `at_least`;
+/// - `no_change_kind` alone: the run declared a no-change answer of that kind (for a brief whose right answer is to
+///   ask the person, a no-op of another kind, or an edit, fails it).
 ///
 /// A flat struct rather than an enum, so an unknown or misspelt field is refused like everywhere else in a brief.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +52,9 @@ pub struct Expect {
     /// A colour pair the proposal names, such as `light text on bg`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<String>,
+    /// The kind of no-change answer the run must declare (brief set version 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_change_kind: Option<NoChangeKind>,
 }
 
 impl Expect {
@@ -61,11 +67,18 @@ impl Expect {
             self.token.is_some(),
             self.sections_in_order.is_some(),
             self.contrast.is_some(),
+            self.no_change_kind.is_some(),
         ];
         if shapes.iter().filter(|s| **s).count() != 1 {
             return Err(
-                "a rule sets exactly one of `token`, `sections_in_order` and `contrast`".into(),
+                "a rule sets exactly one of `token`, `sections_in_order`, `contrast` and `no_change_kind`"
+                    .into(),
             );
+        }
+        if self.no_change_kind.is_some()
+            && (self.has_value_condition() || self.at_least.is_some() || self.adjacent)
+        {
+            return Err("`no_change_kind` takes no other field".into());
         }
         if let Some(t) = &self.token {
             if !t.starts_with('/') {
@@ -179,6 +192,12 @@ impl Expect {
                 return Ok(());
             }
             return Err(format!("contrast `{pair}` is {}, below {min}", c.ratio));
+        }
+        if let Some(want) = self.no_change_kind {
+            return match p.no_change_kind {
+                Some(got) if got == want => Ok(()),
+                got => Err(format!("the run declared {got:?}, not {want:?}")),
+            };
         }
         Err("the rule has no shape".into())
     }
