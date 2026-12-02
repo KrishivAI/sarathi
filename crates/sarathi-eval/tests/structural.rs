@@ -281,3 +281,58 @@ fn a_no_change_kind_is_written_in_snake_case() {
     }
     assert!(serde_json::from_value::<NoChangeKind>(serde_json::json!("maybe")).is_err());
 }
+
+#[test]
+fn the_site_check_judges_the_host_rules_alone() {
+    let s = Structural::default();
+    assert_eq!(s.check_site(&good()), Ok(()));
+    let mut low = good();
+    low.contrast[0].ratio = 3.1;
+    assert_eq!(
+        s.check_site(&low),
+        Err(Rejection::Contrast {
+            pair: "text on background".into(),
+            ratio: 3.1
+        })
+    );
+    let mut gone = good();
+    gone.sections.retain(|x| x != "footer");
+    assert_eq!(
+        s.check_site(&gone),
+        Err(Rejection::MissingSection("footer".into()))
+    );
+    let mut future = good();
+    future.proposal = 99;
+    assert!(matches!(
+        s.check_site(&future),
+        Err(Rejection::Unreadable(_))
+    ));
+    let mut early = good();
+    early.proposal = 1;
+    early.no_change_reason = Some("already".into());
+    assert!(matches!(
+        s.check_site(&early),
+        Err(Rejection::Unreadable(_))
+    ));
+}
+
+#[test]
+fn the_site_check_never_reads_a_brief_rule_or_the_no_op_rules() {
+    // The site check takes the proposal alone: no brief, so neither the no-op rules nor the brief's rules can apply.
+    let mut p = good();
+    p.proposal = 4;
+    p.tokens = Some(serde_json::json!({"colors": {"primary": "#15803d"}}));
+    assert_eq!(Structural::default().check_site(&p), Ok(()));
+    // The same proposal under a brief whose rule fails: `check` refuses with the rule, `check_site` does not see it.
+    let rule: sarathi_eval::expect::Expect = serde_json::from_value(
+        serde_json::json!({"token": "/colors/primary", "equals": "#000000"}),
+    )
+    .unwrap();
+    let mut b = brief(false);
+    b.expect = vec![rule];
+    let a = p.to_artifact().unwrap();
+    assert!(matches!(
+        Structural::default().check(&b, &output(a, 1)),
+        Err(Rejection::Expectation { rule: 0, .. })
+    ));
+}

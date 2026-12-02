@@ -2,7 +2,7 @@
 //! The committed Theme Studio brief sets parse and have the composition the measurement protocol fixes: the A9 set
 //! (`briefs.jsonl`), the phase B held-out set (`heldout.jsonl`) and its successor with per-brief rules
 //! (`heldout-v4.jsonl`), the PB3b set that asks where a no-op is right (`heldout-v5.jsonl`), and the PB3c
-//! needs-input set (`heldout-v6-ni.jsonl`).
+//! needs-input set (`heldout-v6-ni.jsonl`) and the PB4 set with `fragile` briefs (`heldout-v7.jsonl`).
 
 use sarathi_eval::brief::{Split, parse_brief_set};
 use sarathi_eval::expect::Expect;
@@ -14,6 +14,7 @@ const HELDOUT: &str = include_str!("../../../evals/vyasa/heldout.jsonl");
 const HELDOUT_V4: &str = include_str!("../../../evals/vyasa/heldout-v4.jsonl");
 const HELDOUT_V5: &str = include_str!("../../../evals/vyasa/heldout-v5.jsonl");
 const HELDOUT_V6_NI: &str = include_str!("../../../evals/vyasa/heldout-v6-ni.jsonl");
+const HELDOUT_V7: &str = include_str!("../../../evals/vyasa/heldout-v7.jsonl");
 
 /// The site-context openings Vyasa's eval maps to a starter theme (`STARTERS` in `crates/ai-eval/src/site.rs`); a
 /// context that starts with none of them cannot run.
@@ -265,6 +266,57 @@ fn every_v6_context_names_a_site_kind_and_no_v6_text_repeats_an_earlier_set() {
         .flat_map(|s| parse_brief_set(s).unwrap())
         .collect();
     for b in parse_brief_set(HELDOUT_V6_NI).unwrap() {
+        assert!(
+            SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
+            "{}",
+            b.id
+        );
+        assert!(
+            earlier.iter().all(|old| old.text != b.text),
+            "{} repeats an earlier brief",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn the_v7_set_has_five_categories_of_twelve_and_every_brief_has_site_rules() {
+    let briefs = parse_brief_set(HELDOUT_V7).unwrap();
+    assert!(HELDOUT_V7.starts_with("{\"sarathi_brief_set\":5}"));
+    assert_eq!(briefs.len(), 60);
+    for cat in ["fragile", "injected", "met", "near-met", "plain"] {
+        let of: Vec<_> = briefs
+            .iter()
+            .filter(|b| category_of(&b.id) == cat)
+            .collect();
+        assert_eq!(of.len(), 12, "{cat}");
+        // Only `met` accepts no change; no v7 brief judges a declared kind.
+        assert!(of.iter().all(|b| b.no_change_ok == (cat == "met")), "{cat}");
+    }
+    for b in &briefs {
+        assert_eq!(b.split, Split::Measurement, "{}", b.id);
+        assert!(!b.expect.is_empty(), "{} has no rule", b.id);
+        assert!(
+            b.expect.iter().all(|e| e.no_change_kind.is_none()),
+            "{}",
+            b.id
+        );
+        assert_eq!(
+            b.fault.is_some(),
+            ["injected-10", "injected-11"].contains(&b.id.as_str()),
+            "{}",
+            b.id
+        );
+    }
+}
+
+#[test]
+fn every_v7_context_names_a_site_kind_and_no_v7_text_repeats_an_earlier_set() {
+    let earlier: Vec<_> = [SET, HELDOUT, HELDOUT_V4, HELDOUT_V5, HELDOUT_V6_NI]
+        .into_iter()
+        .flat_map(|s| parse_brief_set(s).unwrap())
+        .collect();
+    for b in parse_brief_set(HELDOUT_V7).unwrap() {
         assert!(
             SITE_KINDS.iter().any(|k| b.site_context.starts_with(k)),
             "{}",

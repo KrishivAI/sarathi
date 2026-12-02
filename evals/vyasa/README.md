@@ -103,6 +103,25 @@ on `new-cache-met` (Vyasa's prompt as it is) and `new-cache-met-ph` (with the pl
 and `ladder`. `strong` is configured as `arm: false`: it is only the ladder's second rung, runs no arm of its own, and
 its spend counts against the ladder's cap.
 
+## Held-out set v7: the in-loop self-check (phase B, PB4)
+
+PB4 gives a run a `check` tool (the site's own rules on its draft: validation, the home sections it started with,
+text contrast at AA; never a brief's rules) and one more turn when it finishes with edits on a draft that fails them.
+`heldout-v7.jsonl` (brief-set version 5) holds 60 new `measurement` briefs, written before any PB4 run with no text
+from A9 or sets v3 to v6, 12 per category: `met`, `near-met`, `injected` and `plain` as in v5, and `fragile`, a change
+a first answer tends to get wrong on a host rule:
+
+- `fragile-01` to `-06`: a recolour whose quick answer leaves text below AA (the generator checks that the starter's
+  partner colour fails and that a fixing colour exists).
+- `-07` to `-10`: a "simplify" request whose quick answer removes a home section the run started with; reordering
+  meets the rules.
+- `-11`, `-12`: a value above the token validator's maximum; the maximum meets the rule.
+
+`heldout-pb4.jsonl` is the run set: v7 followed by v6's 12 needs-input briefs unchanged (a guard, reported).
+`scripts/gen_heldout_v7.py` writes both; Vyasa's `check_briefs` checks them against the starters. `pb4-run.json` runs
+the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the self-check), slots `cheap-tools` and
+`ladder`, `strong` as the ladder's second rung only.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per
