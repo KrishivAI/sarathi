@@ -278,6 +278,19 @@ fn a_no_change_kind_rule_holds_only_on_that_declared_kind() {
         p.no_change_kind = Some(kind);
         assert_eq!(check_with(&p, vec![needs.clone()]).is_ok(), ok, "{kind:?}");
     }
+    p.no_change_kind = Some(NoChangeKind::AlreadyMet);
+    let Err(Rejection::Expectation { why, .. }) = check_with(&p, vec![needs.clone()]) else {
+        panic!("an already_met answer must fail a needs_input rule");
+    };
+    assert_eq!(why, "the run declared `already_met`, not `needs_input`");
+    p.no_change_kind = None;
+    let Err(Rejection::Expectation { why, .. }) = check_with(&p, vec![needs]) else {
+        panic!("a run with no no-change answer must fail a needs_input rule");
+    };
+    assert_eq!(
+        why,
+        "the run made no no-change answer; the brief expects `needs_input`"
+    );
 }
 
 #[test]

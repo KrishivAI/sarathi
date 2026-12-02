@@ -196,7 +196,15 @@ impl Expect {
         if let Some(want) = self.no_change_kind {
             return match p.no_change_kind {
                 Some(got) if got == want => Ok(()),
-                got => Err(format!("the run declared {got:?}, not {want:?}")),
+                Some(got) => Err(format!(
+                    "the run declared `{}`, not `{}`",
+                    kind_name(got),
+                    kind_name(want)
+                )),
+                None => Err(format!(
+                    "the run made no no-change answer; the brief expects `{}`",
+                    kind_name(want)
+                )),
             };
         }
         Err("the rule has no shape".into())
@@ -243,5 +251,14 @@ fn same(v: &Value, want: &Value) -> bool {
         (Value::String(a), Value::String(b)) => a.eq_ignore_ascii_case(b),
         (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
         _ => v == want,
+    }
+}
+
+/// A no-change kind as a brief writes it (`needs_input`), for a refusal's reason.
+fn kind_name(k: NoChangeKind) -> &'static str {
+    match k {
+        NoChangeKind::AlreadyMet => "already_met",
+        NoChangeKind::NeedsInput => "needs_input",
+        NoChangeKind::Declined => "declined",
     }
 }
