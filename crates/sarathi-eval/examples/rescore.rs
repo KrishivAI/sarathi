@@ -14,7 +14,7 @@
 //! Prints the baseline (the check with the briefs as written, which must reproduce every recorded verdict) and every
 //! verdict the listed `no_change_ok` briefs change, then the accepted count per arm before and after.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -69,7 +69,14 @@ fn artifact_text(artifact: &serde_json::Value) -> Res<String> {
 }
 
 /// The artifact `file` of `arm`'s second rung: the one `<arm>-<rung>` directory under `artifacts` that holds it.
-fn second_rung(artifacts: &Path, arm: &str, file: &str) -> Res<Option<std::path::PathBuf>> {
+/// A directory named after a direct arm of the pass (`direct`, e.g. slot `ladder-control` next to `ladder`) is
+/// never a second rung, whatever its prefix.
+fn second_rung(
+    artifacts: &Path,
+    arm: &str,
+    file: &str,
+    direct: &BTreeSet<String>,
+) -> Res<Option<std::path::PathBuf>> {
     let prefix = format!("{arm}-");
     let mut found = Vec::new();
     for d in std::fs::read_dir(artifacts).map_err(|e| format!("{}: {e}", artifacts.display()))? {
@@ -77,7 +84,7 @@ fn second_rung(artifacts: &Path, arm: &str, file: &str) -> Res<Option<std::path:
         let named = d
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(&prefix));
+            .is_some_and(|n| n.starts_with(&prefix) && !direct.contains(n));
         if named && d.join(file).is_file() {
             found.push(d.join(file));
         }
@@ -120,6 +127,7 @@ fn run(args: &[String]) -> Res<()> {
     let mut arms: BTreeMap<String, ArmCount> = BTreeMap::new();
     let mut mismatches = 0u32;
     let mut paths = Vec::new();
+    let mut direct = BTreeSet::new();
     for arm in std::fs::read_dir(records).map_err(|e| format!("{records}: {e}"))? {
         let arm = arm.map_err(|e| e.to_string())?.path();
         for brief in std::fs::read_dir(&arm).map_err(|e| e.to_string())? {
@@ -131,9 +139,14 @@ fn run(args: &[String]) -> Res<()> {
         }
     }
     paths.sort();
+    let mut recs = Vec::with_capacity(paths.len());
     for path in paths {
         let rec: RunRecord = serde_json::from_value(read_json(&path)?)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+        direct.insert(rec.arm.clone());
+        recs.push((path, rec));
+    }
+    for (path, rec) in recs {
         let count = arms.entry(rec.arm.clone()).or_default();
         count.runs += 1;
         count.recorded += u32::from(rec.accepted);
@@ -151,7 +164,7 @@ fn run(args: &[String]) -> Res<()> {
         // A ladder run that escalated is judged on its second rung, whose artifact the host keeps in a sibling
         // directory `<arm>-<rung>`; the record's operation counts are that rung's.
         let rung = if rec.escalation.is_some() {
-            second_rung(Path::new(artifacts), &rec.arm, &file)?
+            second_rung(Path::new(artifacts), &rec.arm, &file, &direct)?
         } else {
             None
         };

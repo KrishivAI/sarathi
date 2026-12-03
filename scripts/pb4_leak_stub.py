@@ -57,16 +57,16 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("content-length", 0))
         data = self.rfile.read(n)
+        # Every body is kept byte for byte, a token count's too, before the endpoint is looked at.
+        with lock:
+            i = count[0]
+            count[0] += 1
+        with open(os.path.join(OUT, f"{i:06d}.json"), "wb") as f:
+            f.write(data)
         if self.path.endswith("/count_tokens"):
             out = {"input_tokens": 100}
         else:
-            body = json.loads(data)
-            with lock:
-                i = count[0]
-                count[0] += 1
-            with open(os.path.join(OUT, f"{i:06d}.json"), "wb") as f:
-                f.write(data)
-            out = answer(body)
+            out = answer(json.loads(data))
         b = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
