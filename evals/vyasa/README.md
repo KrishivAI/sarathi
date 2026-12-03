@@ -128,8 +128,10 @@ the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the 
 The leak test runs offline before any paid run: `scripts/pb4_leak_stub.py PORT BODIES` is a local Messages API that
 plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) and keeps every request body;
 `scripts/pb4_leak_check.py BRIEFS BODIES` fails when a body carries a brief's rules (serialized, by key, or a rule
-value the brief text and the run's first request do not hold), an expectation rejection, or a `check` result other
-than `pass` or a site-rule failure.
+value its brief text does not hold, unless the value is starter context: in the first request of another brief, same
+model and tools, that holds no such rule value or text), an expectation rejection, or a `check` result other than
+`pass` or a site-rule failure. `scripts/pb4_leak_check_test.py` tests it on synthetic bodies (a leak shared by every
+brief that holds the value is caught).
 
 PB4 run (2026-12-02, 864 runs, $2.48): the self-check did not raise acceptance. On the ladder slot
 `new-cache-met-ph-chk` accepted 215/216 against 216/216 without it, and on `cheap-tools` 215/216 against 214/216.

@@ -20,5 +20,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+[[example]]
+name = "rescore"
+# Its unit tests (the second-rung directory) run with the crate's.
+test = true
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }

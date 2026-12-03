@@ -4,12 +4,15 @@
 carries a brief's rules (serialized, by key name, or a rule value the brief text does not hold and the run's first
 request did not already show), an Expectation rejection, or a `check` result other than `pass` or `fail: ` and a
 site-rule rejection. Keys and serialized rules are searched in the raw bytes and in every decoded string of the body
-(a rule inside message text is stored with escaped quotes). A first request exempts a value only when it is starter
-context every brief shares: with the brief's text and site context taken out, it must equal the first request of
-another brief (same model, same tools); a starter no other brief shares exempts nothing. No body at all is a failure.
+(a rule inside message text is stored with escaped quotes). A value is exempt for a brief only when it is starter
+context: it is in the first request (a body with one message) of another brief, under the same model and tool set,
+that does not hold the value among its own rule values or text. A brief's own requests never exempt anything, so a
+leak shared by every brief that holds the value is still caught. Bodies are not grouped into runs (the stub numbers
+them across concurrent runs). No body at all is a failure.
 
 Usage: pb4_leak_check.py BRIEFS BODIES_DIR
 """
+import functools
 import glob
 import json
 import re
@@ -70,37 +73,47 @@ for path, raw in bodies:
         continue
     parsed.append((path, raw, body, owner[0]))
 
-# The first request per brief, model and tool set, and its starter: the request without the brief's own words.
-first_seen = {}
+
+def tool_set(body):
+    return tuple(sorted(t.get("name", "") for t in body.get("tools", [])))
+
+
+def rule_values(b):
+    out = []
+    for rule in b["expect"]:
+        for k, v in rule.items():
+            if k in ("equals", "one_of", "none_of", "token"):
+                out.extend(v if isinstance(v, list) else [v])
+    return [str(v) for v in out]
+
+
+# Starter context: every first request with the brief's own words taken out, kept with the brief that sent it.
+starters = []
 for path, raw, body, b in parsed:
-    first_seen.setdefault((b["id"], body.get("model"), "check" in raw), raw)
-starters = {}
-for (bid, model, chk), raw in first_seen.items():
-    b = next(x for x in briefs if x["id"] == bid)
-    st = raw.replace(escaped(b["text"]), "").replace(escaped(b.get("site_context", "")), "")
-    starters.setdefault((model, chk, st), set()).add(bid)
-trusted = {}
-for (bid, model, chk), raw in first_seen.items():
-    b = next(x for x in briefs if x["id"] == bid)
-    st = raw.replace(escaped(b["text"]), "").replace(escaped(b.get("site_context", "")), "")
-    trusted[(bid, model, chk)] = raw if len(starters[(model, chk, st)]) > 1 else ""
+    if len(body.get("messages", [])) == 1:
+        st = raw.replace(escaped(b["text"]), "").replace(escaped(b.get("site_context", "")), "")
+        starters.append(((body.get("model"), tool_set(body)), b, st))
+
+
+@functools.cache
+def exempt(v, bid, key):
+    """A value is starter context when another brief's first request holds it and that brief has no rule or text
+    with it."""
+    return any(k == key and o["id"] != bid and v in st and v not in rule_values(o)
+               and v.lower() not in o["text"].lower() for k, o, st in starters)
+
 
 checks = 0
 for path, raw, body, b in parsed:
-    start = trusted[(b["id"], body.get("model"), "check" in raw)]
+    key = (body.get("model"), tool_set(body))
     hay = raw + "\n" + "\n".join(strings(body))
     for rule in b["expect"]:
         for form in (json.dumps(rule), json.dumps(rule, separators=(",", ":"))):
             if form in hay:
                 bad.append(f"{path}: carries {b['id']}'s rule {form}")
-        values = [v for k, v in rule.items() if k in ("equals", "one_of", "none_of", "token")]
-        flat = []
-        for v in values:
-            flat.extend(v if isinstance(v, list) else [v])
-        for v in flat:
-            s = str(v)
-            if len(s) >= 3 and s.lower() not in b["text"].lower() and s not in start and s in hay:
-                bad.append(f"{path}: carries {b['id']}'s rule value {s!r}")
+    for s in rule_values(b):
+        if len(s) >= 3 and s.lower() not in b["text"].lower() and s in hay and not exempt(s, b["id"], key):
+            bad.append(f"{path}: carries {b['id']}'s rule value {s!r}")
     for k in KEYS:
         if k in hay:
             bad.append(f"{path}: carries the key {k}")
@@ -113,7 +126,7 @@ for path, raw, body, b in parsed:
         if r != "pass" and not SITE.match(r):
             bad.append(f"{path}: check result {r!r}")
 
-print(len(bodies), "bodies,", len(first_seen), "runs,", checks, "check results read")
+print(len(bodies), "bodies,", len(starters), "first requests,", checks, "check results read")
 for line in bad[:40]:
     print("LEAK", line)
 sys.exit(1 if bad else 0)
