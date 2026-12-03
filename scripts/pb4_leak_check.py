@@ -5,9 +5,12 @@ carries a brief's rules (serialized, by key name, or a rule value the brief text
 request did not already show), an Expectation rejection, or a `check` result other than `pass` or `fail: ` and a
 site-rule rejection. Keys and serialized rules are searched in the raw bytes and in every decoded string of the body
 (a rule inside message text is stored with escaped quotes). A value is exempt for a brief only when it is starter
-context: it is in the first request (a body with one message) of another brief, under the same model and tool set,
-that does not hold the value among its own rule values or text. A brief's own requests never exempt anything, so a
-leak shared by every brief that holds the value is still caught. Bodies are not grouped into runs (the stub numbers
+context: it is in every first request (a body with one message, the brief's own words taken out) under the same
+model and tool set, or in every one of those for the brief's site (`site_context`, the site's current content), and
+at least one of them comes from a brief that holds no such rule value or text. Even then a request's starter part
+(system prompt, tools, first message) may hold the value only as often as all those first requests do, so a copy
+added to a value the tool schemas already show is caught. One planted starter, or a leak shared by some briefs of a
+site (whether they hold the value or not), never exempts anything. Bodies are not grouped into runs (the stub numbers
 them across concurrent runs). No body at all is a failure.
 
 Usage: pb4_leak_check.py BRIEFS BODIES_DIR
@@ -87,20 +90,38 @@ def rule_values(b):
     return [str(v) for v in out]
 
 
-# Starter context: every first request with the brief's own words taken out, kept with the brief that sent it.
-starters = []
-for path, raw, body, b in parsed:
-    if len(body.get("messages", [])) == 1:
-        st = raw.replace(escaped(b["text"]), "").replace(escaped(b.get("site_context", "")), "")
-        starters.append(((body.get("model"), tool_set(body)), b, st))
+def starter_text(body, b):
+    """The part of a request every turn of its run repeats (system prompt, tools, first message) as decoded strings,
+    with the brief's own words taken out."""
+    words = [w for w in (b["text"], b.get("site_context", "")) if w]
+    parts = []
+    for x in strings([body.get("system"), body.get("tools"), body.get("messages", [])[:1]]):
+        for w in words:
+            x = x.replace(w, "")
+        parts.append(x)
+    return "\n".join(parts)
+
+
+# Starter context: every first request, kept with the brief that sent it.
+starters = [((body.get("model"), tool_set(body)), b, starter_text(body, b))
+            for path, raw, body, b in parsed if len(body.get("messages", [])) == 1]
+
+
+def shared(v, group):
+    """How often every first request of the group holds v (0 when one does not, or when every one comes from a brief
+    whose rule or text holds it)."""
+    if not any(v not in rule_values(o) and v.lower() not in o["text"].lower() for o, _ in group):
+        return 0
+    return min((st.count(v) for _, st in group), default=0)
 
 
 @functools.cache
-def exempt(v, bid, key):
-    """A value is starter context when another brief's first request holds it and that brief has no rule or text
-    with it."""
-    return any(k == key and o["id"] != bid and v in st and v not in rule_values(o)
-               and v.lower() not in o["text"].lower() for k, o, st in starters)
+def allowed(v, key, site):
+    """How often a value may appear in a request's starter part as starter context: as often as it is shared by the
+    first requests under the model and tool set (the system prompt and tool schemas), or by those of one site under
+    them (the site's current content). 0 means the value is not starter context."""
+    same = [(o, st) for k, o, st in starters if k == key]
+    return max(shared(v, same), shared(v, [(o, st) for o, st in same if o.get("site_context", "") == site]))
 
 
 checks = 0
@@ -112,7 +133,10 @@ for path, raw, body, b in parsed:
             if form in hay:
                 bad.append(f"{path}: carries {b['id']}'s rule {form}")
     for s in rule_values(b):
-        if len(s) >= 3 and s.lower() not in b["text"].lower() and s in hay and not exempt(s, b["id"], key):
+        if len(s) < 3 or s.lower() in b["text"].lower() or s not in hay:
+            continue
+        n = allowed(s, key, b.get("site_context", ""))
+        if n == 0 or starter_text(body, b).count(s) > n:
             bad.append(f"{path}: carries {b['id']}'s rule value {s!r}")
     for k in KEYS:
         if k in hay:
