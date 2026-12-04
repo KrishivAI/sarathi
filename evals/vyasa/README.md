@@ -127,12 +127,14 @@ the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the 
 
 The leak test runs offline before any paid run: `scripts/pb4_leak_stub.py PORT BODIES` is a local Messages API that
 plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) and keeps every request body;
-`scripts/pb4_leak_check.py BRIEFS BODIES` fails when a body carries a brief's rules (serialized, by key, or a rule
-value its brief text does not hold, unless the value is starter context: in every first request under the same model
-and tools, or every one for the brief's site, at least one from a brief with no such rule value or text, and no more
-often than those), an expectation rejection, or a `check` result other than `pass` or a site-rule failure.
-`scripts/pb4_leak_check_test.py` tests it on synthetic bodies (a leak shared by every brief that holds the value, one
-planted in a brief without the rule, and a second copy of a value every starter shows are caught).
+`scripts/pb4_leak_check.py BRIEFS BODIES PROBES PROBE_BODIES` fails when a body carries a brief's rules (serialized,
+by key, or a rule value its brief text does not hold and the starter baseline does not show), an expectation
+rejection, or a `check` result other than `pass` or a site-rule failure. The baseline is a probe run, independent of
+the set's rules: `scripts/pb4_leak_probes.py BRIEFS PROBES` writes one brief per site with a neutral request and no
+rule, run through the same stub and `ai-eval smoke`; a rule value may appear in a request's starter part only as often
+as the probe's first request for the same model, tools and site shows it, and elsewhere not at all unless it shows it.
+`scripts/pb4_leak_check_test.py` tests it on synthetic bodies (a leak shared by every brief of a site, or of every
+site, is caught; a value the site's probe shows is not; a site with no probe fails).
 
 PB4 run (2026-12-02, 864 runs, $2.48): the self-check did not raise acceptance. On the ladder slot
 `new-cache-met-ph-chk` accepted 215/216 against 216/216 without it, and on `cheap-tools` 215/216 against 214/216.
