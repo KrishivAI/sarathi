@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "runs": 3,
+  "harnesses": ["new-cache-met-ph", "new-cache-met-ph-chk"],
+  "slots": [
+    {
+      "slot": "strong",
+      "model": "claude-sonnet-5-5",
+      "native_tools": true,
+      "cap_usd": 1,
+      "price": { "input": 2000000, "output": 10000000, "cached_input": 100000, "cache_write": 2500000 },
+      "arm": false
+    },
+    {
+      "slot": "cheap-tools",
+      "model": "claude-haiku-5-5",
+      "native_tools": true,
+      "cap_usd": 2,
+      "price": { "input": 100000, "output": 500000, "cached_input": 10000, "cache_write": 125000 }
+    },
+    {
+      "slot": "ladder",
+      "model": "claude-haiku-5-5",
+      "native_tools": true,
+      "cap_usd": 8,
+      "price": { "input": 100000, "output": 500000, "cached_input": 10000, "cache_write": 125000 },
+      "escalate_to": "strong"
+    }
+  ],
+  "total_cap_usd": 11,
+  "prices_checked": "2026-11-30 15:14 CET, Anthropic pricing page (platform.claude.com/docs/en/about-claude/pricing), per MTok: claude-sonnet-5-5 input $2, output $10, cache hit $0.10, 5m cache write $2.50; claude-haiku-5-5 (prompts up to 100,000 tokens) input $0.10, output $0.50, cache hit $0.01, 5m cache write $0.125. Check both again on the run day. PB4: heldout-pb4.jsonl (v7, 60 briefs, judged; v6 needs-input, 12, as the guard) on new-cache-met-ph (PB3c's best arm) and new-cache-met-ph-chk (the `check` tool and one retry), slots cheap-tools and ladder (escalate_to strong); strong is `arm: false`, only the ladder's second rung, and its spend counts against the ladder's cap, so the run's real cap is $10. Kill line: new-cache-met-ph-chk.ladder vs new-cache-met-ph.ladder (research/harness/sarathi-phase-b-improve.md, PB4)."
+}

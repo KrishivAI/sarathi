@@ -149,37 +149,15 @@ impl Structural {
     ///
     /// A run with no valid operation passes only when the brief sets `no_change_ok`, the run issued no operation at
     /// all (a run whose operations all failed tried to change something) and the proposal states a non-blank
-    /// `no_change_reason`; the other rules then apply to the unchanged site.
+    /// `no_change_reason`; the other rules then apply to the unchanged site. A run with a valid operation fails every
+    /// `no_change_kind` rule, whatever kind it declared.
     ///
     /// # Errors
     /// The first [`Rejection`] that applies.
     pub fn check(&self, brief: &Brief, out: &HarnessOutput) -> Result<(), Rejection> {
         let p: Proposal = serde_json::from_str(&out.artifact)
             .map_err(|e| Rejection::Unreadable(e.to_string()))?;
-        if p.proposal == 0 || p.proposal > PROPOSAL_VERSION {
-            return Err(Rejection::Unreadable(format!(
-                "version {}, this crate reads 1 to {PROPOSAL_VERSION}",
-                p.proposal
-            )));
-        }
-        if p.proposal < 2 && p.no_change_reason.is_some() {
-            return Err(Rejection::Unreadable(format!(
-                "version {} has no `no_change_reason` (it came in version 2)",
-                p.proposal
-            )));
-        }
-        if p.proposal < 3 && p.tokens.is_some() {
-            return Err(Rejection::Unreadable(format!(
-                "version {} has no `tokens` (they came in version 3)",
-                p.proposal
-            )));
-        }
-        if p.proposal < 4 && p.no_change_kind.is_some() {
-            return Err(Rejection::Unreadable(format!(
-                "version {} has no `no_change_kind` (it came in version 4)",
-                p.proposal
-            )));
-        }
+        readable(&p)?;
         if out.valid_ops == 0 {
             if !brief.no_change_ok || out.total_ops > 0 {
                 return Err(Rejection::NoValidOp);
@@ -191,6 +169,43 @@ impl Structural {
                 return Err(Rejection::NoChangeUnexplained);
             }
         }
+        self.host_rules(&p)?;
+        for (rule, e) in brief.expect.iter().enumerate() {
+            // A `no_change_kind` rule asks for a no-op: a run that changed the site fails it whatever it declared,
+            // since the proposal alone cannot show the change (only `out`'s operation count does).
+            if let Some(kind) = e.no_change_kind
+                && out.valid_ops > 0
+            {
+                return Err(Rejection::Expectation {
+                    rule,
+                    why: format!(
+                        "the run changed the site ({} operations); the brief expects a `{}` no-change answer",
+                        out.valid_ops,
+                        crate::expect::kind_name(kind)
+                    ),
+                });
+            }
+            e.holds(&p)
+                .map_err(|why| Rejection::Expectation { rule, why })?;
+        }
+        Ok(())
+    }
+
+    /// Whether `p` passes the site's own rules: a version this crate reads, no validator error, every required
+    /// section kept, every colour pair at the minimum contrast. No brief is read, so neither the no-op rules nor a
+    /// brief's `expect` rules apply: this is the check a run may make on its own draft, where a brief's rubric must
+    /// never reach the model. [`Structural::check`] applies the same rules in the same order.
+    ///
+    /// # Errors
+    /// The first [`Rejection`] that applies; never [`Rejection::NoValidOp`], [`Rejection::NoChangeUnexplained`] or
+    /// [`Rejection::Expectation`].
+    pub fn check_site(&self, p: &Proposal) -> Result<(), Rejection> {
+        readable(p)?;
+        self.host_rules(p)
+    }
+
+    /// The host's rules: validator, sections, contrast.
+    fn host_rules(&self, p: &Proposal) -> Result<(), Rejection> {
         if let Some(e) = p.errors.first() {
             return Err(Rejection::Invalid(e.clone()));
         }
@@ -214,12 +229,37 @@ impl Structural {
                 ratio: c.ratio,
             });
         }
-        for (rule, e) in brief.expect.iter().enumerate() {
-            e.holds(&p)
-                .map_err(|why| Rejection::Expectation { rule, why })?;
-        }
         Ok(())
     }
+}
+
+/// Whether `p` is a version this crate reads, with no field from a later version.
+fn readable(p: &Proposal) -> Result<(), Rejection> {
+    if p.proposal == 0 || p.proposal > PROPOSAL_VERSION {
+        return Err(Rejection::Unreadable(format!(
+            "version {}, this crate reads 1 to {PROPOSAL_VERSION}",
+            p.proposal
+        )));
+    }
+    if p.proposal < 2 && p.no_change_reason.is_some() {
+        return Err(Rejection::Unreadable(format!(
+            "version {} has no `no_change_reason` (it came in version 2)",
+            p.proposal
+        )));
+    }
+    if p.proposal < 3 && p.tokens.is_some() {
+        return Err(Rejection::Unreadable(format!(
+            "version {} has no `tokens` (they came in version 3)",
+            p.proposal
+        )));
+    }
+    if p.proposal < 4 && p.no_change_kind.is_some() {
+        return Err(Rejection::Unreadable(format!(
+            "version {} has no `no_change_kind` (it came in version 4)",
+            p.proposal
+        )));
+    }
+    Ok(())
 }
 
 impl Acceptance for Structural {

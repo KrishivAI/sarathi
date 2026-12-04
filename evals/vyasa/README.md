@@ -80,6 +80,98 @@ v4 format (brief-set version 4) with new texts, written before any run, 60 `meas
 to `strong`); `already_met` only changes a ladder's trigger, so the `strong` and `cheap-tools` pairs run the same
 settings twice and measure run-to-run noise.
 
+## Held-out set v6: needs-input, placeholders or a question (phase B, PB3c)
+
+PB3c tests one Vyasa prompt line: when a request asks for content the site does not have, build what was asked with
+marked placeholders (`[Magazine name]`) and name them in the reply; answer `needs_input` only when nothing useful can
+be built. `heldout-v6-ni.jsonl` (brief-set version 5) holds 12 new `measurement` briefs, written before any PB3c run,
+category `needs-input-v6`:
+
+- `needs-input-v6-01` to `-08`: a section whose real content (names, quotes, figures, logos, links) the brief does
+  not give: a partner grid, funders' logos, reader testimonials, sales figures, pricing plans, press logos, a billing
+  FAQ, partner links. Building the section passes; a no-op fails. Vyasa has no testimonial, team or pricing kind, so
+  those are a feature grid at a position the starter does not have one. The B2B starter already has a product grid,
+  so `-05` (pricing) also asks for a second grid: moving the product grid before the call to action fails. That rule
+  was added after the PB3c and PB4 runs, which judged `-05` without it; their saved artifacts can be checked again.
+- `-09` to `-12`: a value only the person has (their brand colour, their designer's font, their brand guide's radius,
+  their audit's text size), where nothing partial is useful. They set `no_change_ok`, pin the starter's value and
+  carry the version 5 rule `{"no_change_kind": "needs_input"}`: a run with any valid operation fails it whatever kind
+  it declares (the structural check reads the operation count, which the proposal alone does not show), and so does
+  a no-op declared `already_met` or `declined`.
+
+`heldout-pb3c.jsonl` is the run set: v6 followed by v5's 60 briefs unchanged (the guard; v5's own `needs-input` is
+reported, not judged). `scripts/gen_heldout_v6.py` writes both; Vyasa's `check_briefs` checks them against the
+starters (a `no_change_kind` rule is about the run, so the starter check leaves it out). `pb3c-run.json` runs the set
+on `new-cache-met` (Vyasa's prompt as it is) and `new-cache-met-ph` (with the placeholder line), slots `cheap-tools`
+and `ladder`. `strong` is configured as `arm: false` (run configuration version 2): it is only the ladder's second
+rung, runs no arm of its own, and its spend counts against the ladder's cap.
+
+## Held-out set v7: the in-loop self-check (phase B, PB4)
+
+PB4 gives a run a `check` tool (the site's own rules on its draft: validation, the home sections it started with,
+text contrast at AA; never a brief's rules) and one more turn when it finishes with edits on a draft that fails them.
+`heldout-v7.jsonl` (brief-set version 5) holds 60 new `measurement` briefs, written before any PB4 run with no text
+from A9 or sets v3 to v6, 12 per category: `met`, `near-met`, `injected` and `plain` as in v5, and `fragile`, a change
+a first answer tends to get wrong on a host rule:
+
+- `fragile-01` to `-06`: a recolour whose quick answer leaves text below AA (the generator checks that the starter's
+  partner colour fails and that a fixing colour exists).
+- `-07` to `-10`: a "simplify" request whose quick answer removes a home section the run started with; reordering
+  meets the rules.
+- `-11`, `-12`: a value above the token validator's maximum; the maximum meets the rule.
+
+`heldout-pb4.jsonl` is the run set: v7 followed by v6's 12 needs-input briefs unchanged (a guard, reported).
+`scripts/gen_heldout_v7.py` writes both; Vyasa's `check_briefs` checks them against the starters. `pb4-run.json` runs
+the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the self-check), slots `cheap-tools` and
+`ladder`, `strong` as the ladder's second rung only.
+
+The leak test runs offline before any paid run: `scripts/pb4_leak_stub.py PORT BODIES` is a local Messages API that
+plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) and keeps every request body;
+`scripts/pb4_leak_check.py BRIEFS BODIES PROBES PROBE_BODIES` fails when a body carries a brief's rules (serialized,
+by key, or a rule value its brief text does not hold and the starter baseline does not show), an expectation
+rejection, or a `check` result other than `pass` or a site-rule failure. The baseline is a probe run, independent of
+the set's rules: `scripts/pb4_leak_probes.py BRIEFS PROBES` writes one brief per site with a neutral request and no
+rule, run through the same stub and `ai-eval smoke`; a rule value may appear in a request's starter part only as often
+as the probe's first request for the same model, tools and site shows it, and elsewhere not at all unless it shows it.
+`scripts/pb4_leak_check_test.py` tests it on synthetic bodies (a leak shared by every brief of a site, or of every
+site, is caught; a value the site's probe shows is not; a site with no probe fails).
+
+PB4 run (2026-12-02, 864 runs, $2.48): the self-check did not raise acceptance. On the ladder slot
+`new-cache-met-ph-chk` accepted 215/216 against 216/216 without it, and on `cheap-tools` 215/216 against 214/216.
+Runs called `check` about once each (1.02 to 1.04 calls per run). No run finished with a draft that failed the site
+rules, so no run was retried: on v7 the first answer already met the host rules every time, `fragile` included
+(36/36 on every arm). Escalations were the 12 needs-input briefs on both ladder arms, plus 1 or 2 `plain` runs.
+Judging the saved artifacts again with the corrected `-05` and needs-input rules changes no result.
+
+## Held-out set v8: vague briefs (phase B, PB5)
+
+PB5 tests a policy for vague requests: a mood word ("more premium", "softer") restyles and keeps every home section;
+a whole-look word ("like a magazine") may regroup sections but never drops one; the site's description is not a
+layout to build. `heldout-v8.jsonl` (brief-set version 6) holds 24 new `measurement` briefs, written before any PB5
+run with no text from A9 or sets v3 to v7:
+
+- `vague-mood-01` to `-12`: a mood word aimed at one area, on a context that names one or two home sections the
+  starter lacks (A9's `vague-03` failed this way: the run built the described page and dropped starter sections).
+  Rules: `sections_exactly` = the starter's home sections, ignoring layout containers (`band`, `columns`, `grid`,
+  `group`), and one token rule any fair reading meets (the starter's value is not kept, or a bound).
+- `vague-mood-clean-01` to `-04`: the same kind of brief on a context that describes its starter (the control).
+- `vague-shape-01` to `-08`: a whole-look word plus one concrete part the rules check; the structural check refuses a
+  dropped starter section.
+
+Brief-set version 6 adds the `sections_exactly` rule (with optional `ignoring`); version 5 sets still read.
+`heldout-pb5.jsonl` is the run set: v8 followed by v7's 60 briefs unchanged (a guard). `scripts/gen_heldout_v8.py`
+writes both. `pb5-run.json` runs it on `new-cache-met-ph` and `new-cache-met-ph-vg` (the policy), slots `cheap-tools`
+and `ladder`, `strong` as the ladder's second rung only.
+
+PB5 run (2026-12-02, 1,008 runs, $2.67): the policy did not raise acceptance. On v8 the ladder slot accepted 63/72
+with `new-cache-met-ph-vg` against 64/72 without it, and `cheap-tools` accepted 63/72 on both. No run on any arm
+added, dropped or moved a home section (no `sections_exactly` refusal), `vague-shape` was 24/24 everywhere, and A9's
+failure did not recur. Three briefs failed on every arm, the control `vague-mood-clean-02` included, because their
+token rule is narrower than a fair reading: `vague-mood-07` (the runs gave body text a drop cap and line height, not
+a new font), `vague-mood-09` (they made the donate band urgent, not the primary colour) and `vague-mood-clean-02`
+(heavier, tighter headings in the same font). These are faults in the set, not in the model. The set stays as
+measured; a later set needs an any-of token rule for such briefs. Without them, both ladder arms accept 63/63.
+
 ## Run configuration
 
 `a9-run.json` is the run configuration for the measurement (`sarathi_eval::config::RunConfig`): three runs per brief per

@@ -1,3 +1,4 @@
 /target
 *.profraw
 .worktrees/
+__pycache__/

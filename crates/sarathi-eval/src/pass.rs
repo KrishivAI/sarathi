@@ -242,7 +242,7 @@ impl<'a> Pass<'a> {
         }
         let per_arm = briefs.len() * config.runs as usize;
         let mut slots = Vec::new();
-        for s in &config.slots {
+        for s in config.arm_slots() {
             let spent_micro = spent.get(&s.slot).copied().unwrap_or(0);
             let projected_micro = match kind {
                 PassKind::Measure { .. } => {
@@ -389,10 +389,18 @@ fn narrow(
             }
             c.runs = 1;
             c.slots.retain(|s| s.slot == *slot);
-            if c.slots.is_empty() {
-                return Err(PassError::Invalid(format!(
-                    "slot `{slot}` is not configured"
-                )));
+            match c.slots.first() {
+                None => {
+                    return Err(PassError::Invalid(format!(
+                        "slot `{slot}` is not configured"
+                    )));
+                }
+                Some(s) if !s.arm => {
+                    return Err(PassError::Invalid(format!(
+                        "slot `{slot}` is `arm: false`: it runs only as a ladder's second rung"
+                    )));
+                }
+                Some(_) => {}
             }
             (split(crate::brief::Split::Tuning), Purpose::Tune)
         }
@@ -407,14 +415,13 @@ fn narrow(
     Ok((c, briefs, purpose))
 }
 
-/// Every arm of `config`: each harness on each slot.
+/// Every arm of `config`: each harness on each slot that runs arms.
 fn arms<'h>(
     config: &RunConfig,
     harness: impl Fn(&str, &SlotConfig) -> &'h dyn Harness,
 ) -> Vec<Arm<'h>> {
     config
-        .slots
-        .iter()
+        .arm_slots()
         .flat_map(|s| config.harnesses.iter().map(move |h| (h, s)))
         .map(|(h, s)| Arm {
             name: RunConfig::arm_name(h, &s.slot),
