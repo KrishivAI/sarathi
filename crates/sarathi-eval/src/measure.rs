@@ -70,7 +70,7 @@ pub fn report(
     }
     let prices = config.price_table();
     let mut arms = Vec::with_capacity(config.slots.len() * config.harnesses.len());
-    for s in &config.slots {
+    for s in config.arm_slots() {
         for h in &config.harnesses {
             arms.push(arm_stats(
                 &RunConfig::arm_name(h, &s.slot),
@@ -86,7 +86,7 @@ pub fn report(
         };
         let mut pairs = Vec::new();
         let mut empty = Vec::new();
-        for s in &config.slots {
+        for s in config.arm_slots() {
             // `check` made sure both harnesses are configured, so both arms are in `arms`.
             let (Some(old), Some(new)) = (find(j.old, &s.slot), find(j.new, &s.slot)) else {
                 continue;

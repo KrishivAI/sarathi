@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A brief's own rules (brief set version 4) and the proposal's tokens (proposal version 3): each rule shape holds and
+//! A brief's own rules (brief set version 4; version 5 adds the `no_change_kind` rule, 6 the `sections_exactly` rule) and the proposal's tokens (proposal version 3): each rule shape holds and
 //! fails as stated, a malformed rule is refused when the set is read, and the version rules hold.
 
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::expect::Expect;
 use sarathi_eval::runner::HarnessOutput;
-use sarathi_eval::structural::{Contrast, Proposal, Rejection, Structural};
+use sarathi_eval::structural::{Contrast, NoChangeKind, Proposal, Rejection, Structural};
 use serde_json::json;
 
 fn proposal() -> Proposal {
@@ -209,6 +209,9 @@ fn malformed_rules_are_refused_when_the_set_is_read() {
         json!({"sections_in_order": ["hero"], "equals": 1}),
         json!({"contrast": "light text on bg"}),
         json!({"contrast": "light text on bg", "at_least": 7, "at_most": 9}),
+        json!({"no_change_kind": "needs_input", "equals": 1}),
+        json!({"no_change_kind": "needs_input", "adjacent": true}),
+        json!({"no_change_kind": "needs_input", "token": "/a", "equals": 1}),
     ] {
         let b = brief(vec![rule(bad.clone())]);
         assert!(write_brief_set(&[b]).is_err(), "{bad}");
@@ -218,17 +221,28 @@ fn malformed_rules_are_refused_when_the_set_is_read() {
         parse_brief_set(typo),
         Err(BriefError::BadBrief { line: 2, .. })
     ));
+    let kind = typo.replace(
+        "{\"token\":\"/a\",\"equal\":1}",
+        "{\"no_change_kind\":\"unsure\"}",
+    );
+    assert_ne!(kind, typo);
+    assert!(matches!(
+        parse_brief_set(&kind),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
 }
 
 #[test]
-fn a_version_4_set_round_trips_and_an_older_set_may_not_carry_rules() {
+fn a_set_round_trips_and_an_older_set_may_not_carry_rules() {
     let b = brief(vec![rule(
         json!({"contrast": "light text on bg", "at_least": 7}),
     )]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":4}"));
+    assert!(text.starts_with("{\"sarathi_brief_set\":6}"));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v3 = text.replacen("\"sarathi_brief_set\":4", "\"sarathi_brief_set\":3", 1);
+    let v4 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":4", 1);
+    assert_eq!(parse_brief_set(&v4).unwrap().len(), 1);
+    let v3 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":3", 1);
     assert!(matches!(
         parse_brief_set(&v3),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -245,4 +259,157 @@ fn a_version_2_proposal_is_read_but_may_not_carry_tokens() {
     ));
     p.tokens = None;
     assert_eq!(check_with(&p, vec![]), Ok(()));
+}
+
+#[test]
+fn a_no_change_kind_rule_holds_only_on_that_declared_kind() {
+    // A no-op on a brief that allows one: only the declared kind decides (an edit fails the rule whatever it
+    // declares, `structural.rs`).
+    let check_with = |p: &Proposal, rules: Vec<serde_json::Value>| {
+        let mut b = brief(rules.into_iter().map(rule).collect());
+        b.no_change_ok = true;
+        let out = HarnessOutput {
+            artifact: p.to_artifact().unwrap(),
+            ..HarnessOutput::default()
+        };
+        Structural::default().check(&b, &out)
+    };
+    let mut p = proposal();
+    p.proposal = 4;
+    p.no_change_reason = Some("which colour?".into());
+    let needs = json!({"no_change_kind": "needs_input"});
+    assert!(matches!(
+        check_with(&p, vec![needs.clone()]),
+        Err(Rejection::Expectation { rule: 0, .. })
+    ));
+    for (kind, ok) in [
+        (NoChangeKind::NeedsInput, true),
+        (NoChangeKind::AlreadyMet, false),
+        (NoChangeKind::Declined, false),
+    ] {
+        p.no_change_kind = Some(kind);
+        assert_eq!(check_with(&p, vec![needs.clone()]).is_ok(), ok, "{kind:?}");
+    }
+    p.no_change_kind = Some(NoChangeKind::AlreadyMet);
+    let Err(Rejection::Expectation { why, .. }) = check_with(&p, vec![needs.clone()]) else {
+        panic!("an already_met answer must fail a needs_input rule");
+    };
+    assert_eq!(why, "the run declared `already_met`, not `needs_input`");
+    p.no_change_kind = None;
+    let Err(Rejection::Expectation { why, .. }) = check_with(&p, vec![needs]) else {
+        panic!("a run with no no-change answer must fail a needs_input rule");
+    };
+    assert_eq!(
+        why,
+        "the run made no no-change answer; the brief expects `needs_input`"
+    );
+}
+
+#[test]
+fn a_no_change_kind_rule_needs_brief_set_version_5() {
+    let b = brief(vec![rule(json!({"no_change_kind": "needs_input"}))]);
+    let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
+    assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
+    let v4 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":4", 1);
+    assert!(matches!(
+        parse_brief_set(&v4),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_sections_exactly_rule_refuses_an_added_a_dropped_and_a_moved_section() {
+    let all = json!([
+        "hero",
+        "logo-wall",
+        "feature-grid",
+        "cta-band",
+        "feature-grid"
+    ]);
+    assert_eq!(check(vec![json!({ "sections_exactly": all })]), Ok(()));
+    for bad in [
+        json!(["hero", "logo-wall", "feature-grid", "cta-band"]),
+        json!([
+            "hero",
+            "logo-wall",
+            "feature-grid",
+            "cta-band",
+            "feature-grid",
+            "faq"
+        ]),
+        json!([
+            "hero",
+            "feature-grid",
+            "logo-wall",
+            "cta-band",
+            "feature-grid"
+        ]),
+    ] {
+        assert!(
+            fails_at(check(vec![json!({ "sections_exactly": bad })]), 0),
+            "{bad}"
+        );
+    }
+    let Err(Rejection::Expectation { why, .. }) =
+        check(vec![json!({"sections_exactly": ["hero"]})])
+    else {
+        panic!("a one-section rule must fail on a five-section page");
+    };
+    assert_eq!(
+        why,
+        "sections are not exactly [\"hero\"]; the result has [\"hero\", \"logo-wall\", \"feature-grid\", \"cta-band\", \"feature-grid#2\"]"
+    );
+}
+
+#[test]
+fn a_malformed_sections_exactly_rule_is_refused() {
+    for bad in [
+        json!({"sections_exactly": []}),
+        json!({"sections_exactly": [" "]}),
+        json!({"sections_exactly": ["hero"], "adjacent": true}),
+        json!({"sections_exactly": ["hero"], "equals": 1}),
+        json!({"sections_exactly": ["hero"], "sections_in_order": ["hero"]}),
+        json!({"sections_exactly": ["hero"], "ignoring": []}),
+        json!({"sections_in_order": ["hero"], "ignoring": ["band"]}),
+        json!({"token": "/a", "equals": 1, "ignoring": ["band"]}),
+    ] {
+        let b = brief(vec![rule(bad.clone())]);
+        assert!(write_brief_set(&[b]).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_sections_exactly_rule_needs_brief_set_version_6() {
+    let b = brief(vec![rule(json!({"sections_exactly": ["hero"]}))]);
+    let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
+    assert!(text.starts_with("{\"sarathi_brief_set\":6}"));
+    assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
+    let v5 = text.replacen("\"sarathi_brief_set\":6", "\"sarathi_brief_set\":5", 1);
+    assert!(matches!(
+        parse_brief_set(&v5),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_sections_exactly_rule_skips_the_kinds_it_ignores() {
+    // A layout container that wraps kept sections is not a new section, when the brief says so.
+    let mut p = proposal();
+    p.sections = vec![
+        "hero".into(),
+        "band".into(),
+        "logo-wall".into(),
+        "columns".into(),
+        "feature-grid".into(),
+        "cta-band".into(),
+    ];
+    let want = json!(["hero", "logo-wall", "feature-grid", "cta-band"]);
+    assert!(fails_at(
+        check_with(&p, vec![json!({ "sections_exactly": want })]),
+        0
+    ));
+    let ignoring = json!({"sections_exactly": want, "ignoring": ["band", "columns"]});
+    assert_eq!(check_with(&p, vec![ignoring.clone()]), Ok(()));
+    p.sections.push("faq".into());
+    assert!(fails_at(check_with(&p, vec![ignoring]), 0));
 }

@@ -18,11 +18,13 @@ readers go further and take every version from 1 (sections below). The rules bel
 
 ## Run configuration (`evals/**/*-run.json`)
 
-- `version` (1, `RUN_CONFIG_VERSION`), `runs`, `harnesses`, `slots`, `total_cap_usd`, `prices_checked`. A slot is
+- `version` (2, `RUN_CONFIG_VERSION`; version 2 added a slot's `arm`), `runs`, `harnesses`, `slots`, `total_cap_usd`, `prices_checked`. A slot is
   `slot`, `model`, `native_tools`, `cap_usd`, `price` (`input`, `output`, `cached_input`, `cache_write`) and an
   optional `escalate_to`: another configured slot whose model reruns the brief from the starter when this slot's
   output fails the runtime check (a two-rung ladder). It must not name the slot itself or a slot that escalates in
-  turn (no chains).
+  turn (no chains). An optional `arm` (default `true`; version 2): `false` makes the slot only another slot's
+  second rung, with no arms of its own. A version-1 file is read with every slot running arms, and one that names
+  `arm` is refused.
 - Unknown fields are refused (`deny_unknown_fields`), so a reader from before `escalate_to` refuses a ladder
   configuration rather than running the slot as a plain one.
 
