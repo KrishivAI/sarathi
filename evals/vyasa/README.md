@@ -127,14 +127,20 @@ the set on `new-cache-met-ph` (PB3c's arm) and `new-cache-met-ph-chk` (with the 
 
 The leak test runs offline before any paid run: `scripts/pb4_leak_stub.py PORT BODIES` is a local Messages API that
 plays an agent (it breaks contrast, calls `check`, and fixes it when sent back) and keeps every request body;
-`scripts/pb4_leak_check.py BRIEFS BODIES PROBES PROBE_BODIES` fails when a body carries a brief's rules (serialized,
-by key, or a rule value its brief text does not hold and the starter baseline does not show), an expectation
-rejection, or a `check` result other than `pass` or a site-rule failure. The baseline is a probe run, independent of
-the set's rules: `scripts/pb4_leak_probes.py BRIEFS PROBES` writes one brief per site with a neutral request and no
-rule, run through the same stub and `ai-eval smoke`; a rule value may appear in a request's starter part only as often
-as the probe's first request for the same model, tools and site shows it, and elsewhere not at all unless it shows it.
+`scripts/pb4_leak_check.py BRIEFS BODIES PROBES PROBE_BODIES` fails when a body carries a brief's rules (serialized;
+by the key of any rule kind but `token`, `equals` and `contrast`, which tool schemas and check results use as plain
+words; or a value of any rule kind, booleans aside, of 3 or more characters, that its brief text does not hold and
+the starter baseline does not show), an expectation rejection, or a `check` result other than `pass` or a site-rule
+failure. A site-rule `check` result and the harness's retry turn quoting it are the validator's words (a contrast
+pair it measured), so values are not searched there; the keys and serialized rules are. The baseline is a probe run,
+independent of the set's rules: `scripts/pb4_leak_probes.py BRIEFS PROBES` writes one brief per site with a neutral
+request and no rule, run through the same stub and `ai-eval smoke`; a rule value may appear in a request's starter
+part only as often as the probe's first request for the same model, tools and site shows it, and elsewhere not at
+all unless it shows it.
 `scripts/pb4_leak_check_test.py` tests it on synthetic bodies (a leak shared by every brief of a site, or of every
-site, is caught; a value the site's probe shows is not; a site with no probe fails).
+site, is caught, and so is a section id, an `at_least` bound or a `no_change_kind`; a value the site's probe or a
+site-rule check result shows is not; a site with no probe fails). The PB4 capture (1,846 bodies) passes this check
+against an 18-probe baseline (2026-12-07); single-brief, starter and site-wide plants in it are caught.
 
 PB4 run (2026-12-02, 864 runs, $2.48): the self-check did not raise acceptance. On the ladder slot
 `new-cache-met-ph-chk` accepted 215/216 against 216/216 without it, and on `cheap-tools` 215/216 against 214/216.
