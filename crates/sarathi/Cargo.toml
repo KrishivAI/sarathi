@@ -8,5 +8,24 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["anthropic", "openai", "jsonl", "fs"]
+# The Anthropic Messages API as the driver's model (sarathi-core).
+anthropic = ["sarathi-core/anthropic"]
+# OpenAI-style chat completions as the driver's model (sarathi-core).
+openai = ["sarathi-core/openai"]
+# The JSONL file store for session logs (sarathi-log).
+jsonl = ["sarathi-log/jsonl"]
+# The file spill store next to the session logs (sarathi-context).
+fs = ["sarathi-context/fs"]
+
+[dependencies]
+sarathi-context = { workspace = true }
+sarathi-core = { workspace = true }
+sarathi-log = { workspace = true }
+sarathi-protocol.workspace = true
+sarathi-provider.workspace = true
+sarathi-tools.workspace = true
+
 [lints]
 workspace = true
