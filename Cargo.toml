@@ -13,17 +13,17 @@ publish = false
 
 # Dependencies: one table, `default-features = false`, exact pins for HTTP and MCP crates.
 [workspace.dependencies]
-sarathi-protocol = { path = "crates/sarathi-protocol" }
-sarathi-provider = { path = "crates/sarathi-provider" }
-sarathi-tools = { path = "crates/sarathi-tools" }
+sarathi-protocol = { version = "0.0.0", path = "crates/sarathi-protocol" }
+sarathi-provider = { version = "0.0.0", path = "crates/sarathi-provider" }
+sarathi-tools = { version = "0.0.0", path = "crates/sarathi-tools" }
 async-stream = { version = "=0.3.6", default-features = false }
 bytes = { version = "1.12", default-features = false, features = ["std"] }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 # HTTP: exact pin, rustls only (no OpenSSL), redirects not followed (the client sets the policy).
 reqwest = { version = "=0.13.5", default-features = false, features = ["stream", "rustls"] }
-sarathi-log = { path = "crates/sarathi-log" }
-sarathi-context = { path = "crates/sarathi-context" }
-sarathi-core = { path = "crates/sarathi-core" }
+sarathi-log = { version = "0.0.0", path = "crates/sarathi-log" }
+sarathi-context = { version = "0.0.0", path = "crates/sarathi-context" }
+sarathi-core = { version = "0.0.0", path = "crates/sarathi-core" }
 sha2 = { version = "0.11", default-features = false }
 uuid = { version = "1.28", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }
