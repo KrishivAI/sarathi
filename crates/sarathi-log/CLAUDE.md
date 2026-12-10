@@ -18,8 +18,9 @@ Rules:
 - Crash rule support: `resume` reports each open call as not started, started read (run again) or started write
   (never run again; answer with `CUT_SHORT`).
 - Format version in the header; a reader of N reads N and N−1. Changing the meaning of a kind or the line framing
-  bumps the version and adds `fixtures/log/v<N>/`; old fixture directories stay and stay green. Regenerate only the
-  current version's fixtures (`SARATHI_LOG_WRITE_FIXTURES=1`).
+  bumps the version and adds `fixtures/log/v<N>/`; old fixture directories stay and stay green. Format 1 is frozen
+  (2026-12-10): a frozen version's directory holds `SHA256SUMS`, checked by the fixture test, and is never
+  regenerated. Regenerate only an unfrozen current version's fixtures (`SARATHI_LOG_WRITE_FIXTURES=1`).
 
 Tests: `tests/log/` (one binary, needs `jsonl`): store conformance on both stores, torn tail at every byte, lock,
 crash matrix (the test binary re-runs itself as an aborting child), committed fixtures.

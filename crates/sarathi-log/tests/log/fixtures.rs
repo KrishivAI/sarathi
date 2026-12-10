@@ -3,8 +3,9 @@
 //! load, rebuild every model request to its recorded hash, and resume. A format change adds a new directory and keeps
 //! the old ones green: that is the "a log written by this commit is read by the next" test.
 //!
-//! Regenerate the current format's fixtures with `SARATHI_LOG_WRITE_FIXTURES=1 cargo test -p sarathi-log fixtures`;
-//! never regenerate an older format's.
+//! A frozen format's directory holds `SHA256SUMS` (the `sha256sum` output for its `.jsonl` files): its fixtures can
+//! no longer change in place, and regenerating them is refused. Before a format is frozen, regenerate its fixtures
+//! with `SARATHI_LOG_WRITE_FIXTURES=1 cargo test -p sarathi-log fixtures`; never regenerate an older format's.
 
 use std::path::{Path, PathBuf};
 
@@ -165,21 +166,110 @@ async fn write_fixtures(out: &Path) {
 #[tokio::test(flavor = "multi_thread")]
 async fn fixtures_of_every_supported_format_load_rebuild_and_resume() {
     if std::env::var_os("SARATHI_LOG_WRITE_FIXTURES").is_some() {
-        write_fixtures(&dir(sarathi_log::FORMAT_VERSION)).await;
+        let current = dir(sarathi_log::FORMAT_VERSION);
+        assert!(
+            !current.join("SHA256SUMS").exists(),
+            "format {} is frozen: a change needs format {} and its own fixture directory",
+            sarathi_log::FORMAT_VERSION,
+            sarathi_log::FORMAT_VERSION + 1
+        );
+        write_fixtures(&current).await;
     }
     let mut seen = 0;
     for version in sarathi_log::OLDEST_READABLE..=sarathi_log::FORMAT_VERSION {
-        let mut files: Vec<_> = std::fs::read_dir(dir(version))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        files.sort();
-        for path in files {
+        for path in jsonl_files(version) {
             check(&path).await;
             seen += 1;
         }
     }
     assert!(seen >= 9, "fixtures missing: {seen}");
+}
+
+fn jsonl_files(version: u32) -> Vec<PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(dir(version))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    files.sort();
+    files
+}
+
+/// The newest frozen format. Formats up to it are frozen (format 1 on 2026-12-10, `docs/design/log-format.md`).
+const FROZEN_THROUGH: u32 = 1;
+
+/// A frozen format's committed fixtures are byte for byte the ones its `SHA256SUMS` lists, and the manifest lists
+/// every fixture. A frozen format's manifest is never rewritten.
+#[test]
+fn frozen_formats_keep_their_fixtures_byte_for_byte() {
+    for version in 1..=sarathi_log::FORMAT_VERSION {
+        let sums = dir(version).join("SHA256SUMS");
+        if version <= FROZEN_THROUGH {
+            assert!(
+                sums.exists(),
+                "format {version} is frozen but has no SHA256SUMS"
+            );
+        }
+        let Ok(text) = std::fs::read_to_string(&sums) else {
+            continue;
+        };
+        let mut listed: Vec<(String, String)> = text
+            .lines()
+            .map(|l| {
+                let (hash, name) = l.split_once("  ").unwrap_or_else(|| panic!("{l}"));
+                (name.to_owned(), hash.to_owned())
+            })
+            .collect();
+        listed.sort();
+        let actual: Vec<(String, String)> = jsonl_files(version)
+            .iter()
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                (name, sha256_hex(&std::fs::read(p).unwrap()))
+            })
+            .collect();
+        assert_eq!(
+            listed, actual,
+            "format {version}'s fixtures changed in place"
+        );
+    }
+}
+
+/// A reader of format N refuses the formats outside N-1..=N, through the store as a host meets them, and changes
+/// nothing on disk. (Reading N-1 is the fixture test above: it reads every supported format's own fixtures.)
+#[tokio::test(flavor = "multi_thread")]
+async fn the_store_refuses_formats_outside_the_readable_window() {
+    let text =
+        std::fs::read_to_string(dir(sarathi_log::FORMAT_VERSION).join("plain.jsonl")).unwrap();
+    let header = decode_header(text.lines().next().unwrap()).unwrap();
+    let field = format!("{{\"sarathi_log\":{},", sarathi_log::FORMAT_VERSION);
+    assert!(text.starts_with(&field), "{text}");
+    for (version, readable) in [
+        (sarathi_log::OLDEST_READABLE - 1, false),
+        (sarathi_log::FORMAT_VERSION, true),
+        (sarathi_log::FORMAT_VERSION + 1, false),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let store = JsonlStore::new(root.path());
+        let copy = store.log_path(header.session);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        let changed = text.replacen(&field, &format!("{{\"sarathi_log\":{version},"), 1);
+        std::fs::write(&copy, &changed).unwrap();
+        let read = store.read(header.session).await;
+        if readable {
+            read.unwrap_or_else(|e| panic!("format {version}: {e}"));
+        } else {
+            let e = read
+                .err()
+                .unwrap_or_else(|| panic!("format {version} was read"));
+            assert!(
+                matches!(e, sarathi_log::LogError::Format(_)),
+                "format {version}: {e}"
+            );
+            // Refused without touching the file.
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), changed);
+        }
+    }
 }
 
 async fn check(path: &Path) {
