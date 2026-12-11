@@ -16,6 +16,8 @@ async-stream.workspace = true
 bytes.workspace = true
 futures.workspace = true
 reqwest.workspace = true
+# Not used in code: turns on X25519MLKEM768 first in the aws-lc-rs provider reqwest builds its TLS with.
+rustls = { workspace = true, features = ["prefer-post-quantum"] }
 sarathi-protocol.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -26,6 +28,10 @@ tokio = { workspace = true, features = ["time"] }
 [dev-dependencies]
 proptest.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time", "test-util"] }
+
+[package.metadata.cargo-machete]
+# rustls is there for its `prefer-post-quantum` feature only (tests/tls.rs checks the wire).
+ignored = ["rustls"]
 
 [lints]
 workspace = true

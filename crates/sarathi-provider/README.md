@@ -3,7 +3,7 @@
 Provider wire clients and translation (layer S1).
 
 The crate has two parts. `wire` builds request bytes and parses response bytes and SSE streams, with no IO. `http`
-sends them over reqwest with rustls. The client does not retry, route or cache. Every error says whether trying again
+sends them over reqwest with rustls (aws-lc-rs), offering post-quantum key exchange (X25519MLKEM768) first. The client does not retry, route or cache. Every error says whether trying again
 could help (`retryable`) and how long to wait first (`retry_after`). Retries, failover, the circuit breaker and the
 budget check live in `resilience` and are built on those two fields.
 

@@ -1142,6 +1142,7 @@ dependencies = [
  "futures",
  "proptest",
  "reqwest",
+ "rustls",
  "sarathi-protocol",
  "serde",
  "serde_json",
