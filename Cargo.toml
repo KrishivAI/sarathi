@@ -11,7 +11,7 @@ license = "Apache-2.0"
 repository = "https://github.com/KrishivAI/sarathi"
 publish = false
 
-# Dependencies: one table, `default-features = false`, exact pins for HTTP and MCP crates.
+# Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it needs), `default-features = false`, exact pins for HTTP and MCP crates.
 [workspace.dependencies]
 sarathi-protocol = { version = "0.0.0", path = "crates/sarathi-protocol" }
 sarathi-provider = { version = "0.0.0", path = "crates/sarathi-provider" }
@@ -23,9 +23,9 @@ futures = { version = "0.3.34", default-features = false, features = ["std"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["stream", "rustls"] }
 # reqwest's TLS: `prefer-post-quantum` puts X25519MLKEM768 first in the aws-lc-rs provider reqwest uses.
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
-sarathi-log = { version = "0.0.0", path = "crates/sarathi-log" }
-sarathi-context = { version = "0.0.0", path = "crates/sarathi-context" }
-sarathi-core = { version = "0.0.0", path = "crates/sarathi-core" }
+sarathi-log = { version = "0.0.0", path = "crates/sarathi-log", default-features = false }
+sarathi-context = { version = "0.0.0", path = "crates/sarathi-context", default-features = false }
+sarathi-core = { version = "0.0.0", path = "crates/sarathi-core", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 uuid = { version = "1.28", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }

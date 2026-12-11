@@ -131,6 +131,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: 1.99.1 }
       - run: python3 scripts/layering.py
+      - run: scripts/license-copies.sh
 
   # Report only for now: a threshold is set once the crates have tests. llvm-cov exits 1 with
   # "no coverage data found" while no crate has a test, hence continue-on-error; remove it with the first tests.

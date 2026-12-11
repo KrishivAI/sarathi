@@ -2,7 +2,7 @@
 
 The types every Sarathi crate shares (layer S0).
 
-Raw JSON kept exactly as received, message slices, the view of a model answer and its content blocks (thinking and
+Raw JSON kept exactly as received (the value's bytes; whitespace around the value is not kept), message slices, the view of a model answer and its content blocks (thinking and
 unknown block types included), ids, the commands a host sends (`Op`), the reports it gets (`Event`), the error kinds,
 and the session log's header and entry kinds. The crate does no IO.
 

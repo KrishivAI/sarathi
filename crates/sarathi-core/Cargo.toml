@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Agent notes stay in the repository; the root LICENSE and NOTICE are symlinked in so each package carries them.
+# Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
 exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
 publish = true
@@ -34,6 +34,8 @@ tokio = { workspace = true, features = ["sync", "time", "macros"] }
 
 [dev-dependencies]
 proptest.workspace = true
+sarathi-context = { workspace = true, features = ["fs"] }
+sarathi-log = { workspace = true, features = ["jsonl"] }
 sarathi-provider.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util", "net", "io-util"] }

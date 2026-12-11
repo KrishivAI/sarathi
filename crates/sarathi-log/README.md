@@ -7,7 +7,8 @@ dense sequence of entries. Nothing is ever edited: compaction, a provider protoc
 segment. The next model request is a projection of the log, and every request the log records can be rebuilt and
 checked against the hash of the body that was sent.
 
-The on-disk format carries a version. A reader of format N reads N and N−1 and refuses newer formats.
+The on-disk format carries a version. A reader of format N reads N and, once there is one, N−1; it refuses any other
+format. Format 1 is the first, so today a reader reads format 1 only.
 
 ## Features
 

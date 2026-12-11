@@ -4,11 +4,16 @@ Tools, permissions and hooks (layer S2).
 
 Three of Sarathi's four host seams live here: the tools a host offers (`Toolbox`), the permission callback
 (`PermissionHost`), and the hooks that run around a call (`Hook`). Every call goes through `ToolRunner` in this
-order: pre-tool hooks, the permission check (rules, then mode, then host), the tool, post-tool hooks. When a tool
+order: pre-tool hooks, the permission check (rules, then mode, then host), the tool, post-tool hooks. The
+`sarathi-core` driver uses the parts in a different order: the permission check first, then pre-tool hooks. A hook
+that rewrites the input sends the rewritten call through the rules again, and only an allow lets it run; a rewrite
+that would need asking is refused, not asked about. When a tool
 itself fails, the model reads the failure as an observation; it never fails the run.
 
 Rules take the form `Tool(pattern)` with an effect: allow, ask or deny. Deny always wins, then ask, then allow. A call
-that no rule matches falls back to the permission mode (`Mode`).
+that no rule matches falls back to the permission mode (`Mode`). Two exceptions: in plan mode a tool that is not
+read-only is denied even when an allow rule matches, and a host's "allow always" answer adds a session allow rule for
+that exact call, which then runs later matching calls without asking even where an ask rule matches.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. Most hosts depend on the
 [`sarathi`](https://crates.io/crates/sarathi) facade crate, which re-exports this one.

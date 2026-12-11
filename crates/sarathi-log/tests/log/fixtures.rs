@@ -204,14 +204,13 @@ const FROZEN_THROUGH: u32 = 1;
 fn frozen_formats_keep_their_fixtures_byte_for_byte() {
     for version in 1..=sarathi_log::FORMAT_VERSION {
         let sums = dir(version).join("SHA256SUMS");
-        if version <= FROZEN_THROUGH {
-            assert!(
-                sums.exists(),
-                "format {version} is frozen but has no SHA256SUMS"
-            );
-        }
-        let Ok(text) = std::fs::read_to_string(&sums) else {
-            continue;
+        let text = match std::fs::read_to_string(&sums) {
+            Ok(text) => text,
+            // Only a format that is not frozen yet may have no manifest.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && version > FROZEN_THROUGH => {
+                continue;
+            }
+            Err(e) => panic!("format {version}'s SHA256SUMS cannot be read: {e}"),
         };
         let mut listed: Vec<(String, String)> = text
             .lines()
