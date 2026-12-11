@@ -34,11 +34,20 @@ async fn the_client_prefers_post_quantum_key_exchange() {
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(client_hello_groups(listener));
 
+    // Built like `Client::new` builds its own (default TLS backend, no redirects), but with no proxy: an HTTPS_PROXY
+    // in the environment would otherwise take the request away from the local listener. The post-quantum preference
+    // is a crate feature of the TLS stack, so it is the same for both.
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .unwrap();
     let client = Client::new(Target::openai_compatible(
         format!("https://localhost:{port}/v1"),
         "k",
     ))
     .unwrap()
+    .with_http(http)
     .with_timeout(Duration::from_secs(10));
     // The server only reads the ClientHello and hangs up, so the call fails; the groups it offered are the point.
     let call = tokio::spawn(async move { client.chat(ChatRequest::new("m").user("hi")).await });
