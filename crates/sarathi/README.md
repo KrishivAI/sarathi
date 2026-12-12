@@ -13,12 +13,13 @@ main types sit at the root:
 |---|---|---|
 | `protocol` | `sarathi-protocol` | S0: shared types |
 | `provider` | `sarathi-provider` | S1: provider wire clients |
-| `log` | `sarathi-log` | S1: the session log |
+| `session_log` | `sarathi-log` | S1: the session log |
 | `tools` | `sarathi-tools` | S2: tools, permissions, hooks |
 | `context` | `sarathi-context` | S2: context management |
-| `core` | `sarathi-core` | S3: the run loop and its driver |
+| `agent` | `sarathi-core` | S3: the run loop and its driver |
 
-The builder and an example agent are not here yet. Until they are, a host builds a `core::driver::Driver` itself.
+The builder and an example agent are not here yet. Until they are, a host builds an `agent::driver::Driver` itself.
+No module is named like a standard or common crate (`core`, `log`), so `use sarathi::*;` keeps those paths.
 
 ## Features
 

@@ -11,7 +11,8 @@ license = "Apache-2.0"
 repository = "https://github.com/KrishivAI/sarathi"
 publish = false
 
-# Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it needs), `default-features = false`, exact pins for HTTP and MCP crates.
+# Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it
+# needs), `default-features = false`, exact pins for HTTP and MCP crates.
 [workspace.dependencies]
 sarathi-protocol = { version = "0.0.0", path = "crates/sarathi-protocol" }
 sarathi-provider = { version = "0.0.0", path = "crates/sarathi-provider" }
