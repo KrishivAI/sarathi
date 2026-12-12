@@ -35,6 +35,8 @@ deny = [
     { crate = "openssl", reason = "rustls only" },
     { crate = "openssl-sys", reason = "rustls only" },
     { crate = "native-tls", reason = "rustls only" },
+    # TLS key exchange prefers X25519MLKEM768 (aws-lc-rs); ring's provider has no post-quantum group.
+    { crate = "ring", reason = "aws-lc-rs only: post-quantum key exchange" },
     { crate = "anyhow", reason = "libraries use thiserror" },
     { crate = "async-std", reason = "tokio only" },
     # Rig's design is borrowed, not its code.

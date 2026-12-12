@@ -12,8 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sarathi-core.workspace = true
-sarathi-log.workspace = true
+sarathi-core = { workspace = true, features = ["anthropic", "openai"] }
+sarathi-log = { workspace = true, features = ["jsonl"] }
 sarathi-protocol.workspace = true
 sarathi-provider.workspace = true
 serde.workspace = true

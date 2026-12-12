@@ -11,6 +11,8 @@ records the format's rules and every change to it. The code is the reference for
   `"must_understand": true`, in which case the reader refuses the log.
 - Changing what an existing kind or field means, or how lines are framed, needs a new version and a new fixture
   directory; old fixture directories stay and stay green.
+- A frozen version's fixture directory holds `SHA256SUMS` (`sha256sum *.jsonl`). The fixture test checks every file
+  against it, and regenerating a frozen version's fixtures is refused, so a frozen version cannot change in place.
 - A new kind that an older reader could misread if it skipped it is written with `must_understand`.
 - Readers ignore unknown fields of a known kind and do not keep them, so a new field on a known kind is only safe
   when ignoring it gives the same meaning. Otherwise it is a new kind or a new version.
@@ -18,8 +20,9 @@ records the format's rules and every change to it. The code is the reference for
   it read to the same bytes. Names of open sets (error kinds, outcomes) are therefore stored as the names read.
 
 ## Version 1
-**Not frozen until the first release.** Until then version 1 may still change in place; logs written by earlier
-development builds may not load.
+**Frozen on 2026-12-10** (`fixtures/log/v1/SHA256SUMS`). From here on, version 1 changes only in the additive ways
+the rules above allow (a new kind, `must_understand` where a skip could mislead, a field whose absence means the
+same); anything else is version 2. Logs written by development builds before the freeze may not load.
 
 Header: `sarathi_log`, `session` (UUID v7), `created` (RFC 3339 UTC, to the second), `writer`, `forked_from`
 (`session`, `seq`, `sha256` of the parent's lines 1..=seq) or null.
@@ -64,7 +67,7 @@ Store surface: `LogStore` has `create(created, forked_from)`, `append(session, e
 session for writing (lock, torn-tail repair, kept until `release` or drop); `JsonlStore::read` takes no lock and
 changes nothing.
 
-### Changes before the first release
+### Changes before the freeze
 - `created` changed from integer milliseconds to RFC 3339 text; `forked_from.sha256` is a typed digest (same text).
 - `segment.seed` added: a slice made for a compaction seed (`role`, `content`, optional `from`, optional `calls`).
   It is projected only through a `segment.start` that names it and ignored by resume, so a seed batch cut short
