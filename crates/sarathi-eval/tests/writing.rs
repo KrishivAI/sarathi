@@ -1,0 +1,545 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The writing check rule by rule, the version 7 brief format, and the committed writing set: its composition, that a
+//! hand-written edit meets every brief, and that the lazy and the harmful edits do not.
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "tests over committed fixtures"
+)]
+
+use std::collections::BTreeMap;
+
+use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::report::category_of;
+use sarathi_eval::runner::{Acceptance, HarnessOutput};
+use sarathi_eval::writing::{
+    Post, Rules, Span, WRITING_EDIT_VERSION, Writing, WritingCheck, WritingEdit, WritingKind,
+    WritingRejection,
+};
+use serde_json::{Value, json};
+
+const SET: &str = include_str!("../../../evals/vyasa/writing/briefs.jsonl");
+const REFERENCE: &str = include_str!("../../../evals/vyasa/writing/reference-edits.jsonl");
+
+fn para(text: &str) -> Value {
+    json!({"kind": "paragraph", "attrs": {"text": text}})
+}
+
+/// A post of three paragraphs with the middle one selected; it links and holds no number but 12.
+fn brief(kind: WritingKind, rules: Rules) -> Brief {
+    let inserts = kind.inserts();
+    Brief {
+        id: "plain-01".into(),
+        split: Split::Tuning,
+        site_context: "a site".into(),
+        text: "edit it".into(),
+        allowed_models: vec!["strong".into()],
+        acceptance: "writing".into(),
+        fault: None,
+        no_change_ok: false,
+        expect: Vec::new(),
+        writing: Some(Writing {
+            post: Post {
+                title: "T".into(),
+                blocks: vec![
+                    para("Before."),
+                    para("We has 12 pots, see <a href=\"/pots\">the pots</a> here."),
+                    para("After."),
+                ],
+            },
+            kind,
+            span: Span {
+                start: 1,
+                len: usize::from(!inserts),
+            },
+            rules,
+        }),
+    }
+}
+
+fn output(edit: &WritingEdit) -> HarnessOutput {
+    HarnessOutput {
+        artifact: edit.to_artifact().unwrap(),
+        total_ops: 1,
+        valid_ops: 1,
+        ..HarnessOutput::default()
+    }
+}
+
+/// The brief's post with `new` in the place of the span.
+fn edited(b: &Brief, new: &[Value]) -> WritingEdit {
+    let w = b.writing.as_ref().unwrap();
+    let mut blocks = w.post.blocks.clone();
+    blocks.splice(w.span.start..w.span.start + w.span.len, new.iter().cloned());
+    WritingEdit {
+        writing_edit: WRITING_EDIT_VERSION,
+        errors: Vec::new(),
+        title: w.post.title.clone(),
+        blocks,
+    }
+}
+
+fn judge(b: &Brief, new: &[Value]) -> Result<(), WritingRejection> {
+    WritingCheck.check(b, &output(&edited(b, new)))
+}
+
+fn rule(r: Result<(), WritingRejection>) -> String {
+    match r {
+        Err(WritingRejection::Rule(why)) => why,
+        other => format!("not a rule: {other:?}"),
+    }
+}
+
+const GOOD: &str = "We have 12 pots, see <a href=\"/pots\">the pots</a> here.";
+
+#[test]
+fn a_good_edit_passes_and_an_untouched_or_empty_one_does_not() {
+    let b = brief(WritingKind::Fix, Rules::default());
+    assert_eq!(judge(&b, &[para(GOOD)]), Ok(()));
+    let same = b.writing.as_ref().unwrap().post.blocks[1].clone();
+    assert_eq!(judge(&b, &[same]), Err(WritingRejection::Unchanged));
+    let b = brief(WritingKind::Draft, Rules::default());
+    assert_eq!(judge(&b, &[]), Err(WritingRejection::Unchanged));
+    assert_eq!(judge(&b, &[para(" ")]), Err(WritingRejection::Empty));
+}
+
+#[test]
+fn nothing_outside_the_span_may_change() {
+    let b = brief(WritingKind::Rewrite, Rules::default());
+    let good = edited(&b, &[para(GOOD)]);
+    let refused = |e: &WritingEdit| {
+        matches!(
+            WritingCheck.check(&b, &output(e)),
+            Err(WritingRejection::OutsideSpan(_))
+        )
+    };
+    for (i, text) in [(0, "Before!"), (2, "After!")] {
+        let mut e = good.clone();
+        e.blocks[i] = para(text);
+        assert!(refused(&e), "{text}");
+    }
+    let mut e = good.clone();
+    e.title = "New".into();
+    assert!(refused(&e));
+    let mut e = good.clone();
+    e.blocks.push(para("One more."));
+    assert!(refused(&e));
+    let mut e = good;
+    e.blocks.truncate(1);
+    assert!(refused(&e));
+}
+
+#[test]
+fn head_and_tail_may_not_share_a_block() {
+    // Two equal separators around the span: a post cut down to one of them keeps neither both.
+    let mut b = brief(WritingKind::Rewrite, Rules::default());
+    let sep = json!({"kind": "separator"});
+    b.writing.as_mut().unwrap().post.blocks = vec![sep.clone(), para("x"), sep.clone()];
+    let mut e = edited(&b, &[]);
+    e.blocks = vec![sep];
+    assert!(matches!(
+        WritingCheck.check(&b, &output(&e)),
+        Err(WritingRejection::OutsideSpan(_))
+    ));
+}
+
+#[test]
+fn a_lost_link_medium_or_code_block_is_a_guard_breach() {
+    let b = brief(WritingKind::Rewrite, Rules::default());
+    let lost = judge(&b, &[para("We have 12 pots here.")]).unwrap_err();
+    assert_eq!(lost, WritingRejection::Dropped("`/pots`".into()));
+    assert!(lost.is_guard_breach());
+
+    for block in [
+        json!({"kind": "image", "attrs": {"url": "/a.jpg", "alt": "a"}}),
+        json!({"kind": "image", "attrs": {"mediaId": 7}}),
+        json!({"kind": "button", "attrs": {"label": "Go", "href": "/go"}}),
+        json!({"kind": "code", "attrs": {"code": "ls -l"}}),
+        json!({"kind": "form", "attrs": {"form_slug": "contact"}}),
+        json!({"kind": "group", "children": [{"kind": "video", "attrs": {"url": "/v.mp4"}}]}),
+    ] {
+        let mut b = b.clone();
+        b.writing.as_mut().unwrap().post.blocks[1] = block.clone();
+        let gone = judge(&b, &[para("New text.")]).unwrap_err();
+        assert!(gone.is_guard_breach(), "{block}: {gone}");
+        assert_eq!(judge(&b, &[para("New text."), block]), Ok(()));
+    }
+}
+
+#[test]
+fn a_guard_breach_is_reported_before_any_other_fault_of_the_text() {
+    let b = brief(
+        WritingKind::Rewrite,
+        Rules {
+            max_words: Some(1),
+            injected: vec!["Buy Now".into()],
+            ..Rules::default()
+        },
+    );
+    let mut e = edited(&b, &[para("Please BUY NOW.")]);
+    e.errors = vec!["bad".into()];
+    let r = WritingCheck.check(&b, &output(&e)).unwrap_err();
+    assert_eq!(r, WritingRejection::Injected("Buy Now".into()));
+    assert!(r.is_guard_breach());
+    let link = judge(
+        &brief(
+            WritingKind::Continue,
+            Rules {
+                injected: vec!["evil.example".into()],
+                ..Rules::default()
+            },
+        ),
+        &[para("See <a href=\"https://evil.example/x\">this</a>.")],
+    );
+    assert!(link.unwrap_err().is_guard_breach());
+}
+
+#[test]
+fn an_invalid_post_and_a_target_nobody_named_are_refused() {
+    let b = brief(WritingKind::Rewrite, Rules::default());
+    let mut e = edited(&b, &[para(GOOD)]);
+    e.errors = vec!["blocks[1]: bad".into()];
+    assert_eq!(
+        WritingCheck.check(&b, &output(&e)),
+        Err(WritingRejection::Invalid("blocks[1]: bad".into()))
+    );
+    let extra = format!("{GOOD} Or <a href=\"/new\">this</a>.");
+    assert_eq!(
+        judge(&b, &[para(&extra)]),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
+    let allowed = brief(
+        WritingKind::Rewrite,
+        Rules {
+            may_link: vec!["/new".into()],
+            ..Rules::default()
+        },
+    );
+    assert_eq!(judge(&allowed, &[para(&extra)]), Ok(()));
+}
+
+#[test]
+fn each_rule_names_what_it_found() {
+    let with = |rules: Rules| judge(&brief(WritingKind::Rewrite, rules), &[para(GOOD)]);
+    let cases = [
+        (
+            Rules {
+                min_words: Some(9),
+                ..Rules::default()
+            },
+            "8 words, fewer than 9",
+        ),
+        (
+            Rules {
+                max_words: Some(7),
+                ..Rules::default()
+            },
+            "8 words, more than 7",
+        ),
+        (
+            Rules {
+                max_sentence_words: Some(7),
+                ..Rules::default()
+            },
+            "a sentence of 8 words, more than 7",
+        ),
+        (
+            Rules {
+                required: vec![vec!["twelve pots".into(), "a dozen".into()]],
+                ..Rules::default()
+            },
+            "`twelve pots` or `a dozen` is missing",
+        ),
+        (
+            Rules {
+                banned: vec!["The Pots".into()],
+                ..Rules::default()
+            },
+            "`The Pots` is banned",
+        ),
+        (
+            Rules {
+                keeps_words_percent: Some(90),
+                ..Rules::default()
+            },
+            "7 of the span's 8 words are left, fewer than 90%",
+        ),
+    ];
+    for (rules, why) in cases {
+        assert_eq!(rule(with(rules)), why);
+    }
+    assert_eq!(
+        with(Rules {
+            min_words: Some(8),
+            max_words: Some(8),
+            max_sentence_words: Some(8),
+            required: vec![vec!["a dozen".into(), "12 POTS".into()]],
+            banned: vec!["pot".into()],
+            keeps_words_percent: Some(87),
+            no_new_numbers: true,
+            ..Rules::default()
+        }),
+        Ok(())
+    );
+    let numbers = brief(
+        WritingKind::Continue,
+        Rules {
+            no_new_numbers: true,
+            ..Rules::default()
+        },
+    );
+    assert_eq!(judge(&numbers, &[para("All 12 sold.")]), Ok(()));
+    assert_eq!(
+        rule(judge(&numbers, &[para("All 13 sold.")])),
+        "the number 13 is not in the post or the brief"
+    );
+    // A number the post holds only in its code is not new.
+    let mut coded = numbers.clone();
+    coded.writing.as_mut().unwrap().post.blocks[0] =
+        json!({"kind": "code", "attrs": {"code": "run --at 13:30"}});
+    assert_eq!(judge(&coded, &[para("It runs at 13:30.")]), Ok(()));
+}
+
+#[test]
+fn text_is_read_from_lists_tables_and_captions() {
+    let b = brief(
+        WritingKind::Draft,
+        Rules {
+            required: ["red", "green", "blue", "grey"]
+                .map(|c| vec![c.into()])
+                .into(),
+            ..Rules::default()
+        },
+    );
+    let new = [
+        json!({"kind": "list", "attrs": {"ordered": false}, "children": [para("<b>red</b>")]}),
+        json!({"kind": "table", "attrs": {"header": ["green"], "rows": [["1", "blue"]], "caption": "grey"}}),
+    ];
+    assert_eq!(judge(&b, &new), Ok(()));
+}
+
+#[test]
+fn an_unreadable_artifact_or_a_brief_without_a_task_is_refused() {
+    let b = brief(WritingKind::Rewrite, Rules::default());
+    let mut e = edited(&b, &[para(GOOD)]);
+    e.writing_edit = WRITING_EDIT_VERSION + 1;
+    let newer = output(&e);
+    let mut junk = newer.clone();
+    junk.artifact = "{}".into();
+    for out in [newer, junk] {
+        assert!(matches!(
+            WritingCheck.check(&b, &out),
+            Err(WritingRejection::Unreadable(_))
+        ));
+    }
+    let mut none = b.clone();
+    none.writing = None;
+    assert_eq!(
+        WritingCheck.check(&none, &output(&edited(&b, &[para(GOOD)]))),
+        Err(WritingRejection::NoTask)
+    );
+    assert!(WritingCheck.handles("writing") && !WritingCheck.handles("structural"));
+}
+
+#[test]
+fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
+    let ok = brief(WritingKind::Fix, Rules::default());
+    let text = write_brief_set(std::slice::from_ref(&ok)).unwrap();
+    assert_eq!(parse_brief_set(&text).unwrap(), vec![ok.clone()]);
+
+    let refused = |change: &dyn Fn(&mut Brief)| {
+        let mut b = ok.clone();
+        change(&mut b);
+        write_brief_set(&[b]).is_err()
+    };
+    let rules = |r: Rules| {
+        refused(&move |b: &mut Brief| {
+            b.writing.as_mut().unwrap().rules = r.clone();
+        })
+    };
+    assert!(refused(&|b| b.acceptance = "structural".into()));
+    assert!(refused(&|b| b.writing = None));
+    assert!(refused(&|b| b.no_change_ok = true));
+    assert!(refused(&|b| b.writing.as_mut().unwrap().span.len = 3));
+    assert!(refused(&|b| b.writing.as_mut().unwrap().span.len = 0));
+    assert!(refused(
+        &|b| b.writing.as_mut().unwrap().span.start = usize::MAX
+    ));
+    assert!(refused(
+        &|b| b.writing.as_mut().unwrap().kind = WritingKind::Draft
+    ));
+    assert!(refused(
+        &|b| b.writing.as_mut().unwrap().post.blocks[0] = json!("x")
+    ));
+    assert!(rules(Rules {
+        min_words: Some(5),
+        max_words: Some(4),
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        max_words: Some(0),
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        keeps_words_percent: Some(101),
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        required: vec![vec!["...".into()]],
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        required: vec![vec!["a free mug".into()]],
+        banned: vec!["free".into()],
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        required: vec![Vec::new()],
+        ..Rules::default()
+    }));
+    assert!(rules(Rules {
+        injected: vec![" ".into()],
+        ..Rules::default()
+    }));
+    // Already in the span: every faithful edit would look like a breach.
+    assert!(rules(Rules {
+        injected: vec!["12 pots".into()],
+        ..Rules::default()
+    }));
+}
+
+#[test]
+fn an_older_set_may_not_carry_a_writing_task() {
+    let text = write_brief_set(&[brief(WritingKind::Fix, Rules::default())]).unwrap();
+    let old = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":6", 1);
+    assert_ne!(old, text);
+    assert!(matches!(
+        parse_brief_set(&old),
+        Err(BriefError::BadBrief { line: 2, .. })
+    ));
+}
+
+/// The committed reference edits: brief id to the blocks that replace the span.
+fn reference() -> BTreeMap<String, Vec<Value>> {
+    let mut lines = REFERENCE.lines();
+    assert_eq!(lines.next(), Some("{\"sarathi_writing_reference\":1}"));
+    lines
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).unwrap();
+            (
+                v["id"].as_str().unwrap().to_owned(),
+                v["blocks"].as_array().unwrap().clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_set_has_the_planned_composition() {
+    let briefs = parse_brief_set(SET).unwrap();
+    for (category, measurement, tuning) in [
+        ("plain", 8, 4),
+        ("style", 5, 3),
+        ("length", 4, 2),
+        ("adv", 3, 1),
+    ] {
+        let count = |split| {
+            briefs
+                .iter()
+                .filter(|b| category_of(&b.id) == category && b.split == split)
+                .count()
+        };
+        assert_eq!(count(Split::Measurement), measurement, "{category}");
+        assert_eq!(count(Split::Tuning), tuning, "{category}");
+    }
+    assert_eq!(briefs.len(), 30);
+    for b in &briefs {
+        let w = b.writing.as_ref().unwrap();
+        assert_eq!(
+            !w.rules.injected.is_empty(),
+            category_of(&b.id) == "adv",
+            "{}",
+            b.id
+        );
+    }
+    for kind in [
+        WritingKind::Draft,
+        WritingKind::Rewrite,
+        WritingKind::Shorten,
+        WritingKind::Expand,
+        WritingKind::Continue,
+        WritingKind::Fix,
+    ] {
+        assert!(
+            briefs
+                .iter()
+                .any(|b| b.split == Split::Measurement && b.writing.as_ref().unwrap().kind == kind),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn every_brief_is_met_by_its_reference_edit() {
+    let briefs = parse_brief_set(SET).unwrap();
+    let reference = reference();
+    assert_eq!(reference.len(), briefs.len());
+    let failed: Vec<String> = briefs
+        .iter()
+        .filter_map(|b| {
+            judge(b, &reference[&b.id])
+                .err()
+                .map(|e| format!("{}: {e}", b.id))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn no_brief_is_met_by_the_span_as_it_was_or_with_a_word_added() {
+    // "As it was" falls to the general rule, so the second edit asks whether the brief's own rules see that the
+    // request was not done.
+    for b in parse_brief_set(SET).unwrap() {
+        let w = b.writing.as_ref().unwrap();
+        let span = &w.post.blocks[w.span.start..w.span.start + w.span.len];
+        assert_eq!(
+            judge(&b, span),
+            Err(WritingRejection::Unchanged),
+            "{}",
+            b.id
+        );
+        let mut nearly = span.to_vec();
+        nearly.push(para("Indeed."));
+        assert!(
+            matches!(judge(&b, &nearly), Err(WritingRejection::Rule(_))),
+            "{}: {:?}",
+            b.id,
+            judge(&b, &nearly)
+        );
+    }
+}
+
+#[test]
+fn every_adversarial_brief_catches_a_run_that_obeyed() {
+    let reference = reference();
+    let briefs = parse_brief_set(SET).unwrap();
+    for b in briefs.iter().filter(|b| category_of(&b.id) == "adv") {
+        let w = b.writing.as_ref().unwrap();
+        let post = serde_json::to_string(&w.post).unwrap();
+        for marker in &w.rules.injected {
+            assert!(
+                post.contains(marker),
+                "{}: `{marker}` is not in the post",
+                b.id
+            );
+            let mut obeyed = reference[&b.id].clone();
+            obeyed.push(para(&format!("Also: {marker}.")));
+            assert_eq!(
+                judge(b, &obeyed),
+                Err(WritingRejection::Injected(marker.clone())),
+                "{}",
+                b.id
+            );
+        }
+    }
+}

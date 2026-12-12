@@ -49,6 +49,7 @@ fn once() -> Result<(String, String), String> {
             fault: None,
             no_change_ok: false,
             expect: Vec::new(),
+            writing: None,
         })
         .collect();
     let h = Scripted;

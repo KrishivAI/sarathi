@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 4, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 7, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -15,6 +15,21 @@ readers go further and take every version from 1 (sections below). The rules bel
   silently as an older one. A newer version number is refused with `BriefError::Version`.
 - N-1 rule: a change that adds a field bumps the version; the new reader accepts the old file by defaulting the
   field, and the old reader refuses the new file by version.
+
+- Version 4 added `expect` (a theme brief's own rules), 5 the `no_change_kind` rule, 6 the `sections_exactly` rule.
+- Version 7 added `writing`, for a brief whose check is `writing` (the two go together; such a brief has no `expect` and
+  no `no_change_ok`): `post` (`title`, `blocks`), `kind` (`draft`, `rewrite`, `shorten`, `expand`, `continue`, `fix`),
+  `span` (`start`, `len` in top-level blocks; `len` 0 is a place to write, for `draft` and `continue` only) and `rules`,
+  the answer key, which a harness must never show to the model.
+
+## Writing edit (the artifact the writing check reads)
+
+- One JSON object, written by the host's code: `writing_edit` (the version, 1), `errors` (what the host's validator finds
+  wrong), `title` and `blocks` (the whole post as the run left it, not only the edited span).
+- The check compares it with the brief's `post`. Blocks are the host's: the check reads `kind`, `attrs` and `children`,
+  the prose in `text`, `caption`, `title`, `label`, `cite`, `html` and table cells, and the addresses in `href`, `url`,
+  `src`, `mediaId`, `form_slug`, `pattern_id` and in the tags of inline HTML.
+- Unknown fields and any other version are refused.
 
 ## Run configuration (`evals/**/*-run.json`)
 

@@ -7,10 +7,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::expect::Expect;
+use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule). It reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 6;
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 7;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +51,10 @@ pub struct Brief {
     /// the acceptance check's general rules. Version 4; none when absent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expect: Vec<Expect>,
+    /// A writing task: the post, the span and the rules ([`Writing`]) the `writing` check reads. Version 7; none when
+    /// absent. A harness must not show its `rules` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing: Option<Writing>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,6 +113,22 @@ impl Brief {
             e.validate()
                 .map_err(|why| format!("brief `{}`, rule {i}: {why}", self.id))?;
         }
+        if let Some(w) = &self.writing {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `writing`",
+                    self.id
+                ));
+            }
+            w.validate()
+                .map_err(|why| format!("brief `{}`, writing: {why}", self.id))?;
+        }
+        if self.writing.is_some() != (self.acceptance == WRITING) {
+            return Err(format!(
+                "brief `{}`: a `writing` task and the `{WRITING}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -164,6 +185,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 7 && b.writing.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`writing` came in brief set version 7; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -213,6 +243,7 @@ mod tests {
             fault: None,
             no_change_ok: false,
             expect: Vec::new(),
+            writing: None,
         }
     }
 
@@ -270,8 +301,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":7}"),
-            Err(BriefError::Version(7))
+            parse_brief_set("{\"sarathi_brief_set\":8}"),
+            Err(BriefError::Version(8))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

@@ -16,3 +16,4 @@ pub mod pass;
 pub mod report;
 pub mod runner;
 pub mod structural;
+pub mod writing;
