@@ -36,7 +36,8 @@ unless a caller passes a live provider explicitly.
 - `writing.rs`: writing briefs (brief set version 7) and the `WritingCheck` over the host-written `WritingEdit` artifact:
   nothing outside the span changed, every link, medium and code block of the span kept (by kind, and counted), no new
   target, the brief's rules. Its attribute lists follow Vyasa's `docs/BLOCKS.md`; a test walks them.
-  `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
+  `WritingRejection::is_guard_breach` marks the two failures a measurement must allow none of. The run record does not
+  carry them yet (issue #49), so nothing enforces that: no measured run on a writing set before it does.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
