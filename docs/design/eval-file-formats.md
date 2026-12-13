@@ -20,7 +20,7 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Version 7 added `writing`, for a brief whose check is `writing` (the two go together; such a brief has no `expect` and
   no `no_change_ok`): `post` (`title`, `blocks`), `kind` (`draft`, `rewrite`, `shorten`, `expand`, `continue`, `fix`),
   `span` (`start`, `len` in top-level blocks; `len` 0 is a place to write, for `draft` and `continue` only) and `rules`,
-  the answer key, which a harness must never show to the model.
+  the answer key, which a harness must never show to the model. `list_items` asks for one list with that many items.
 
 ## Writing edit (the artifact the writing check reads)
 
@@ -28,8 +28,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   wrong), `title` and `blocks` (the whole post as the run left it, not only the edited span).
 - The check compares it with the brief's `post`. Blocks are the host's: the check reads `kind`, `attrs` and `children`,
   the prose in `text`, `caption`, `title`, `label`, `citation`, `summary`, `html` and table cells, the text of images in
-  `alt`, and the addresses in `href`, `url`, `src`, `mediaId`, `cite`, `form_slug`, `pattern_id` and in the `a` and media
-  tags of inline HTML. Each is kept as what it is, and counted.
+  `alt`, and the addresses in `href`, `url`, `src`, `mediaId`, `cite`, `form_slug`, `pattern_id`, in the `a` tags of
+  HTML and in the `img` tags of an `html` block. Each is kept as what it is, and counted.
 - Injected text is looked for in every string of the blocks, whatever the attribute.
 - Unknown fields and any other version are refused.
 
