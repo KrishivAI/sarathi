@@ -38,6 +38,7 @@ fn brief(no_change_ok: bool) -> Brief {
         fault: None,
         no_change_ok,
         expect: Vec::new(),
+        writing: None,
     }
 }
 

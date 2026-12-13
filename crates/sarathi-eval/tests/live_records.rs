@@ -61,6 +61,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             fault: None,
             no_change_ok: false,
             expect: Vec::new(),
+            writing: None,
         })
         .collect()
 }

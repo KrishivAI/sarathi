@@ -14,6 +14,7 @@ use crate::brief::Brief;
 use crate::metrics::Escalation;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::structural::{NoChangeKind, Proposal, Structural};
+use crate::writing::{Rules, Writing};
 
 /// Decides whether a first rung's output is kept.
 pub trait Trigger {
@@ -52,13 +53,17 @@ impl Trigger for AlreadyMetCheck {
     }
 }
 
-/// The brief as a host sees it while serving the request: no rules of its own (`expect` is the evaluation's answer
-/// key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
+/// The brief as a host sees it while serving the request: no rules of its own (`expect` and the writing rules are the
+/// evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
 /// same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
         expect: Vec::new(),
+        writing: brief.writing.clone().map(|w| Writing {
+            rules: Rules::default(),
+            ..w
+        }),
         ..brief.clone()
     }
 }
@@ -217,6 +222,7 @@ mod tests {
             fault: None,
             no_change_ok,
             expect: Vec::new(),
+            writing: None,
         }
     }
 
@@ -510,5 +516,26 @@ mod tests {
             assert!(then.log.borrow().is_empty());
             assert!(!rec.accepted, "{rec:?}");
         }
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_writing_task_but_not_its_rules() {
+        use crate::writing::{Post, Span, WritingKind};
+        let mut b = brief(false);
+        b.writing = Some(Writing {
+            post: Post {
+                title: "T".into(),
+                blocks: Vec::new(),
+            },
+            kind: WritingKind::Draft,
+            span: Span { start: 0, len: 0 },
+            rules: Rules {
+                max_words: Some(9),
+                ..Rules::default()
+            },
+        });
+        let seen = host_view(&b, false).writing.unwrap();
+        assert_eq!(seen.rules, Rules::default());
+        assert_eq!(seen.kind, WritingKind::Draft);
     }
 }
