@@ -50,6 +50,7 @@ fn once() -> Result<(String, String), String> {
             no_change_ok: false,
             expect: Vec::new(),
             writing: None,
+            seo: None,
         })
         .collect();
     let h = Scripted;

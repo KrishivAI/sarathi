@@ -15,5 +15,6 @@ pub mod metrics;
 pub mod pass;
 pub mod report;
 pub mod runner;
+pub mod seo;
 pub mod structural;
 pub mod writing;

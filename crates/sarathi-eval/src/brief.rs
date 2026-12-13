@@ -7,11 +7,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::expect::Expect;
+use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`). It reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 7;
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 8;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +56,10 @@ pub struct Brief {
     /// absent. A harness must not show its `rules` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writing: Option<Writing>,
+    /// An SEO task: the posts of a site, the one to improve and its planted defects ([`Seo`]), which the `seo` check
+    /// reads. Version 8; none when absent. A harness must not show its `defects` and `injected` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seo: Option<Seo>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,6 +134,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(s) = &self.seo {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `seo`",
+                    self.id
+                ));
+            }
+            s.validate()
+                .map_err(|why| format!("brief `{}`, seo: {why}", self.id))?;
+        }
+        if self.seo.is_some() != (self.acceptance == SEO) {
+            return Err(format!(
+                "brief `{}`: an `seo` task and the `{SEO}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -194,6 +215,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 8 && b.seo.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`seo` came in brief set version 8; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -244,6 +274,7 @@ mod tests {
             no_change_ok: false,
             expect: Vec::new(),
             writing: None,
+            seo: None,
         }
     }
 
@@ -301,8 +332,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":8}"),
-            Err(BriefError::Version(8))
+            parse_brief_set("{\"sarathi_brief_set\":9}"),
+            Err(BriefError::Version(9))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

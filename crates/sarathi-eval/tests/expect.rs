@@ -59,6 +59,7 @@ fn brief(expect: Vec<Expect>) -> Brief {
         no_change_ok: false,
         expect,
         writing: None,
+        seo: None,
     }
 }
 

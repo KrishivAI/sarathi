@@ -36,6 +36,9 @@ unless a caller passes a live provider explicitly.
 - `writing.rs`: writing briefs (brief set version 7) and the `WritingCheck` over the host-written `WritingEdit` artifact:
   nothing outside the span changed, every link, medium and code block of the span kept, no new target, the brief's
   rules. `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
+- `seo.rs`: SEO briefs (brief set version 8) and the `SeoCheck` over the host-written `SeoEdit` artifact: the words stay,
+  links go only to posts readers can open, a clean post's body stays, every planted defect is gone. It reads blocks with
+  `writing.rs` (`Content`, `read_inline`). `Seo::validate` refuses a brief whose key and target do not agree.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
