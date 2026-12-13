@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 8, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 9, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -26,6 +26,26 @@ readers go further and take every version from 1 (sections below). The rules bel
   `blocks`), `target` (the id of the post to improve) and the answer key, `defects` and `injected`, which a harness must
   never show to the model. The reader refuses a brief whose target does not have a listed defect, or has one that is not
   listed.
+- Version 9 added `audit`, for a brief whose check is `audit` (the two go together, as for `writing`): `today`, `posts`
+  (as for `seo`, with `type` `post` or `page`, and the days `published` and `updated`), `menus` (`label`, `path`),
+  `redirects` (`from`, `to`), `contrast` (`pair`, `ratio`) and the answer key, `defects` and `injected`, which a harness
+  must never show to the model. A defect has a `class` and the fields that name its place: `page`, `page` and `block`
+  (a path of indexes, such as `[3, 0]`), `pages` or `pair`. The reader finds broken links, orphans, missing `alt`s,
+  skipped headings, tables without a header and faint colour pairs itself, and refuses a brief whose key differs.
+
+## Audit report (the artifact the audit check reads)
+
+- One JSON object, written by the host's code: `audit_report` (the version, 1) and `findings`. A finding has the `class`
+  and the place of a defect, and may have a `fix`: `post` (the whole page after this one finding is mended; for an orphan,
+  the page that links to it now) and `errors` (what the host's validator finds wrong).
+- A finding is right when a defect has its class and place. A repeated one is right once and wrong after that. A run
+  passes when it found 90% of the defects and 90% of its findings are right.
+- A fix of a right finding must mend that defect and change nothing else but `updated`: the link of the block, its `alt`,
+  the levels of the headings, or a link on another page for an orphan. A fix for a class that only a person can mend is a
+  wrong one. One wrong fix fails the run. A missing fix does not; `AuditScore` counts both.
+- Unknown fields, a place that does not go with the class, and any other version are refused.
+- `evals/vyasa/audit/reference-reports.jsonl` has a header line, `{"sarathi_audit_reference":1}`, then `id`,
+  `audit_report` and `findings` per brief. Only the tests of the set read it; no run may see it.
 
 ## SEO edit (the artifact the SEO check reads)
 

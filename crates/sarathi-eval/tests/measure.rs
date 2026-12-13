@@ -72,6 +72,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
         })
         .collect()
 }

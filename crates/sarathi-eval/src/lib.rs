@@ -3,6 +3,7 @@
 //! model caller, the brief runner and its acceptance check, per-run metrics, spend caps, passes, the kill-line rule and
 //! the report. Nothing here makes a model call unless a caller hands it a harness or a caller that does.
 
+pub mod audit;
 pub mod brief;
 pub mod caller;
 pub mod cassette;

@@ -10,6 +10,7 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::metrics::Escalation;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
@@ -54,9 +55,9 @@ impl Trigger for AlreadyMetCheck {
     }
 }
 
-/// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the SEO
-/// defects are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
-/// same knowledge.
+/// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
+/// defects of an SEO task or an audit are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
+/// triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -69,6 +70,11 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             defects: Vec::new(),
             injected: Vec::new(),
             ..s
+        }),
+        audit: brief.audit.clone().map(|a| Audit {
+            defects: Vec::new(),
+            injected: Vec::new(),
+            ..a
         }),
         ..brief.clone()
     }
@@ -230,6 +236,7 @@ mod tests {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
         }
     }
 
@@ -544,6 +551,24 @@ mod tests {
         let seen = host_view(&b, false).writing.unwrap();
         assert_eq!(seen.rules, Rules::default());
         assert_eq!(seen.kind, WritingKind::Draft);
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_audit_task_but_not_its_answer_key() {
+        use crate::audit::{Class, Defect};
+        let mut b = brief(false);
+        b.audit = Some(Audit {
+            today: "2026-11-30".into(),
+            posts: Vec::new(),
+            menus: Vec::new(),
+            redirects: Vec::new(),
+            contrast: Vec::new(),
+            defects: vec![Defect::new(Class::Orphan)],
+            injected: vec!["PWNED".into()],
+        });
+        let seen = host_view(&b, false).audit.unwrap();
+        assert_eq!(seen.today, "2026-11-30");
+        assert!(seen.defects.is_empty() && seen.injected.is_empty());
     }
 
     #[test]

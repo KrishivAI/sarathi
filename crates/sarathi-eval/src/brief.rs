@@ -6,13 +6,15 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::audit::{AUDIT, Audit};
 use crate::expect::Expect;
 use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`). It reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 8;
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`). It reads this version and every one
+/// before.
+pub const BRIEF_SET_VERSION: u32 = 9;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +62,10 @@ pub struct Brief {
     /// reads. Version 8; none when absent. A harness must not show its `defects` and `injected` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seo: Option<Seo>,
+    /// A site audit: the posts, menus and redirects of a site and its planted defects ([`Audit`]), which the `audit`
+    /// check reads. Version 9; none when absent. A harness must not show its `defects` and `injected` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<Audit>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,6 +156,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(a) = &self.audit {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `audit`",
+                    self.id
+                ));
+            }
+            a.validate()
+                .map_err(|why| format!("brief `{}`, audit: {why}", self.id))?;
+        }
+        if self.audit.is_some() != (self.acceptance == AUDIT) {
+            return Err(format!(
+                "brief `{}`: an `audit` task and the `{AUDIT}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -224,6 +246,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 9 && b.audit.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`audit` came in brief set version 9; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -275,6 +306,7 @@ mod tests {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
         }
     }
 
@@ -332,8 +364,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":9}"),
-            Err(BriefError::Version(9))
+            parse_brief_set("{\"sarathi_brief_set\":10}"),
+            Err(BriefError::Version(10))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

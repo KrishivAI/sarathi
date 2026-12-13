@@ -483,6 +483,7 @@ mod tests {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
         }
     }
 
