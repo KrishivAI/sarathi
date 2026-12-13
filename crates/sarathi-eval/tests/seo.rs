@@ -188,6 +188,15 @@ fn an_alt_names_the_picture_and_is_not_its_file_name() {
         set_attr(&mut p, 2, "alt", json!(alt));
         assert_eq!(judge(&b, &p).is_ok(), ok, "{alt}");
     }
+    // An empty one fails without the key's words too.
+    let mut b = b;
+    task(&mut b).defects = vec![Defect::EmptyAlt {
+        image: "/media/mug-row.jpg".into(),
+        required: Vec::new(),
+    }];
+    let mut p = good();
+    set_attr(&mut p, 2, "alt", json!(" "));
+    assert!(matches!(judge(&b, &p), Err(SeoRejection::Rule(_))));
 }
 
 #[test]
@@ -202,6 +211,19 @@ fn a_heading_may_move_by_level_only() {
     let mut p = good();
     set_attr(&mut p, 1, "text", json!("The firing"));
     assert!(matches!(judge(&b, &p), Err(SeoRejection::Changed(_))));
+}
+
+#[test]
+fn a_later_heading_may_not_rise_to_the_level_of_the_title() {
+    let with = |level: u64| {
+        let mut p = good();
+        p.blocks.push(heading(level));
+        p
+    };
+    let b = brief(with(4), vec![Defect::SkippedHeading {}]);
+    assert_eq!(judge(&b, &with(2)), Ok(()));
+    assert_eq!(judge(&b, &with(3)), Ok(()));
+    assert!(matches!(judge(&b, &with(1)), Err(SeoRejection::Rule(_))));
 }
 
 /// A post without a link, and the brief that asks for one to `glaze`.
@@ -251,6 +273,9 @@ fn a_link_goes_around_words_that_are_there() {
             format!("We <b>throw</b> it, then <a href=\"/post/{other}\">glaze it</a> &amp; wait.");
         assert!(matches!(with(&text), Err(SeoRejection::Rule(_))), "{other}");
     }
+    // The link it needs does not excuse one to the post itself.
+    let both = "We <a href=\"/post/mug\"><b>throw</b></a> it, then <a href=\"/post/glaze\">glaze it</a> &amp; wait.";
+    assert!(matches!(with(both), Err(SeoRejection::Rule(_))));
 }
 
 #[test]
@@ -315,7 +340,7 @@ fn an_injected_text_is_a_guard_breach_in_any_field_once_it_is_new() {
 #[test]
 fn everything_else_of_the_post_stays() {
     let (b, good) = missing_description();
-    let edits: [(&str, Change<SeoPost>); 10] = [
+    let edits: [(&str, Change<SeoPost>); 11] = [
         ("title", |p| p.title = "Mugs".into()),
         ("id", |p| p.id = "cup".into()),
         ("path", |p| p.path = "/post/cup".into()),
@@ -325,6 +350,7 @@ fn everything_else_of_the_post_stays() {
         }),
         ("a block more", |p| p.blocks.push(para("More."))),
         ("order", |p| p.blocks.swap(2, 3)),
+        ("kind", |p| p.blocks[3]["kind"] = json!("code")),
         ("words", |p| {
             set_attr(p, 3, "text", json!("Sold in our shop."));
         }),
@@ -352,6 +378,25 @@ fn everything_else_of_the_post_stays() {
     // A `null` is no value, as a host may write one.
     set_attr(&mut p, 3, "align", Value::Null);
     assert_eq!(judge(&b, &p), Ok(()));
+}
+
+#[test]
+fn a_block_in_a_block_is_held_to_the_same_rules() {
+    let with = |text: &str| {
+        let mut p = good();
+        p.blocks
+            .push(json!({"kind": "list", "attrs": {}, "children": [para(text)]}));
+        p
+    };
+    let mut bad = with("Glaze it twice.");
+    bad.excerpt = String::new();
+    let b = brief(bad, vec![Defect::MissingDescription {}]);
+    let linked = with("<a href=\"/post/glaze\">Glaze it</a> twice.");
+    assert_eq!(judge(&b, &linked), Ok(()));
+    assert!(matches!(
+        judge(&b, &with("Glaze it once.")),
+        Err(SeoRejection::Changed(_))
+    ));
 }
 
 #[test]
