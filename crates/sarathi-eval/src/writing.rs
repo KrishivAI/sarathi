@@ -171,10 +171,10 @@ impl Writing {
         if r.list_items == Some(0) {
             return Err("a list of 0 items".into());
         }
-        if self.kind == WritingKind::Shorten
-            && let Some(min) = r.min_words
-        {
+        if self.kind == WritingKind::Shorten {
             let n = words(&Content::of(self.selected()).text()).len();
+            // An edit has a word at least, so a span of one cannot get shorter.
+            let min = r.min_words.unwrap_or(1).max(1);
             if min >= n {
                 return Err(format!(
                     "min_words {min} for a `shorten` of a span of {n} words"

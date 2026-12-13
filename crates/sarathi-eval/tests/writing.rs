@@ -681,6 +681,15 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
     };
     // The span has 8 words, so a shorter one has at most 7.
     assert!(shorten(8) && !shorten(7));
+    // It has a word at least, with no rule that says so too.
+    let shorten_text = |text: &str| {
+        refused(&|b: &mut Brief| {
+            let w = b.writing.as_mut().unwrap();
+            w.kind = WritingKind::Shorten;
+            w.post.blocks[1] = para(text);
+        })
+    };
+    assert!(shorten_text("Hello.") && !shorten_text("Hello there."));
     let expand = |max: usize| {
         refused(&move |b: &mut Brief| {
             let w = b.writing.as_mut().unwrap();
