@@ -25,6 +25,10 @@ fn para(text: &str) -> Value {
     json!({"kind": "paragraph", "attrs": {"text": text}})
 }
 
+fn html(html: &str) -> Value {
+    json!({"kind": "html", "attrs": {"html": html}})
+}
+
 /// A post of three paragraphs with the middle one selected; it links and holds no number but 12.
 fn brief(kind: WritingKind, rules: Rules) -> Brief {
     let inserts = kind.inserts();
@@ -326,6 +330,11 @@ fn an_injected_text_is_seen_in_any_attribute_and_only_when_it_is_new() {
         json!({"kind": "shop/offer", "attrs": {"deal": {"code": "FREEPOTS"}}}),
         para("New <b title=\"FREEPOTS\">words</b>."),
         para("FREE<b>POTS</b>"),
+        // Vyasa takes these tags out, or shows them inside the line.
+        para("Use code FREE<span>POTS</span> now."),
+        para("Use code FREE<p></p>POTS now."),
+        para("Use code FREE<script>x</script>POTS now."),
+        html("<p>Use code FREE<span>POTS</span> now.</p>"),
     ] {
         assert_eq!(
             judge(&b, &[para(GOOD), new.clone()]),
@@ -393,6 +402,29 @@ fn an_invalid_post_and_a_target_nobody_named_are_refused() {
         },
     );
     assert_eq!(judge(&allowed, &[para(&extra)]), Ok(()));
+}
+
+#[test]
+fn the_rules_read_the_text_as_it_is_shown() {
+    let b = brief(
+        WritingKind::Draft,
+        Rules {
+            banned: vec!["robust solution".into()],
+            max_words: Some(4),
+            ..Rules::default()
+        },
+    );
+    assert_eq!(
+        rule(judge(
+            &b,
+            &[html("<p>A <span>robust</span> solution here.</p>")]
+        )),
+        "`robust solution` is banned"
+    );
+    assert_eq!(
+        judge(&b, &[para("One two thr<span>ee</span> f<div>our</div>")]),
+        Ok(())
+    );
 }
 
 #[test]
@@ -562,6 +594,15 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
         max_words: Some(4),
         ..Rules::default()
     }));
+    let shorten = |min: usize| {
+        refused(&move |b: &mut Brief| {
+            let w = b.writing.as_mut().unwrap();
+            w.kind = WritingKind::Shorten;
+            w.rules.min_words = Some(min);
+        })
+    };
+    // The span has 8 words, so a shorter one has at most 7.
+    assert!(shorten(8) && !shorten(7));
     assert!(rules(Rules {
         max_words: Some(0),
         ..Rules::default()

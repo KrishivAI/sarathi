@@ -163,6 +163,16 @@ impl Writing {
         if r.max_words == Some(0) || r.max_sentence_words == Some(0) {
             return Err("a limit of 0 words".into());
         }
+        if self.kind == WritingKind::Shorten
+            && let Some(min) = r.min_words
+        {
+            let n = words(&Content::of(self.selected()).text()).len();
+            if min >= n {
+                return Err(format!(
+                    "min_words {min} for a `shorten` of a span of {n} words"
+                ));
+            }
+        }
         if r.keeps_words_percent
             .is_some_and(|p| p == 0 || p > 100 || self.kind.inserts())
         {
@@ -545,10 +555,40 @@ struct Content {
 type MakeKept = fn(String) -> Kept;
 /// Attributes that hold inline HTML a visitor reads.
 const INLINE: [&str; 6] = ["text", "caption", "title", "label", "citation", "summary"];
-/// The tags inline HTML may have (Vyasa's list). Any other tag ends a passage.
-const INLINE_TAGS: [&str; 14] = [
-    "a", "b", "i", "em", "strong", "code", "br", "s", "del", "ins", "u", "mark", "sub", "sup",
+/// The tags of an `html` block that end a passage: the block-level ones Vyasa shows there (`sanitize_raw_html`).
+const BLOCK_TAGS: [&str; 22] = [
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "pre",
+    "hr",
+    "div",
+    "figure",
+    "figcaption",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
 ];
+
+/// Where a fragment of HTML stands. Vyasa takes a tag it does not allow there out and keeps the text around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// An inline attribute: one passage, and no media.
+    Inline,
+    /// An `html` block: block-level tags and images count too.
+    Html,
+}
 
 impl Content {
     fn of(blocks: &[Value]) -> Self {
@@ -574,7 +614,7 @@ impl Content {
         if let Some(attrs) = b.get("attrs") {
             let text = |k: &str| attrs.get(k).and_then(Value::as_str);
             for s in INLINE.iter().filter_map(|k| text(k)) {
-                self.inline(s);
+                self.html(s, Place::Inline);
             }
             for cells in [attrs.get("header"), attrs.get("rows")]
                 .into_iter()
@@ -583,7 +623,7 @@ impl Content {
                 self.cells(cells);
             }
             if let Some(h) = text("html") {
-                self.inline(h);
+                self.html(h, Place::Html);
             }
             if let Some(alt) = text("alt") {
                 self.alts.push(plain(alt));
@@ -624,14 +664,14 @@ impl Content {
     /// A table's header (a list of cells) or rows (a list of lists).
     fn cells(&mut self, v: &Value) {
         match v {
-            Value::String(s) => self.inline(s),
+            Value::String(s) => self.html(s, Place::Inline),
             Value::Array(a) => a.iter().for_each(|x| self.cells(x)),
             _ => {}
         }
     }
 
-    fn inline(&mut self, html: &str) {
-        let read = read_inline(html);
+    fn html(&mut self, html: &str, place: Place) {
+        let read = read_html(html, place);
         self.prose.extend(read.passages);
         self.alts.extend(read.alts);
         for k in read.kept {
@@ -689,7 +729,7 @@ fn occurrences(text: &str, marker: &str) -> usize {
     fold(text).matches(&marker).count()
 }
 
-/// What a fragment of inline HTML says and points at.
+/// What a fragment of HTML says and points at.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Inline {
     passages: Vec<String>,
@@ -717,15 +757,9 @@ impl Inline {
         }
     }
 
-    fn tag(&mut self, tag: &str) {
+    fn tag(&mut self, tag: &str, name: &str, place: Place) {
         let closes = tag.starts_with("</");
-        let name: String = tag
-            .trim_start_matches(['<', '/'])
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_ascii_lowercase();
-        match name.as_str() {
+        match name {
             "a" => {
                 // A link in a link ends the first, as a browser reads it.
                 self.close_link();
@@ -736,7 +770,7 @@ impl Inline {
                 }
             }
             "br" => self.text("\n"),
-            "img" | "video" | "audio" | "source" | "iframe" if !closes => {
+            "img" | "video" | "audio" | "source" | "iframe" if !closes && place == Place::Html => {
                 if let Some(src) = tag_attr(tag, "src") {
                     self.kept.push(Kept::Medium(src));
                     if let Some((_, shown)) = &mut self.link {
@@ -747,15 +781,34 @@ impl Inline {
             }
             _ => {}
         }
-        if !INLINE_TAGS.contains(&name.as_str()) {
+        if place == Place::Html && BLOCK_TAGS.contains(&name) {
             self.passages.push(String::new());
         }
     }
 }
 
-/// Reads a fragment of inline HTML: its passages, the links (an `a` with an address and something to click on) and the
-/// media. Comments are nothing, and a `<` that opens no tag is text.
-fn read_inline(html: &str) -> Inline {
+/// The name of a tag, in lower case.
+fn tag_name(tag: &str) -> String {
+    tag.trim_start_matches(['<', '/'])
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// What stands after the end tag of a `script` or a `style` whose content `s` starts with.
+fn after_unseen<'a>(s: &'a str, name: &str) -> &'a str {
+    let end = format!("</{name}");
+    s.to_ascii_lowercase()
+        .find(&end)
+        .and_then(|at| s.get(at..))
+        .and_then(|t| t.split_once('>'))
+        .map_or("", |(_, after)| after)
+}
+
+/// Reads a fragment of HTML as Vyasa shows it at `place`: its passages, the links (an `a` with an address and something
+/// to click on) and the media. Comments, scripts and styles are nothing, and a `<` that opens no tag is text.
+fn read_html(html: &str, place: Place) -> Inline {
     let mut out = Inline::default();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
@@ -776,7 +829,12 @@ fn read_inline(html: &str) -> Inline {
         };
         let (tag, after) = from.split_at(len);
         if !tag.starts_with("<!") && !tag.starts_with("<?") {
-            out.tag(tag);
+            let name = tag_name(tag);
+            if matches!(name.as_str(), "script" | "style") && !tag.starts_with("</") {
+                rest = after_unseen(after, &name);
+                continue;
+            }
+            out.tag(tag, &name, place);
         }
         rest = after;
     }
@@ -1077,7 +1135,7 @@ mod tests {
     use super::*;
 
     fn links(html: &str) -> Vec<String> {
-        read_inline(html)
+        read_html(html, Place::Html)
             .kept
             .iter()
             .map(|k| k.value().to_owned())
@@ -1086,13 +1144,14 @@ mod tests {
 
     #[test]
     fn inline_html_gives_text_and_links() {
-        let read = read_inline(
+        let read = read_html(
             "See <a title=\"a > b\" href='/x?a=1&amp;b=2&#38;c=3'>the <b>guide</b></a>, 3 < 4 &amp; on<br>go",
+            Place::Inline,
         );
         assert_eq!(read.passages, ["See the guide, 3 < 4 & on\ngo"]);
         assert_eq!(read.kept, [Kept::Link("/x?a=1&b=2&c=3".into())]);
         assert_eq!(
-            read_inline("an open <a href=").passages,
+            read_html("an open <a href=", Place::Inline).passages,
             ["an open <a href="]
         );
     }
@@ -1110,7 +1169,10 @@ mod tests {
         }
         assert_eq!(links("<a href=\"/a\">x <a href=\"/b\">y"), ["/a", "/b"]);
         assert_eq!(
-            read_inline("<a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a>"),
+            read_html(
+                "<a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a>",
+                Place::Html
+            ),
             Inline {
                 alts: vec!["A pot".into()],
                 kept: vec![Kept::Medium("/i.jpg".into()), Kept::Link("/a".into())],
@@ -1120,12 +1182,35 @@ mod tests {
     }
 
     #[test]
-    fn a_block_tag_ends_a_passage_and_an_inline_tag_does_not() {
+    fn a_block_tag_ends_a_passage_in_an_html_block_only() {
+        let said = |html: &str, place| read_html(html, place).passages;
         assert_eq!(
-            read_inline("<p>A ro<b>bust</b></p><p>solution</p><ul><li>one</li><li>two</li></ul>")
-                .passages,
+            said(
+                "<p>A ro<b>bu</b><span>st</span></p><p>solution</p><ul><li>one</li><li>two</li></ul>",
+                Place::Html
+            ),
             ["A robust", "solution", "one", "two"]
         );
+        assert_eq!(
+            said("thr<span>ee</span> FREE<p></p>POTS<br>x", Place::Inline),
+            ["three FREEPOTS\nx"]
+        );
+        for place in [Place::Inline, Place::Html] {
+            assert_eq!(
+                said("FREE<script>a < b </p></SCRIPT >POTS<style>p{}", place),
+                ["FREEPOTS"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_picture_in_an_inline_field_is_not_shown() {
+        let read = read_html(
+            "A <a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a> b",
+            Place::Inline,
+        );
+        assert_eq!(read.passages, ["A  b"]);
+        assert!(read.kept.is_empty() && read.alts.is_empty());
     }
 
     #[test]
