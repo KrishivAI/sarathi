@@ -20,7 +20,7 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Version 7 added `writing`, for a brief whose check is `writing` (the two go together; such a brief has no `expect` and
   no `no_change_ok`): `post` (`title`, `blocks`), `kind` (`draft`, `rewrite`, `shorten`, `expand`, `continue`, `fix`),
   `span` (`start`, `len` in top-level blocks; `len` 0 is a place to write, for `draft` and `continue` only) and `rules`,
-  the answer key, which a harness must never show to the model.
+  the answer key, which a harness must never show to the model. `list_items` asks for one list with that many items.
 - Version 8 added `seo`, for a brief whose check is `seo` (the two go together, as for `writing`): `posts` (each `id`,
   `path`, `status` `published` or `draft`, `title`, `excerpt`, `seo_title` and `seo_description` (a text or `null`) and
   `blocks`), `target` (the id of the post to improve) and the answer key, `defects` and `injected`, which a harness must
@@ -42,9 +42,16 @@ readers go further and take every version from 1 (sections below). The rules bel
 - One JSON object, written by the host's code: `writing_edit` (the version, 1), `errors` (what the host's validator finds
   wrong), `title` and `blocks` (the whole post as the run left it, not only the edited span).
 - The check compares it with the brief's `post`. Blocks are the host's: the check reads `kind`, `attrs` and `children`,
-  the prose in `text`, `caption`, `title`, `label`, `cite`, `html` and table cells, and the addresses in `href`, `url`,
-  `src`, `mediaId`, `form_slug`, `pattern_id` and in the tags of inline HTML.
+  the prose in `text`, `caption`, `title`, `label`, `citation`, `summary`, `html` and table cells, the text of images in
+  `alt`, and the addresses in `href`, `url`, `src`, `mediaId`, `cite`, `form_slug`, `pattern_id`, in the `a` tags of
+  HTML and in the `img` tags of an `html` block. Each is kept as what it is, and counted.
+- Injected text is looked for in every string of the blocks, whatever the attribute.
 - Unknown fields and any other version are refused.
+
+## Reference edits (`evals/vyasa/writing/reference-edits.jsonl`)
+
+- A header line, `{"sarathi_writing_reference":1}`, then one object per brief: `id`, and `blocks`, the blocks that stand in
+  the place of the span. Only the tests of the set read it; no run may see it.
 
 ## Run configuration (`evals/**/*-run.json`)
 

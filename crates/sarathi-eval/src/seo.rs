@@ -17,7 +17,9 @@ use serde_json::{Map, Value};
 
 use crate::brief::Brief;
 use crate::runner::{Acceptance, HarnessOutput};
-use crate::writing::{Content, INLINE, Kept, is_block, occurrences, plain, read_inline, tag_len};
+use crate::writing::{
+    Content, INLINE, Kept, Place, is_block, occurrences, plain, read_html, tag_len,
+};
 
 /// The [`SeoEdit`] format version this crate writes and reads.
 pub const SEO_EDIT_VERSION: u32 = 1;
@@ -502,8 +504,13 @@ fn same_block(old: &Value, new: &Value) -> Result<(), String> {
             continue;
         }
         let inline = INLINE.contains(&key) || matches!(key, "html" | "header" | "rows");
+        let place = if key == "html" {
+            Place::Html
+        } else {
+            Place::Inline
+        };
         let same = match (given(old_attrs, key), given(new_attrs, key)) {
-            (Some(a), Some(b)) if inline => same_inline(a, b),
+            (Some(a), Some(b)) if inline => same_inline(a, b, place),
             (a, b) => a == b,
         };
         if !same {
@@ -536,16 +543,16 @@ fn children(b: &Value) -> &[Value] {
 }
 
 /// Whether two texts, or two tables of texts, are the same but for links.
-fn same_inline(old: &Value, new: &Value) -> bool {
+fn same_inline(old: &Value, new: &Value, place: Place) -> bool {
     match (old, new) {
         (Value::String(a), Value::String(b)) => {
             // The passages tell a written-out `&lt;b&gt;` from a tag, the rest shows every tag.
             a == b
                 || (plain(&without_links(a)) == plain(&without_links(b))
-                    && read_inline(a).passages == read_inline(b).passages)
+                    && read_html(a, place).passages == read_html(b, place).passages)
         }
         (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_inline(a, b))
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_inline(a, b, place))
         }
         _ => old == new,
     }
