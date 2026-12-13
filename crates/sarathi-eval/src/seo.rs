@@ -18,9 +18,7 @@ use serde_json::{Map, Value};
 
 use crate::brief::Brief;
 use crate::runner::{Acceptance, HarnessOutput};
-use crate::writing::{
-    Content, INLINE, Kept, Place, is_block, occurrences, plain, read_html, tag_len,
-};
+use crate::writing::{Content, INLINE, Kept, Place, Tag, is_block, occurrences, plain, read_html};
 
 /// The [`SeoEdit`] format version this crate writes and reads.
 pub const SEO_EDIT_VERSION: u32 = 1;
@@ -588,12 +586,7 @@ fn without_links(html: &str) -> String {
     while let Some(at) = rest.find('<') {
         let (before, from) = rest.split_at(at);
         out.push_str(before);
-        let name = from.get(1..).unwrap_or_default();
-        let name = name.strip_prefix('/').unwrap_or(name);
-        let anchor = name
-            .strip_prefix(['a', 'A'])
-            .is_some_and(|t| t.starts_with(|c: char| matches!(c, '>' | '/') || c.is_whitespace()));
-        if let Some(len) = anchor.then(|| tag_len(from)).flatten() {
+        if let Some(Tag { len, .. }) = Tag::read(from).filter(|t| t.name == "a") {
             rest = from.get(len..).unwrap_or_default();
         } else {
             out.push('<');

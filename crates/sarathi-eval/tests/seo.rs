@@ -330,6 +330,31 @@ fn a_link_with_nothing_to_click_on_is_held_to_the_guard_too() {
 }
 
 #[test]
+fn a_link_a_browser_follows_is_a_link_however_it_is_written() {
+    let (b, _) = unlinked();
+    for (text, address) in [
+        (
+            "Sold in the <a/href=\"https://x.org\">shop</a>.",
+            "https://x.org",
+        ),
+        ("Sold in the <a/href=\"/post/kiln\">shop</a>.", "/post/kiln"),
+        ("Sold in the shop.<a/href=\"/post/kiln\"></a>", "/post/kiln"),
+        (
+            "Sold in the <a href=\"/post/shop\" b'><a href=\"/post/kiln\"></a><a '>shop</a>.",
+            "/post/kiln",
+        ),
+    ] {
+        let mut p = good();
+        set_attr(&mut p, 3, "text", json!(text));
+        assert_eq!(
+            judge(&b, &p),
+            Err(SeoRejection::BadLink(address.into())),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_blank_link_that_was_there_may_stay_but_gets_no_words() {
     let (b, _) = unlinked();
     let mut b = b;

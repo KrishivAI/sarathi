@@ -393,6 +393,11 @@ fn a_guard_breach_is_reported_before_any_other_fault_of_the_text() {
 #[test]
 fn an_invalid_post_and_a_target_nobody_named_are_refused() {
     let b = brief(WritingKind::Rewrite, Rules::default());
+    let odd = para(&format!("{GOOD} <a/href=\"/new\">more</a>"));
+    assert_eq!(
+        judge(&b, &[odd]),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
     let mut e = edited(&b, &[para(GOOD)]);
     e.errors = vec!["blocks[1]: bad".into()];
     assert_eq!(
