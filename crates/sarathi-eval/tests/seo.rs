@@ -508,15 +508,14 @@ fn an_older_set_may_not_carry_an_seo_task_and_the_key_takes_no_unknown_field() {
 // ---------------------------------------------------------------- the committed set
 
 fn reference() -> BTreeMap<String, SeoPost> {
-    REFERENCE
-        .lines()
-        .skip(1)
-        .map(|l| {
-            let v: Value = serde_json::from_str(l).unwrap();
-            let id = v["id"].as_str().unwrap().to_owned();
-            (id, serde_json::from_value(v["post"].clone()).unwrap())
-        })
-        .collect()
+    let mut out = BTreeMap::new();
+    for l in REFERENCE.lines().skip(1) {
+        let v: Value = serde_json::from_str(l).unwrap();
+        let id = v["id"].as_str().unwrap().to_owned();
+        let post = serde_json::from_value(v["post"].clone()).unwrap();
+        assert!(out.insert(id, post).is_none(), "a second row: {l}");
+    }
+    out
 }
 
 #[test]

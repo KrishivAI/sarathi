@@ -241,7 +241,7 @@ brief("style-03", M, LAW + " Style guide: write \"you\", never \"the tenant\" or
              "Your deposit must be protected within 30 days, and you must be told where it is held.",
              "If you move in during the month, you pay rent only for the days that are left."),
       ], required=["you", "30 days|thirty days", "deposit", "rent", "must"],
-      banned=["the tenant", "the client", "shall", "inter alia", "pro rata"], min_words=25, max_words=75, no_new_numbers=True)
+      banned=["the tenant", "the client", "shall", "inter alia", "pro rata"], list_items=3, min_words=25, max_words=75, no_new_numbers=True)
 
 brief("style-04", M, DOCS + " Style guide: address the reader as \"you\"; never write \"simply\", \"just\", \"easy\" or \"easily\"; no sentence over 18 words.",
       "Draft a paragraph under this heading that says what the two commands below do.", "draft",

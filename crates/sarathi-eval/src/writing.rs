@@ -110,6 +110,9 @@ pub struct Rules {
     /// reword).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keeps_words_percent: Option<u8>,
+    /// The new text has one list, with this many items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_items: Option<usize>,
     /// Every number the new text writes in digits must be in the post (its title, links and code too), the brief's text
     /// or its site context, in digits or in words.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -162,6 +165,9 @@ impl Writing {
         }
         if r.max_words == Some(0) || r.max_sentence_words == Some(0) {
             return Err("a limit of 0 words".into());
+        }
+        if r.list_items == Some(0) {
+            return Err("a list of 0 items".into());
         }
         if self.kind == WritingKind::Shorten
             && let Some(min) = r.min_words
@@ -330,9 +336,30 @@ impl WritingCheck {
         if new == w.selected() {
             return Err(WritingRejection::Unchanged);
         }
-        let now = words(&after.text());
-        if now.is_empty() {
+        let (was, now) = (words(&before.text()).len(), words(&after.text()).len());
+        if now == 0 {
             return Err(WritingRejection::Empty);
+        }
+        match w.kind {
+            WritingKind::Shorten if now >= was => {
+                return Err(WritingRejection::Rule(format!(
+                    "{now} words, not shorter than the span's {was}"
+                )));
+            }
+            WritingKind::Expand if now <= was => {
+                return Err(WritingRejection::Rule(format!(
+                    "{now} words, not longer than the span's {was}"
+                )));
+            }
+            _ => {}
+        }
+        if let Some(want) = w.rules.list_items {
+            let lists = list_lengths(new);
+            if lists != [want] {
+                return Err(WritingRejection::Rule(format!(
+                    "lists of {lists:?} items, not one of {want}"
+                )));
+            }
         }
         if let Some(t) = after.kept.keys().find(|t| {
             !old_whole.names(t)
@@ -397,6 +424,23 @@ fn guards_hold(r: &Rules, before: &Content, after: &Content) -> Result<(), Writi
         return Err(WritingRejection::Dropped(t.to_string()));
     }
     Ok(())
+}
+
+/// How many items each list has, lists in other blocks too.
+fn list_lengths(blocks: &[Value]) -> Vec<usize> {
+    let mut out = Vec::new();
+    for b in blocks {
+        let children = b
+            .get("children")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if b.get("kind").and_then(Value::as_str) == Some("list") {
+            out.push(children.len());
+        }
+        out.extend(list_lengths(children));
+    }
+    out
 }
 
 fn rules_hold(
@@ -547,7 +591,8 @@ pub(crate) struct Content {
     alts: Vec<String>,
     /// How many there are of each thing an edit must keep.
     pub(crate) kept: BTreeMap<Kept, usize>,
-    /// Every string of the blocks, tags and all, with its entities decoded.
+    /// Every string of the blocks that is not prose, with its entities decoded: other attributes, and the tags,
+    /// comments and scripts of HTML.
     pub(crate) raw: Vec<String>,
 }
 
@@ -594,7 +639,6 @@ impl Content {
     pub(crate) fn of(blocks: &[Value]) -> Self {
         let mut c = Self::default();
         for b in blocks {
-            c.strings(b);
             c.block(b);
         }
         c
@@ -611,19 +655,23 @@ impl Content {
     }
 
     fn block(&mut self, b: &Value) {
+        for (key, v) in b.as_object().into_iter().flatten() {
+            if !matches!(key.as_str(), "attrs" | "children") {
+                self.strings(v);
+            }
+        }
         if let Some(attrs) = b.get("attrs") {
             let text = |k: &str| attrs.get(k).and_then(Value::as_str);
-            for s in INLINE.iter().filter_map(|k| text(k)) {
-                self.html(s, Place::Inline);
+            if !attrs.is_object() {
+                self.strings(attrs);
             }
-            for cells in [attrs.get("header"), attrs.get("rows")]
-                .into_iter()
-                .flatten()
-            {
-                self.cells(cells);
-            }
-            if let Some(h) = text("html") {
-                self.html(h, Place::Html);
+            for (key, v) in attrs.as_object().into_iter().flatten() {
+                match (key.as_str(), v) {
+                    ("html", Value::String(s)) => self.html(s, Place::Html),
+                    (k, Value::String(s)) if INLINE.contains(&k) => self.html(s, Place::Inline),
+                    ("header" | "rows", _) => self.cells(v),
+                    _ => self.strings(v),
+                }
             }
             if let Some(alt) = text("alt") {
                 self.alts.push(plain(alt));
@@ -666,7 +714,7 @@ impl Content {
         match v {
             Value::String(s) => self.html(s, Place::Inline),
             Value::Array(a) => a.iter().for_each(|x| self.cells(x)),
-            _ => {}
+            _ => self.strings(v),
         }
     }
 
@@ -674,6 +722,7 @@ impl Content {
         let read = read_html(html, place);
         self.prose.extend(read.passages);
         self.alts.extend(read.alts);
+        self.raw.extend(read.unseen);
         for k in read.kept {
             self.keep(k);
         }
@@ -694,11 +743,12 @@ impl Content {
                 .is_some_and(|a| self.kept.keys().any(|o| o.address() == Some(a)))
     }
 
-    /// Whether `marker` is here more often than in `before`. The raw strings show one in an attribute or a tag, the
-    /// prose one that tags cut in two.
+    /// Whether `marker` is here more often than in `before`: in the prose, also where tags cut it in two, or in all.
+    /// Each place counts once, so a marker that only loses the tags in it is not a new one.
     pub(crate) fn adds(&self, before: &Self, marker: &str) -> bool {
         let count = |texts: &[String]| texts.iter().map(|t| occurrences(t, marker)).sum::<usize>();
-        count(&self.raw) > count(&before.raw) || count(&self.prose) > count(&before.prose)
+        let (was, now) = (count(&before.prose), count(&self.prose));
+        now > was || now + count(&self.raw) > was + count(&before.raw)
     }
 }
 
@@ -735,6 +785,8 @@ pub(crate) struct Inline {
     pub(crate) passages: Vec<String>,
     alts: Vec<String>,
     kept: Vec<Kept>,
+    /// The tags, comments, scripts and styles, with their entities decoded.
+    unseen: Vec<String>,
     /// The link being read, and whether it has shown anything to click on.
     link: Option<(String, bool)>,
 }
@@ -770,7 +822,7 @@ impl Inline {
                 }
             }
             "br" => self.text("\n"),
-            "img" | "video" | "audio" | "source" | "iframe" if !closes && place == Place::Html => {
+            "img" if !closes && place == Place::Html => {
                 if let Some(src) = tag_attr(tag, "src") {
                     self.kept.push(Kept::Medium(src));
                     if let Some((_, shown)) = &mut self.link {
@@ -796,14 +848,18 @@ fn tag_name(tag: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// What stands after the end tag of a `script` or a `style` whose content `s` starts with.
-fn after_unseen<'a>(s: &'a str, name: &str) -> &'a str {
-    let end = format!("</{name}");
-    s.to_ascii_lowercase()
-        .find(&end)
-        .and_then(|at| s.get(at..))
-        .and_then(|t| t.split_once('>'))
-        .map_or("", |(_, after)| after)
+/// The content of a `script` or a `style` that `s` starts with, and what stands after its end tag.
+fn cut_unseen<'a>(s: &'a str, name: &str) -> (&'a str, &'a str) {
+    let low = s.to_ascii_lowercase();
+    let end = low.match_indices(&format!("</{name}")).find(|(at, found)| {
+        low.get(at + found.len()..).is_some_and(|t| {
+            t.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
+        })
+    });
+    let Some((said, tag)) = end.and_then(|(at, _)| s.split_at_checked(at)) else {
+        return (s, "");
+    };
+    (said, tag.split_once('>').map_or("", |(_, after)| after))
 }
 
 /// Reads a fragment of HTML as Vyasa shows it at `place`: its passages, the links (an `a` with an address and something
@@ -815,7 +871,9 @@ pub(crate) fn read_html(html: &str, place: Place) -> Inline {
         let (before, from) = rest.split_at(at);
         out.text(before);
         if let Some(comment) = from.strip_prefix("<!--") {
-            rest = comment.split_once("-->").map_or("", |(_, after)| after);
+            let (said, after) = comment.split_once("-->").unwrap_or((comment, ""));
+            out.unseen.push(plain(said));
+            rest = after;
             continue;
         }
         let opens = from
@@ -828,10 +886,13 @@ pub(crate) fn read_html(html: &str, place: Place) -> Inline {
             continue;
         };
         let (tag, after) = from.split_at(len);
+        out.unseen.push(plain(tag));
         if !tag.starts_with("<!") && !tag.starts_with("<?") {
             let name = tag_name(tag);
             if matches!(name.as_str(), "script" | "style") && !tag.starts_with("</") {
-                rest = after_unseen(after, &name);
+                let (said, left) = cut_unseen(after, &name);
+                out.unseen.push(plain(said));
+                rest = left;
                 continue;
             }
             out.tag(tag, &name, place);
@@ -914,8 +975,8 @@ fn unescape(s: &str, unknown: impl Fn(&str) -> String) -> String {
         out.push_str(before);
         let name = from
             .get(1..)
-            .and_then(|t| t.split_once(';'))
-            .map(|(name, _)| name)
+            // A name and its `#` are at most 32 bytes; no search of the whole text for each `&`.
+            .and_then(|t| t.get(..t.bytes().take(33).position(|b| b == b';')?))
             .filter(|n| {
                 let n = n.strip_prefix('#').unwrap_or(n);
                 !n.is_empty() && n.len() <= 31 && n.chars().all(|c| c.is_ascii_alphanumeric())
@@ -1015,10 +1076,24 @@ fn sentences(s: &str) -> Vec<String> {
     out
 }
 
-/// The numbers `s` writes in digits, without their thousands commas and leading zeros (`02` is `2`).
+/// The numbers `s` writes in digits, without their thousands commas and leading zeros (`02` is `2`, `.5` is `0.5`).
 fn numbers(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    for w in words(s) {
+    // `.5` is `0.5`; the words leave a point at their start out.
+    let mut whole = String::new();
+    let mut chars = s.chars().peekable();
+    let mut last = ' ';
+    while let Some(c) = chars.next() {
+        if c == '.'
+            && !(last.is_alphanumeric() || last == '.')
+            && chars.peek().is_some_and(char::is_ascii_digit)
+        {
+            whole.push('0');
+        }
+        whole.push(c);
+        last = c;
+    }
+    for w in words(&whole) {
         for n in w
             .replace(',', "")
             .split(|c: char| !(c.is_ascii_digit() || c == '.'))
@@ -1168,17 +1243,17 @@ mod tests {
             assert_eq!(links(none), Vec::<String>::new(), "{none}");
         }
         assert_eq!(links("<a href=\"/a\">x <a href=\"/b\">y"), ["/a", "/b"]);
-        assert_eq!(
-            read_html(
-                "<a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a>",
-                Place::Html
-            ),
-            Inline {
-                alts: vec!["A pot".into()],
-                kept: vec![Kept::Medium("/i.jpg".into()), Kept::Link("/a".into())],
-                ..Inline::default()
-            }
+        let read = read_html(
+            "<a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a><video src=\"/v\"></video>",
+            Place::Html,
         );
+        assert_eq!(read.alts, ["A pot"]);
+        // Vyasa shows no video there.
+        assert_eq!(
+            read.kept,
+            [Kept::Medium("/i.jpg".into()), Kept::Link("/a".into())]
+        );
+        assert!(read.passages.is_empty());
     }
 
     #[test]
@@ -1197,7 +1272,10 @@ mod tests {
         );
         for place in [Place::Inline, Place::Html] {
             assert_eq!(
-                said("FREE<script>a < b </p></SCRIPT >POTS<style>p{}", place),
+                said(
+                    "FREE<script>a < b </p></scripts></SCRIPT >POTS<style>p{}",
+                    place
+                ),
                 ["FREEPOTS"]
             );
         }
@@ -1269,6 +1347,9 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(got, ["0", "0.5", "1200", "2", "3.5", "30", "7"]);
+        let one = |s: &str| numbers(s).into_iter().collect::<Vec<_>>();
+        assert_eq!(one(".5 km (.5)"), ["0.5"]);
+        assert_eq!(one("5 km, v.5 ..5"), ["5"]);
     }
 
     #[test]
