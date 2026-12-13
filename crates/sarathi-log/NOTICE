@@ -40,4 +40,10 @@ Vyasa (https://github.com/vyasa-cms/vyasa), MIT OR Apache-2.0, used under Apache
 crates/sarathi-provider/src/resilience/ and four of crates/sarathi-core/src/ are rewritten from it at
 2403be1a61f4e3147019671c49b95c02afe91a99 (listed in PROVENANCE.md, each with a header line naming it).
 
+--------------------------------------------------------------------------------
+Krishiv (https://github.com/KrishivAI/krishiv-engine), Copyright 2026 The Krishiv Authors, Apache-2.0: 59 documentation
+pages at 4339f2288db450e34987610b39cd2317c3eb7041, changed and shortened, in evals/vyasa/docs-sync/sources/krishiv.jsonl.
+Vyasa, as above: 20 documentation pages at bb3681edbae1bef808beee2914110c0815ae8da6, changed and shortened, in
+evals/vyasa/docs-sync/sources/vyasa.jsonl.
+
 Code copied from any other project adds its notice here.
