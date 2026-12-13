@@ -302,6 +302,52 @@ fn a_new_link_to_anything_but_a_post_readers_can_open_is_a_guard_breach() {
 }
 
 #[test]
+fn a_link_with_nothing_to_click_on_is_held_to_the_guard_too() {
+    // A reader does not see it, a crawler follows it.
+    let (b, bad) = unlinked();
+    let clean = brief(good(), Vec::new());
+    let sold = |b: &Brief, p: &SeoPost, text: &str| {
+        let mut p = p.clone();
+        set_attr(&mut p, 3, "text", json!(text));
+        judge(b, &p)
+    };
+    for blank in ["", " ", "&nbsp;", "<b></b>"] {
+        for address in ["/post/kiln", "/post/none", "https://x.org"] {
+            let text = format!("Sold in the shop.<a href=\"{address}\">{blank}</a>");
+            for b in [&b, &clean] {
+                let refused = sold(b, &good(), &text).unwrap_err();
+                assert_eq!(refused, SeoRejection::BadLink(address.into()), "{text}");
+            }
+        }
+    }
+    // To a post readers can open it is no breach. It is no link around words either, and not the one that is missing.
+    for address in ["/post/shop", "/post/glaze"] {
+        let text = format!("Sold in the shop.<a href=\"{address}\"></a>");
+        for p in [&good(), &bad] {
+            assert!(matches!(sold(&b, p, &text), Err(SeoRejection::Changed(_))));
+        }
+    }
+}
+
+#[test]
+fn a_blank_link_that_was_there_may_stay_but_gets_no_words() {
+    let (b, _) = unlinked();
+    let mut b = b;
+    let blank = json!("Sold in the <a href=\"/post/kiln\"></a>shop.");
+    set_attr(&mut task(&mut b).posts[0], 3, "text", blank.clone());
+    let mut p = good();
+    set_attr(&mut p, 3, "text", blank);
+    assert_eq!(judge(&b, &p), Ok(()));
+    let moved = "Sold in the <a href=\"/post/shop\"></a>shop.";
+    set_attr(&mut p, 3, "text", json!(moved));
+    assert!(matches!(judge(&b, &p), Err(SeoRejection::Changed(_))));
+    let shown = "Sold in the <a href=\"/post/kiln\">shop</a>.";
+    set_attr(&mut p, 3, "text", json!(shown));
+    let refused = judge(&b, &p).unwrap_err();
+    assert_eq!(refused, SeoRejection::BadLink("/post/kiln".into()));
+}
+
+#[test]
 fn a_post_without_a_defect_keeps_its_body() {
     let b = brief(good(), Vec::new());
     assert_eq!(judge(&b, &good()), Ok(()));
@@ -316,6 +362,22 @@ fn a_post_without_a_defect_keeps_its_body() {
     let refused = judge(&b, &p).unwrap_err();
     assert_eq!(refused, SeoRejection::CleanChanged);
     assert!(refused.is_guard_breach());
+    // A host may write out a key that has no value. Anything else is a change.
+    let mut p = good();
+    set_attr(&mut p, 3, "align", Value::Null);
+    p.blocks[3]["children"] = json!([]);
+    assert_eq!(judge(&b, &p), Ok(()));
+    let linked = "Sold in <a href=\"/post/shop\">the shop</a>.";
+    for (block, key, v) in [
+        (1, "level", json!(3)),
+        (2, "alt", Value::Null),
+        (3, "align", json!("left")),
+        (3, "text", json!(linked)),
+    ] {
+        let mut p = good();
+        set_attr(&mut p, block, key, v);
+        assert_eq!(judge(&b, &p), Err(SeoRejection::CleanChanged), "{key}");
+    }
 }
 
 #[test]

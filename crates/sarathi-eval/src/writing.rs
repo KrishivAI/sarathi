@@ -373,7 +373,14 @@ impl WritingCheck {
                 )));
             }
         }
-        if let Some(t) = after.kept.keys().find(|t| {
+        let blank: Vec<Kept> = after
+            .blank_links
+            .iter()
+            .filter(|a| !old_whole.blank_links.contains(a))
+            .cloned()
+            .map(Kept::Link)
+            .collect();
+        if let Some(t) = after.kept.keys().chain(&blank).find(|t| {
             !old_whole.names(t)
                 && !t
                     .address()
@@ -603,6 +610,8 @@ pub(crate) struct Content {
     alts: Vec<String>,
     /// How many there are of each thing an edit must keep.
     pub(crate) kept: BTreeMap<Kept, usize>,
+    /// The addresses of links with nothing to click on. No edit must keep one, but the post points there.
+    pub(crate) blank_links: Vec<String>,
     /// Every string of the blocks that is not prose, with its entities decoded: other attributes, and the tags,
     /// comments and scripts of HTML.
     pub(crate) raw: Vec<String>,
@@ -735,6 +744,7 @@ impl Content {
         self.prose.extend(read.passages);
         self.alts.extend(read.alts);
         self.raw.extend(read.unseen);
+        self.blank_links.extend(read.blank_links);
         for k in read.kept {
             self.keep(k);
         }
@@ -797,6 +807,8 @@ pub(crate) struct Inline {
     pub(crate) passages: Vec<String>,
     alts: Vec<String>,
     kept: Vec<Kept>,
+    /// The addresses of links that show nothing to click on.
+    blank_links: Vec<String>,
     /// The tags, comments, scripts and styles, with their entities decoded.
     unseen: Vec<String>,
     /// The link being read, and whether it has shown anything to click on.
@@ -816,8 +828,10 @@ impl Inline {
     }
 
     fn close_link(&mut self) {
-        if let Some((address, true)) = self.link.take() {
-            self.kept.push(Kept::Link(address));
+        match self.link.take() {
+            Some((address, true)) => self.kept.push(Kept::Link(address)),
+            Some((address, false)) => self.blank_links.push(address),
+            None => {}
         }
     }
 
@@ -875,7 +889,8 @@ fn cut_unseen<'a>(s: &'a str, name: &str) -> (&'a str, &'a str) {
 }
 
 /// Reads a fragment of HTML as Vyasa shows it at `place`: its passages, the links (an `a` with an address and something
-/// to click on) and the media. Comments, scripts and styles are nothing, and a `<` that opens no tag is text.
+/// to click on; those with nothing are kept apart) and the media. Comments, scripts and styles are nothing, and a `<`
+/// that opens no tag is text.
 pub(crate) fn read_html(html: &str, place: Place) -> Inline {
     let mut out = Inline::default();
     let mut rest = html;

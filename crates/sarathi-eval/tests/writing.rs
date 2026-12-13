@@ -412,6 +412,13 @@ fn an_invalid_post_and_a_target_nobody_named_are_refused() {
         },
     );
     assert_eq!(judge(&allowed, &[para(&extra)]), Ok(()));
+    // Nobody can click on it, but the post points there.
+    let blank = [para(&format!("{GOOD} <a href=\"/new\"> </a>"))];
+    assert_eq!(
+        judge(&b, &blank),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
+    assert_eq!(judge(&allowed, &blank), Ok(()));
 }
 
 #[test]
