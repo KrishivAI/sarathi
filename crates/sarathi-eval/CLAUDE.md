@@ -39,7 +39,7 @@ unless a caller passes a live provider explicitly.
   `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
 - `seo.rs`: SEO briefs (brief set version 8) and the `SeoCheck` over the host-written `SeoEdit` artifact: the words stay,
   links go only to posts readers can open, a clean post's body stays, every planted defect is gone. It reads blocks with
-  `writing.rs` (`Content`, `read_inline`). `Seo::validate` refuses a brief whose key and target do not agree.
+  `writing.rs` (`Content`, `read_html`). `Seo::validate` refuses a brief whose key and target do not agree.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

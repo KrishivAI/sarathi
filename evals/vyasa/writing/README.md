@@ -25,7 +25,7 @@ before any run and is not edited after the first one: a correction is a new set.
   summaries and attributions. So a callout's title counts (`length-04` asks for under 30 words and allows 32). The `alt`
   of an image is not counted; it may hold no banned phrase and no new number.
 - A number the post writes in words may be written in digits (`three years`, `3 years`). A new number written in words is
-  not seen.
+  not seen. `first` and `second` count as 1 and 2, also in `at first` and `a second`.
 - The word reader is for English: it splits words of scripts that use combining marks.
 - The check does not judge whether the prose is good, or whether a fact other than a number was invented. Read a sample
   by hand before a result decides anything.
