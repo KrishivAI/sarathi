@@ -149,7 +149,7 @@ mod tests {
     use crate::brief::Split;
     use crate::expect::Expect;
     use crate::metrics::{Purpose, TokenUsage};
-    use crate::runner::{Acceptance, Arm, run_one};
+    use crate::runner::{Acceptance, AcceptanceVerdict, Arm, run_one};
     use crate::structural::{Contrast, NoChangeKind, PROPOSAL_VERSION, Proposal};
 
     /// Answers with a fixed output (or failure) and logs the model it was called with.
@@ -240,8 +240,8 @@ mod tests {
             true
         }
 
-        fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool {
-            Structural::default().check(brief, out).is_ok()
+        fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict {
+            Structural::default().verdict(brief, out)
         }
     }
 

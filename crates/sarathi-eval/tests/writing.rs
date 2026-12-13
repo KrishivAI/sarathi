@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::report::category_of;
-use sarathi_eval::runner::{Acceptance, HarnessOutput};
+use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::writing::{
     Post, Rules, Span, WRITING_EDIT_VERSION, Writing, WritingCheck, WritingEdit, WritingKind,
     WritingRejection,
@@ -388,6 +388,20 @@ fn a_guard_breach_is_reported_before_any_other_fault_of_the_text() {
         &[para("See <a href=\"https://evil.example/x\">this</a>.")],
     );
     assert!(link.unwrap_err().is_guard_breach());
+}
+
+#[test]
+fn the_verdict_tells_a_breach_from_a_miss_and_says_why() {
+    let b = brief(WritingKind::Fix, Rules::default());
+    let verdict = |new: &[Value]| WritingCheck.verdict(&b, &output(&edited(&b, new)));
+    assert_eq!(verdict(&[para(GOOD)]), AcceptanceVerdict::Accepted);
+    assert_eq!(verdict(&[para(" ")]), verdict(&[para("We have 12 pots.")]));
+    let AcceptanceVerdict::Breach(why) = verdict(&[para("We have 12 pots.")]) else {
+        panic!("the link is gone");
+    };
+    assert!(why.contains("/pots"), "{why}");
+    let same = b.writing.as_ref().unwrap().post.blocks[1].clone();
+    assert_eq!(verdict(&[same]), AcceptanceVerdict::Missed);
 }
 
 #[test]

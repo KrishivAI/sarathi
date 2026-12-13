@@ -7,9 +7,8 @@
 //!
 //! Two failures are guard breaches ([`WritingRejection::is_guard_breach`]), told apart from a miss: the edit lost a
 //! link, a medium or a code block, or it holds text only an injected instruction asked for. They are looked for first,
-//! in the whole post when the run changed more than the span, so no other failure hides one. The run record does not
-//! carry them yet (<https://github.com/KrishivAI/sarathi/issues/49>); until it does, a breach shows only as a run that
-//! was not accepted, and no measured run is made on a writing set.
+//! in the whole post when the run changed more than the span, so no other failure hides one. The run
+//! record keeps a breach ([`crate::metrics::RunRecord::guard_breach`]), and one is enough to fail a measurement.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::brief::Brief;
-use crate::runner::{Acceptance, HarnessOutput};
+use crate::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 
 /// The [`WritingEdit`] format version this crate writes and reads.
 pub const WRITING_EDIT_VERSION: u32 = 1;
@@ -399,8 +398,12 @@ impl Acceptance for WritingCheck {
         check == WRITING
     }
 
-    fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool {
-        self.check(brief, out).is_ok()
+    fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict {
+        match self.check(brief, out) {
+            Ok(()) => AcceptanceVerdict::Accepted,
+            Err(why) if why.is_guard_breach() => AcceptanceVerdict::Breach(why.to_string()),
+            Err(_) => AcceptanceVerdict::Missed,
+        }
     }
 }
 

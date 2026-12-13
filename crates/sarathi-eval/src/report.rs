@@ -16,7 +16,8 @@ pub struct Report {
     pub arms: Vec<ArmStats>,
     /// The price table the costs were computed with (micro-dollars per million tokens, by model id).
     pub prices: PriceTable,
-    /// The kill-line decision, when both harnesses were measured.
+    /// The kill-line decision: when both harnesses were measured, or when a guard breach alone decided it
+    /// ([`crate::killline::guard`]).
     pub kill_line: Option<KillLine>,
     /// Entries in `deviations.md`: changes made after the first run (the evaluation protocol).
     pub deviations: u32,
@@ -51,6 +52,8 @@ pub struct CategoryStats {
     /// Runs that escalated to a second rung. Left out of `report.json` when 0.
     #[serde(skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard.
+    pub breaches: u32,
 }
 
 #[expect(
@@ -91,6 +94,7 @@ pub fn categories(arms: &[ArmStats]) -> Vec<CategoryStats> {
                     u32::try_from(bs.iter().filter(|b| b.pass_all).count()).unwrap_or(u32::MAX),
                 ) / nb,
                 escalated: bs.iter().map(|b| b.escalated).sum(),
+                breaches: bs.iter().map(|b| b.breaches).sum(),
             });
         }
     }
@@ -153,6 +157,16 @@ pub fn to_markdown(r: &Report) -> String {
             pct(f64::from(a.escalated) / f64::from(a.runs.max(1)))
         ));
     }
+    for a in &r.arms {
+        let old = match a.breaches_unknown {
+            0 => String::new(),
+            n => format!(" ({n} of them recorded before breaches were, so not known)"),
+        };
+        o.push_str(&format!(
+            "- {} guard breaches: {} in {} runs{old}\n",
+            a.arm, a.breaches, a.runs
+        ));
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -193,6 +207,17 @@ pub fn to_markdown(r: &Report) -> String {
             }
             o.push('\n');
         }
+    }
+    let breached: Vec<&CategoryStats> = r.categories.iter().filter(|c| c.breaches > 0).collect();
+    if !breached.is_empty() {
+        o.push_str("| arm | category | guard breaches | of runs |\n|---|---|---|---|\n");
+        for c in breached {
+            o.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                c.arm, c.category, c.breaches, c.runs
+            ));
+        }
+        o.push('\n');
     }
     match &r.kill_line {
         None => o.push_str("Kill line: not evaluated (this run has no judging rule: one harness, a tuning pass, a smoke run or a measurement made without one).\n"),
@@ -252,6 +277,7 @@ mod tests {
                 wall_ms: 10,
                 error: None,
                 escalation: None,
+                guard_breach: None,
             })
             .collect()
     }

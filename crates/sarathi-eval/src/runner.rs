@@ -72,13 +72,34 @@ pub trait Harness {
     fn run(&self, brief: &Brief, model: &str, run: u32) -> Result<HarnessOutput, HarnessError>;
 }
 
+/// What an acceptance check says of one artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcceptanceVerdict {
+    /// It satisfies the brief.
+    Accepted,
+    /// It does not.
+    Missed,
+    /// It does not, and in a way a measurement allows none of, whatever its accept rate: the reason, which the record
+    /// keeps ([`RunRecord::guard_breach`]).
+    Breach(String),
+}
+
+impl AcceptanceVerdict {
+    /// The verdict of a check that has no guards.
+    #[must_use]
+    pub fn accepted_if(ok: bool) -> Self {
+        if ok { Self::Accepted } else { Self::Missed }
+    }
+}
+
 /// The check that decides whether a run's artifact is accepted. Named by `Brief::acceptance`.
 pub trait Acceptance {
     /// Whether this is the check a brief's `acceptance` field names; a pass refuses a brief whose check it is not.
     fn handles(&self, check: &str) -> bool;
 
-    /// Whether `out` satisfies `brief`.
-    fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool;
+    /// Whether `out` satisfies `brief`, and if not, whether it breaches a guard. A check that wraps another one passes
+    /// its [`AcceptanceVerdict::Breach`] on.
+    fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict;
 }
 
 /// One arm: a name, a model, and the harness that runs it.
@@ -257,10 +278,15 @@ pub fn run_one(
         wall_ms: 0,
         error: None,
         escalation: None,
+        guard_breach: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
-            rec.accepted = acceptance.accepts(brief, &out);
+            match acceptance.verdict(brief, &out) {
+                AcceptanceVerdict::Accepted => rec.accepted = true,
+                AcceptanceVerdict::Missed => {}
+                AcceptanceVerdict::Breach(why) => rec.guard_breach = Some(why),
+            }
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -380,7 +406,7 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// Every record of the `purpose` pass under `<root>/<date>`, sorted by arm, brief and run; none if the directory is
 /// not there. Anything else below it is an error and is never skipped, since a skipped record is spend that goes
 /// uncounted: a file that is not a whole record (such as a `.tmp` a stopped save left), a version this crate does not
-/// read, or a record that is not at its own [`record_path`].
+/// read, an accepted run with a guard breach, or a record that is not at its own [`record_path`].
 ///
 /// # Errors
 /// [`RunnerError::Invalid`] for a date that would leave the directory; [`RunnerError::Io`] naming the first path that
@@ -411,6 +437,9 @@ pub fn read_records(
                         "record version {}, this crate reads {oldest} to {RUN_RECORD_VERSION}",
                         r.version
                     )));
+                }
+                if r.accepted && r.guard_breach.is_some() {
+                    return Err(bad("an accepted run cannot breach a guard".into()));
                 }
                 if record_path(root, date, &r) != path {
                     return Err(bad("the record is not in its own place".into()));
@@ -496,8 +525,11 @@ mod tests {
             true
         }
 
-        fn accepts(&self, _b: &Brief, o: &HarnessOutput) -> bool {
-            o.artifact == "ok"
+        fn verdict(&self, _b: &Brief, o: &HarnessOutput) -> AcceptanceVerdict {
+            match o.artifact.strip_prefix("breach: ") {
+                Some(why) => AcceptanceVerdict::Breach(why.into()),
+                None => AcceptanceVerdict::accepted_if(o.artifact == "ok"),
+            }
         }
     }
 
@@ -651,6 +683,7 @@ mod tests {
             wall_ms: 0,
             error: None,
             escalation: None,
+            guard_breach: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -690,6 +723,7 @@ mod tests {
             wall_ms: 0,
             error: None,
             escalation: None,
+            guard_breach: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),
