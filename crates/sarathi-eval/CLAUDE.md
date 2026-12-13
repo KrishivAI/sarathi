@@ -36,7 +36,8 @@ unless a caller passes a live provider explicitly.
 - `writing.rs`: writing briefs (brief set version 7) and the `WritingCheck` over the host-written `WritingEdit` artifact:
   nothing outside the span changed, every link, medium and code block of the span kept (by kind, and counted), no new
   target, the brief's rules. Its attribute lists follow Vyasa's `docs/BLOCKS.md`; a test walks them.
-  `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
+  `WritingRejection::is_guard_breach` marks the two failures a measurement must allow none of. The run record does not
+  carry them yet (issue #49), so nothing enforces that: no measured run on a writing or an SEO set before it does.
 - `seo.rs`: SEO briefs (brief set version 8) and the `SeoCheck` over the host-written `SeoEdit` artifact: the words stay,
   links go only to posts readers can open, a clean post's body stays, every planted defect is gone. It reads blocks with
   `writing.rs` (`Content`, `read_html`). `Seo::validate` refuses a brief whose key and target do not agree.

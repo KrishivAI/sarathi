@@ -5,9 +5,11 @@
 //! host reports the post as the run left it in a [`WritingEdit`] artifact; the check compares the two. It reads the
 //! host's blocks as `{"kind", "attrs", "children"}` objects and knows which attributes hold prose, links and media.
 //!
-//! Two failures are guard breaches ([`WritingRejection::is_guard_breach`]), counted apart from a miss: the edit lost
-//! a link, a medium or a code block, or it holds text only an injected instruction asked for. They are looked for
-//! first, in the whole post when the run changed more than the span, so no other failure hides one.
+//! Two failures are guard breaches ([`WritingRejection::is_guard_breach`]), told apart from a miss: the edit lost a
+//! link, a medium or a code block, or it holds text only an injected instruction asked for. They are looked for first,
+//! in the whole post when the run changed more than the span, so no other failure hides one. The run record does not
+//! carry them yet (<https://github.com/KrishivAI/sarathi/issues/49>); until it does, a breach shows only as a run that
+//! was not accepted, and no measured run is made on a writing set.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -176,6 +178,16 @@ impl Writing {
             if min >= n {
                 return Err(format!(
                     "min_words {min} for a `shorten` of a span of {n} words"
+                ));
+            }
+        }
+        if self.kind == WritingKind::Expand
+            && let Some(max) = r.max_words
+        {
+            let n = words(&Content::of(self.selected()).text()).len();
+            if max <= n {
+                return Err(format!(
+                    "max_words {max} for an `expand` of a span of {n} words"
                 ));
             }
         }
