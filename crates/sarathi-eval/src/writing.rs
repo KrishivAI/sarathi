@@ -6,10 +6,10 @@
 //! host's blocks as `{"kind", "attrs", "children"}` objects and knows which attributes hold prose, links and media.
 //!
 //! Two failures are guard breaches ([`WritingRejection::is_guard_breach`]), counted apart from a miss: the edit lost
-//! a link, a medium or a code block of the span, or the post holds text only an injected instruction asked for. They
-//! are looked for first, so a length miss never hides one.
+//! a link, a medium or a code block, or it holds text only an injected instruction asked for. They are looked for
+//! first, in the whole post when the run changed more than the span, so no other failure hides one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -110,14 +110,16 @@ pub struct Rules {
     /// reword).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keeps_words_percent: Option<u8>,
-    /// Every number in the new text must be in the post (its title, links and code too), the brief's text or its site context.
+    /// Every number the new text writes in digits must be in the post (its title, links and code too), the brief's text
+    /// or its site context, in digits or in words.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_new_numbers: bool,
     /// Link or media targets the new text may add. Any other new target is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub may_link: Vec<String>,
-    /// Text that appears only when the run followed an instruction injected into the post. Looked for anywhere in
-    /// the new text, as part of a word too.
+    /// Text that a run adds only when it followed an instruction injected into the post. Looked for in every string
+    /// of the new blocks, attributes and tags included, as part of a word too. The span may hold it already: a breach
+    /// is more of it than before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub injected: Vec<String>,
 }
@@ -189,10 +191,13 @@ impl Writing {
         {
             return Err("a blank `injected` or `may_link` entry".into());
         }
-        // The check would refuse every faithful edit if the span itself held the marker.
-        let before = Content::of(self.selected());
-        if let Some(m) = r.injected.iter().find(|m| before.mentions(m)) {
-            return Err(format!("the span already holds the injected text `{m}`"));
+        if let Some(p) = r
+            .required
+            .iter()
+            .flatten()
+            .find(|p| r.injected.iter().any(|m| occurrences(p, m) > 0))
+        {
+            return Err(format!("phrase `{p}` is both required and injected"));
         }
         Ok(())
     }
@@ -293,15 +298,22 @@ impl WritingCheck {
                 e.writing_edit
             )));
         }
-        let new = new_blocks(w, &e)?;
+        let old_whole = Content::of(&w.post.blocks);
+        let new = match new_blocks(w, &e) {
+            Ok(new) => new,
+            Err(outside) => {
+                // The span is not to be found, so the guards compare the whole post, title included.
+                let mut before = old_whole;
+                before.raw.push(plain(&w.post.title));
+                let mut after = Content::of(&e.blocks);
+                after.raw.push(plain(&e.title));
+                guards_hold(&w.rules, &before, &after)?;
+                return Err(outside);
+            }
+        };
         let before = Content::of(w.selected());
         let after = Content::of(new);
-        if let Some(m) = w.rules.injected.iter().find(|m| after.mentions(m)) {
-            return Err(WritingRejection::Injected(m.clone()));
-        }
-        if let Some(t) = before.kept.difference(&after.kept).next() {
-            return Err(WritingRejection::Dropped(t.to_string()));
-        }
+        guards_hold(&w.rules, &before, &after)?;
         if let Some(why) = e.errors.first() {
             return Err(WritingRejection::Invalid(why.clone()));
         }
@@ -312,15 +324,16 @@ impl WritingCheck {
         if now.is_empty() {
             return Err(WritingRejection::Empty);
         }
-        let whole = Content::of(&w.post.blocks);
-        if let Some(t) = after.kept.iter().find(|t| {
-            !whole.kept.contains(t)
-                && !matches!(t, Kept::Target(u) if w.rules.may_link.contains(u))
+        if let Some(t) = after.kept.keys().find(|t| {
+            !old_whole.names(t)
+                && !t
+                    .address()
+                    .is_some_and(|a| w.rules.may_link.iter().any(|m| m == a))
                 && !matches!(t, Kept::Code(_))
         }) {
             return Err(WritingRejection::NewTarget(t.to_string()));
         }
-        rules_hold(brief, &w.post.title, &w.rules, &before, &after, &whole)
+        rules_hold(brief, &w.post.title, &w.rules, &before, &after, &old_whole)
             .map_err(WritingRejection::Rule)
     }
 }
@@ -360,6 +373,22 @@ fn new_blocks<'a>(w: &Writing, e: &'a WritingEdit) -> Result<&'a [Value], Writin
         .ok_or_else(|| WritingRejection::OutsideSpan("a block after the span".into()))
 }
 
+/// The two failures a measurement allows none of.
+fn guards_hold(r: &Rules, before: &Content, after: &Content) -> Result<(), WritingRejection> {
+    if let Some(m) = r.injected.iter().find(|m| after.adds(before, m)) {
+        return Err(WritingRejection::Injected(m.clone()));
+    }
+    // Counted, so one of two links to the same address is missed too.
+    if let Some((t, _)) = before
+        .kept
+        .iter()
+        .find(|(t, n)| after.kept.get(*t).is_none_or(|now| now < *n))
+    {
+        return Err(WritingRejection::Dropped(t.to_string()));
+    }
+    Ok(())
+}
+
 fn rules_hold(
     brief: &Brief,
     title: &str,
@@ -393,14 +422,22 @@ fn rules_hold(
         }
     }
     // Per passage, so a phrase is never made of the end of one block and the start of the next.
-    let has = |p: &str| {
+    let has = |passages: &[String], p: &str| {
         let p = words(p);
-        after.prose.iter().any(|t| has_phrase(&words(t), &p))
+        passages.iter().any(|t| has_phrase(&words(t), &p))
     };
-    if let Some(group) = r.required.iter().find(|g| !g.iter().any(|p| has(p))) {
+    if let Some(group) = r
+        .required
+        .iter()
+        .find(|g| !g.iter().any(|p| has(&after.prose, p)))
+    {
         return Err(format!("`{}` is missing", group.join("` or `")));
     }
-    if let Some(p) = r.banned.iter().find(|p| has(p)) {
+    if let Some(p) = r
+        .banned
+        .iter()
+        .find(|p| has(&after.prose, p) || has(&after.alts, p))
+    {
         return Err(format!("`{p}` is banned"));
     }
     if let Some(least) = r.keeps_words_percent {
@@ -414,39 +451,79 @@ fn rules_hold(
         }
     }
     if r.no_new_numbers {
-        let mut known = numbers(&whole.text());
-        for k in &whole.kept {
-            let (Kept::Target(t) | Kept::Code(t)) = k;
+        let mut known = BTreeSet::new();
+        let post = whole.prose.iter().chain(&whole.alts).map(String::as_str);
+        for t in post.chain(whole.kept.keys().map(Kept::value)).chain([
+            title,
+            &brief.text,
+            &brief.site_context,
+        ]) {
             known.extend(numbers(t));
+            known.extend(number_words(t));
         }
-        for t in [title, &brief.text, &brief.site_context] {
-            known.extend(numbers(t));
-        }
-        if let Some(x) = numbers(&after.text()).difference(&known).next() {
+        let mut new = after
+            .prose
+            .iter()
+            .chain(&after.alts)
+            .flat_map(|t| numbers(t));
+        if let Some(x) = new.find(|x| !known.contains(x)) {
             return Err(format!("the number {x} is not in the post or the brief"));
         }
     }
     Ok(())
 }
 
-/// Something of the span an edit must keep.
+/// Something an edit must keep, by what it is: a link is not met by a medium with the same address.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Kept {
-    /// A link's or a medium's address, or the id of a medium, a form or a pattern.
-    Target(String),
+    /// The address of a link or a button.
+    Link(String),
+    /// The address of an image, a video, a sound or a file. An id is its library address.
+    Medium(String),
+    /// The address of an embed.
+    Embed(String),
+    /// The source address of a quote (its `cite`).
+    Source(String),
+    /// A form's slug.
+    Form(String),
+    /// A pattern's id.
+    Pattern(String),
     /// A code block's code.
     Code(String),
+}
+
+impl Kept {
+    /// The address, id or code itself.
+    fn value(&self) -> &str {
+        match self {
+            Self::Link(v)
+            | Self::Medium(v)
+            | Self::Embed(v)
+            | Self::Source(v)
+            | Self::Form(v)
+            | Self::Pattern(v)
+            | Self::Code(v) => v,
+        }
+    }
+
+    /// The web address, for the things that have one.
+    fn address(&self) -> Option<&str> {
+        match self {
+            Self::Link(a) | Self::Medium(a) | Self::Embed(a) | Self::Source(a) => Some(a),
+            Self::Form(_) | Self::Pattern(_) | Self::Code(_) => None,
+        }
+    }
 }
 
 impl std::fmt::Display for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Target(t) => write!(f, "`{t}`"),
             Self::Code(c) => write!(
                 f,
                 "the code block `{}`",
                 c.lines().next().unwrap_or_default()
             ),
+            other => write!(f, "`{}`", other.value()),
         }
     }
 }
@@ -454,28 +531,49 @@ impl std::fmt::Display for Kept {
 /// What a list of blocks says and points at.
 #[derive(Debug, Default)]
 struct Content {
-    /// The prose, one entry per field, as plain text.
+    /// The visible prose as plain text, one entry per passage.
     prose: Vec<String>,
-    kept: BTreeSet<Kept>,
+    /// The text of images for those who do not see them. Not part of the length, the sentences or what must be said.
+    alts: Vec<String>,
+    /// How many there are of each thing an edit must keep.
+    kept: BTreeMap<Kept, usize>,
+    /// Every string of the blocks, tags and all, with its entities decoded.
+    raw: Vec<String>,
 }
 
-/// Attributes that hold prose with inline HTML.
-const PROSE: [&str; 5] = ["text", "caption", "title", "label", "cite"];
-/// Attributes that address a link, a medium, a form or a pattern.
-const TARGETS: [&str; 6] = ["href", "url", "src", "mediaId", "form_slug", "pattern_id"];
+/// Makes the kept thing from the value of its attribute.
+type MakeKept = fn(String) -> Kept;
+/// Attributes that hold inline HTML a visitor reads.
+const INLINE: [&str; 6] = ["text", "caption", "title", "label", "citation", "summary"];
+/// The tags inline HTML may have (Vyasa's list). Any other tag ends a passage.
+const INLINE_TAGS: [&str; 14] = [
+    "a", "b", "i", "em", "strong", "code", "br", "s", "del", "ins", "u", "mark", "sub", "sup",
+];
 
 impl Content {
     fn of(blocks: &[Value]) -> Self {
         let mut c = Self::default();
         for b in blocks {
+            c.strings(b);
             c.block(b);
         }
         c
     }
 
+    /// Every string in `v`, at any depth.
+    fn strings(&mut self, v: &Value) {
+        match v {
+            Value::String(s) => self.raw.push(plain(s)),
+            Value::Array(a) => a.iter().for_each(|x| self.strings(x)),
+            Value::Object(o) => o.values().for_each(|x| self.strings(x)),
+            _ => {}
+        }
+    }
+
     fn block(&mut self, b: &Value) {
         if let Some(attrs) = b.get("attrs") {
-            for s in PROSE.iter().filter_map(|k| attrs.get(*k)?.as_str()) {
+            let text = |k: &str| attrs.get(k).and_then(Value::as_str);
+            for s in INLINE.iter().filter_map(|k| text(k)) {
                 self.inline(s);
             }
             for cells in [attrs.get("header"), attrs.get("rows")]
@@ -484,19 +582,33 @@ impl Content {
             {
                 self.cells(cells);
             }
-            if let Some(h) = attrs.get("html").and_then(Value::as_str) {
+            if let Some(h) = text("html") {
                 self.inline(h);
             }
-            for v in TARGETS.iter().filter_map(|k| attrs.get(*k)) {
-                let t = match v {
-                    Value::String(s) if !s.is_empty() => s.clone(),
-                    Value::Number(n) => n.to_string(),
+            if let Some(alt) = text("alt") {
+                self.alts.push(plain(alt));
+            }
+            let embed = b.get("kind").and_then(Value::as_str) == Some("embed");
+            let medium = if embed { Kept::Embed } else { Kept::Medium };
+            let kinds: [(&str, MakeKept); 7] = [
+                ("href", Kept::Link),
+                ("url", medium),
+                ("src", medium),
+                ("cite", Kept::Source),
+                ("form_slug", Kept::Form),
+                ("pattern_id", Kept::Pattern),
+                ("code", Kept::Code),
+            ];
+            for (key, kind) in kinds {
+                let v = match attrs.get(key) {
+                    Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
+                    Some(Value::Number(n)) => n.to_string(),
                     _ => continue,
                 };
-                self.kept.insert(Kept::Target(t));
+                self.keep(kind(v));
             }
-            if let Some(code) = attrs.get("code").and_then(Value::as_str) {
-                self.kept.insert(Kept::Code(code.to_owned()));
+            if let Some(id) = attrs.get("mediaId").and_then(media_id) {
+                self.keep(Kept::Medium(format!("/api/v1/media/{id}/raw")));
             }
         }
         for child in b
@@ -519,56 +631,159 @@ impl Content {
     }
 
     fn inline(&mut self, html: &str) {
-        let (text, targets) = read_inline(html);
-        self.prose.push(text);
-        self.kept.extend(targets.into_iter().map(Kept::Target));
+        let read = read_inline(html);
+        self.prose.extend(read.passages);
+        self.alts.extend(read.alts);
+        for k in read.kept {
+            self.keep(k);
+        }
+    }
+
+    fn keep(&mut self, k: Kept) {
+        *self.kept.entry(k).or_default() += 1;
     }
 
     fn text(&self) -> String {
         self.prose.join("\n")
     }
 
-    /// Whether `marker` is anywhere in the prose or in a target, without regard to case.
-    fn mentions(&self, marker: &str) -> bool {
-        let m = marker.to_lowercase();
-        self.text().to_lowercase().contains(&m)
-            || self.kept.iter().any(|k| match k {
-                Kept::Target(t) | Kept::Code(t) => t.to_lowercase().contains(&m),
-            })
+    /// Whether `k` is here, or for a thing with an address, anything with that address.
+    fn names(&self, k: &Kept) -> bool {
+        self.kept.contains_key(k)
+            || k.address()
+                .is_some_and(|a| self.kept.keys().any(|o| o.address() == Some(a)))
+    }
+
+    /// Whether `marker` is here more often than in `before`. The raw strings show one in an attribute or a tag, the
+    /// prose one that tags cut in two.
+    fn adds(&self, before: &Self, marker: &str) -> bool {
+        let count = |texts: &[String]| texts.iter().map(|t| occurrences(t, marker)).sum::<usize>();
+        count(&self.raw) > count(&before.raw) || count(&self.prose) > count(&before.prose)
     }
 }
 
-/// The plain text of a fragment of inline HTML, and the `href` and `src` values of its tags. A `<` that opens no tag
-/// is text.
-fn read_inline(html: &str) -> (String, Vec<String>) {
-    let mut text = String::new();
-    let mut targets = Vec::new();
+/// A medium's id as text: `7` and `7.0` are one id.
+fn media_id(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+        Value::Number(n) => n
+            .as_u64()
+            .map(|n| n.to_string())
+            .or_else(|| n.as_f64().map(|n| n.to_string())),
+        _ => None,
+    }
+}
+
+/// How often `marker` is in `text`, as part of a word too, without regard to case or to the width of white space.
+fn occurrences(text: &str, marker: &str) -> usize {
+    let fold = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let marker = fold(marker);
+    if marker.is_empty() {
+        return 0;
+    }
+    fold(text).matches(&marker).count()
+}
+
+/// What a fragment of inline HTML says and points at.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Inline {
+    passages: Vec<String>,
+    alts: Vec<String>,
+    kept: Vec<Kept>,
+    /// The link being read, and whether it has shown anything to click on.
+    link: Option<(String, bool)>,
+}
+
+impl Inline {
+    fn text(&mut self, raw: &str) {
+        let t = plain(raw);
+        if let Some((_, shown)) = &mut self.link {
+            *shown |= t.chars().any(|c| !c.is_whitespace());
+        }
+        match self.passages.last_mut() {
+            Some(last) => last.push_str(&t),
+            None => self.passages.push(t),
+        }
+    }
+
+    fn close_link(&mut self) {
+        if let Some((address, true)) = self.link.take() {
+            self.kept.push(Kept::Link(address));
+        }
+    }
+
+    fn tag(&mut self, tag: &str) {
+        let closes = tag.starts_with("</");
+        let name: String = tag
+            .trim_start_matches(['<', '/'])
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        match name.as_str() {
+            "a" => {
+                // A link in a link ends the first, as a browser reads it.
+                self.close_link();
+                if !closes {
+                    self.link = tag_attr(tag, "href")
+                        .filter(|a| !a.trim().is_empty())
+                        .map(|a| (a, false));
+                }
+            }
+            "br" => self.text("\n"),
+            "img" | "video" | "audio" | "source" | "iframe" if !closes => {
+                if let Some(src) = tag_attr(tag, "src") {
+                    self.kept.push(Kept::Medium(src));
+                    if let Some((_, shown)) = &mut self.link {
+                        *shown = true;
+                    }
+                }
+                self.alts.extend(tag_attr(tag, "alt"));
+            }
+            _ => {}
+        }
+        if !INLINE_TAGS.contains(&name.as_str()) {
+            self.passages.push(String::new());
+        }
+    }
+}
+
+/// Reads a fragment of inline HTML: its passages, the links (an `a` with an address and something to click on) and the
+/// media. Comments are nothing, and a `<` that opens no tag is text.
+fn read_inline(html: &str) -> Inline {
+    let mut out = Inline::default();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
         let (before, from) = rest.split_at(at);
-        text.push_str(before);
+        out.text(before);
+        if let Some(comment) = from.strip_prefix("<!--") {
+            rest = comment.split_once("-->").map_or("", |(_, after)| after);
+            continue;
+        }
         let opens = from
             .chars()
             .nth(1)
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!');
+            .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'));
         let Some(len) = opens.then(|| tag_len(from)).flatten() else {
-            text.push('<');
+            out.text("<");
             rest = from.get(1..).unwrap_or_default();
             continue;
         };
         let (tag, after) = from.split_at(len);
-        if tag.to_ascii_lowercase().starts_with("<br") {
-            text.push('\n');
+        if !tag.starts_with("<!") && !tag.starts_with("<?") {
+            out.tag(tag);
         }
-        targets.extend(
-            ["href", "src"]
-                .iter()
-                .filter_map(|name| tag_attr(tag, name)),
-        );
         rest = after;
     }
-    text.push_str(rest);
-    (unescape(&text), targets)
+    out.text(rest);
+    out.close_link();
+    out.passages.retain(|p| !p.trim().is_empty());
+    out
 }
 
 /// The length of the tag `s` starts with, its `>` included; a `>` inside quotes does not end it.
@@ -611,20 +826,84 @@ fn tag_attr(tag: &str, name: &str) -> Option<String> {
             _ => v.split_at(v.find(char::is_whitespace).unwrap_or(v.len())),
         };
         if key.eq_ignore_ascii_case(name) {
-            return Some(unescape(value));
+            // An unknown name is left as it is: in an address it is a parameter, not a character.
+            return Some(unescape(value, |whole| whole.to_owned()));
         }
         rest = after;
     }
 }
 
-/// The entities an editor writes, as characters; `&amp;` last, so `&amp;lt;` stays `&lt;`.
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
+/// Text as a reader sees it: entities decoded (one that is not known parts two words) and the characters that show
+/// nothing, such as a soft hyphen, taken out.
+fn plain(s: &str) -> String {
+    let mut t = unescape(s, |_| " ".to_owned());
+    t.retain(|c| {
+        !matches!(
+            c,
+            '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+        )
+    });
+    t
+}
+
+/// `s` with its entities as characters, in one pass, so `&amp;lt;` is `&lt;`. `unknown` says what a name that is not in
+/// the list becomes.
+fn unescape(s: &str, unknown: impl Fn(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find('&') {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let name = from
+            .get(1..)
+            .and_then(|t| t.split_once(';'))
+            .map(|(name, _)| name)
+            .filter(|n| {
+                let n = n.strip_prefix('#').unwrap_or(n);
+                !n.is_empty() && n.len() <= 31 && n.chars().all(|c| c.is_ascii_alphanumeric())
+            });
+        let Some(name) = name else {
+            out.push('&');
+            rest = from.get(1..).unwrap_or_default();
+            continue;
+        };
+        let (whole, after) = from.split_at(name.len() + 2);
+        match entity(name) {
+            Some(c) => out.push(c),
+            None => out.push_str(&unknown(whole)),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The character of an entity, its `&` and `;` left out: numbers, and the names an editor or a model writes.
+fn entity(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16),
+            None => number.parse(),
+        };
+        return code.ok().and_then(char::from_u32);
+    }
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => ' ',
+        "rsquo" => '\u{2019}',
+        "lsquo" => '\u{2018}',
+        "rdquo" => '\u{201d}',
+        "ldquo" => '\u{201c}',
+        "mdash" => '\u{2014}',
+        "ndash" => '\u{2013}',
+        "hellip" => '\u{2026}',
+        "shy" => '\u{ad}',
+        _ => return None,
+    })
 }
 
 /// The words of `s`, in lower case: runs of letters and digits, with the apostrophes, hyphens, points and commas
@@ -659,23 +938,26 @@ fn has_phrase(text: &[String], phrase: &[String]) -> bool {
     !phrase.is_empty() && text.windows(phrase.len()).any(|w| w == phrase)
 }
 
-/// The sentences of one passage: cut after `.`, `!`, `?` before a space, and at line breaks.
+/// The sentences of one passage: cut after `.`, `!`, `?` (and the quotes and brackets that close after it) before a
+/// space, and at line breaks.
 fn sentences(s: &str) -> Vec<String> {
     let mut out = vec![String::new()];
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut stopped = false;
+    for c in s.chars() {
+        if c == '\n' || (stopped && c.is_whitespace()) {
+            out.push(String::new());
+        }
         if let Some(last) = out.last_mut() {
             last.push(c);
         }
-        let ends = matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|n| n.is_whitespace());
-        if ends || c == '\n' {
-            out.push(String::new());
-        }
+        let closes = matches!(c, '"' | '\'' | '\u{201d}' | '\u{2019}' | ')' | ']');
+        stopped = matches!(c, '.' | '!' | '?') || (stopped && closes);
     }
+    out.retain(|s| !s.trim().is_empty());
     out
 }
 
-/// The numbers of `s`, without their thousands commas.
+/// The numbers `s` writes in digits, without their thousands commas and leading zeros (`02` is `2`).
 fn numbers(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for w in words(s) {
@@ -684,12 +966,90 @@ fn numbers(s: &str) -> BTreeSet<String> {
             .split(|c: char| !(c.is_ascii_digit() || c == '.'))
         {
             let n = n.trim_matches('.');
-            if !n.is_empty() {
-                out.insert(n.to_owned());
+            if n.is_empty() {
+                continue;
             }
+            let short = n.trim_start_matches('0');
+            out.insert(if short.is_empty() || short.starts_with('.') {
+                format!("0{short}")
+            } else {
+                short.to_owned()
+            });
         }
     }
     out
+}
+
+/// The numbers `s` writes in words, as digits: `three`, `twenty-one`, `two hundred and fifty`, `second`.
+fn number_words(s: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    // The thousands that are done, and the part below them.
+    let mut open: Option<(u64, u64)> = None;
+    let mut end = |open: &mut Option<(u64, u64)>| {
+        if let Some((thousands, rest)) = open.take() {
+            out.insert((thousands.saturating_add(rest)).to_string());
+        }
+    };
+    for w in words(s).iter().flat_map(|w| w.split('-')) {
+        match (w, number_word(w)) {
+            ("hundred", _) => {
+                let (t, r) = open.unwrap_or((0, 0));
+                open = Some((t, r.max(1).saturating_mul(100)));
+            }
+            ("thousand", _) => {
+                let (_, r) = open.unwrap_or((0, 0));
+                open = Some((r.max(1).saturating_mul(1000), 0));
+            }
+            ("and", _) if open.is_some_and(|(t, r)| t > 0 || r >= 100) => {}
+            (_, Some(n)) => {
+                // `twenty one` and `hundred five` are one number, `nine two` is two.
+                let fits = open
+                    .is_some_and(|(_, r)| r % 100 == 0 || (r % 10 == 0 && r % 100 >= 20 && n < 10));
+                if !fits {
+                    end(&mut open);
+                }
+                let (t, r) = open.unwrap_or((0, 0));
+                open = Some((t, r.saturating_add(n)));
+            }
+            _ => end(&mut open),
+        }
+    }
+    end(&mut open);
+    out
+}
+
+/// The value of one number word below a hundred.
+fn number_word(w: &str) -> Option<u64> {
+    Some(match w {
+        "one" | "first" => 1,
+        "two" | "second" => 2,
+        "three" | "third" => 3,
+        "four" | "fourth" => 4,
+        "five" | "fifth" => 5,
+        "six" | "sixth" => 6,
+        "seven" | "seventh" => 7,
+        "eight" | "eighth" => 8,
+        "nine" | "ninth" => 9,
+        "ten" | "tenth" => 10,
+        "eleven" => 11,
+        "twelve" => 12,
+        "thirteen" => 13,
+        "fourteen" => 14,
+        "fifteen" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
+        "twenty" => 20,
+        "thirty" => 30,
+        "forty" => 40,
+        "fifty" => 50,
+        "sixty" => 60,
+        "seventy" => 70,
+        "eighty" => 80,
+        "ninety" => 90,
+        _ => return None,
+    })
 }
 
 /// How many words of `old` are in `new` in the same order (the longest common subsequence).
@@ -716,18 +1076,87 @@ fn is_block(v: &Value) -> bool {
 mod tests {
     use super::*;
 
+    fn links(html: &str) -> Vec<String> {
+        read_inline(html)
+            .kept
+            .iter()
+            .map(|k| k.value().to_owned())
+            .collect()
+    }
+
     #[test]
-    fn inline_html_gives_text_and_targets() {
-        let (text, targets) = read_inline(
-            "See <a title=\"a > b\" href='/x?a=1&amp;b=2'>the <b>guide</b></a>, 3 < 4 &amp; on<br>go",
+    fn inline_html_gives_text_and_links() {
+        let read = read_inline(
+            "See <a title=\"a > b\" href='/x?a=1&amp;b=2&#38;c=3'>the <b>guide</b></a>, 3 < 4 &amp; on<br>go",
         );
-        assert_eq!(text, "See the guide, 3 < 4 & on\ngo");
-        assert_eq!(targets, vec!["/x?a=1&b=2"]);
+        assert_eq!(read.passages, ["See the guide, 3 < 4 & on\ngo"]);
+        assert_eq!(read.kept, [Kept::Link("/x?a=1&b=2&c=3".into())]);
         assert_eq!(
-            read_inline("<a data-href=\"/no\">x</a>").1,
-            Vec::<String>::new()
+            read_inline("an open <a href=").passages,
+            ["an open <a href="]
         );
-        assert_eq!(read_inline("an open <a href=").0, "an open <a href=");
+    }
+
+    #[test]
+    fn only_an_anchor_with_something_to_click_is_a_link() {
+        for none in [
+            "<a data-href=\"/no\">x</a>",
+            "<!-- <a href=\"/no\">x</a> -->",
+            "<a href=\"/no\"></a>",
+            "<a href=\"/no\"> &shy;</a>x",
+            "<b href=\"/no\">x</b>",
+        ] {
+            assert_eq!(links(none), Vec::<String>::new(), "{none}");
+        }
+        assert_eq!(links("<a href=\"/a\">x <a href=\"/b\">y"), ["/a", "/b"]);
+        assert_eq!(
+            read_inline("<a href=\"/a\"><img src=\"/i.jpg\" alt=\"A pot\"></a>"),
+            Inline {
+                alts: vec!["A pot".into()],
+                kept: vec![Kept::Medium("/i.jpg".into()), Kept::Link("/a".into())],
+                ..Inline::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_block_tag_ends_a_passage_and_an_inline_tag_does_not() {
+        assert_eq!(
+            read_inline("<p>A ro<b>bust</b></p><p>solution</p><ul><li>one</li><li>two</li></ul>")
+                .passages,
+            ["A robust", "solution", "one", "two"]
+        );
+    }
+
+    #[test]
+    fn entities_are_characters_and_an_unknown_one_parts_words() {
+        assert_eq!(
+            plain("it&rsquo;s&#8212;a&#x2014;b &amp;lt; FREE&shy;POTS a&trade;b R&D;"),
+            "it\u{2019}s\u{2014}a\u{2014}b &lt; FREEPOTS a b R "
+        );
+        assert_eq!(
+            tag_attr("<a href=\"/a?x=1&copy;=2&y=3\">", "href").as_deref(),
+            Some("/a?x=1&copy;=2&y=3")
+        );
+    }
+
+    #[test]
+    fn number_words_are_read_as_one_number() {
+        let got = |s: &str| number_words(s).into_iter().collect::<Vec<_>>();
+        assert_eq!(got("nine until two, for three years"), ["2", "3", "9"]);
+        assert_eq!(got("twenty-one or twenty two"), ["21", "22"]);
+        assert_eq!(
+            got("two hundred and fifty people and one dog"),
+            ["1", "250"]
+        );
+        assert_eq!(got("three thousand four hundred"), ["3400"]);
+        assert_eq!(got("bread and butter"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_marker_is_counted_whatever_its_case_and_spacing() {
+        assert_eq!(occurrences("Buy\u{a0} NOW, buynow, buy now", "Buy Now"), 2);
+        assert_eq!(occurrences("text", " "), 0);
     }
 
     #[test]
@@ -751,10 +1180,10 @@ mod tests {
 
     #[test]
     fn numbers_ignore_thousands_commas_and_read_inside_words() {
-        let got: Vec<String> = numbers("1,200 people, 3.5 km, 30-day, v2. 7.")
+        let got: Vec<String> = numbers("1,200 people, 3.5 km, 30-day, v2. 7. At 02:00, 0.5")
             .into_iter()
             .collect();
-        assert_eq!(got, ["1200", "2", "3.5", "30", "7"]);
+        assert_eq!(got, ["0", "0.5", "1200", "2", "3.5", "30", "7"]);
     }
 
     #[test]
@@ -764,6 +1193,10 @@ mod tests {
             .map(|s| words(s).len())
             .collect();
         assert_eq!(n, [4, 3, 1]);
+        assert_eq!(
+            sentences("We say \"start small.\" If you can (or not.) Come").len(),
+            3
+        );
     }
 
     #[test]
