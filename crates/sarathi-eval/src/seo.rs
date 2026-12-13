@@ -584,6 +584,8 @@ fn same_inline(old: &Value, new: &Value, place: Place) -> bool {
 }
 
 /// `html` without its `<a>` and `</a>` tags; what they enclose stays.
+/// It takes them out of comments too, so it does not see one that an `<a x=-->` ends early. `read_html` does, and the links
+/// and the passages are compared through it.
 fn without_links(html: &str) -> String {
     let mut out = String::new();
     let mut rest = html;
