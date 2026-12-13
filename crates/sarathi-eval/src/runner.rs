@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
@@ -100,6 +101,12 @@ pub trait Acceptance {
     /// Whether `out` satisfies `brief`, and if not, whether it breaches a guard. A check that wraps another one passes
     /// its [`AcceptanceVerdict::Breach`] on.
     fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict;
+
+    /// For a site audit, how the report compares with the key, whatever the verdict; `out` is `None` when the run
+    /// failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn audit_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AuditScore> {
+        None
+    }
 }
 
 /// One arm: a name, a model, and the harness that runs it.
@@ -279,6 +286,7 @@ pub fn run_one(
         error: None,
         escalation: None,
         guard_breach: None,
+        audit: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -287,6 +295,7 @@ pub fn run_one(
                 AcceptanceVerdict::Missed => {}
                 AcceptanceVerdict::Breach(why) => rec.guard_breach = Some(why),
             }
+            rec.audit = acceptance.audit_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -295,6 +304,7 @@ pub fn run_one(
             rec.escalation = out.escalation.map(|e| *e);
         }
         Err(e) => {
+            rec.audit = acceptance.audit_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -685,6 +695,7 @@ mod tests {
             error: None,
             escalation: None,
             guard_breach: None,
+            audit: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -725,6 +736,7 @@ mod tests {
             error: None,
             escalation: None,
             guard_breach: None,
+            audit: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

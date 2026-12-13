@@ -43,7 +43,7 @@ unless a caller passes a live provider explicitly.
   `writing.rs` (`Content`, `read_html`). `Seo::validate` refuses a brief whose key and target do not agree.
 - `audit.rs`: site audits (brief set version 9) and the `AuditCheck` over the host-written `AuditReport` artifact: guards
   first, then every fix of a right finding, then recall and precision (`AuditScore`, which adds up over runs; one site is
-  too small to tell 90% from 80%). `Audit::validate` computes what code can find and refuses a key that differs. It
+  too small to tell 90% from 80%). `Acceptance::audit_score` puts the score into the run record, `arm_stats` adds it up. `Audit::validate` computes what code can find and refuses a key that differs. It
   compares blocks and links with `seo.rs` (`same_blocks` with `May`, `Image`, `pages_named`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.

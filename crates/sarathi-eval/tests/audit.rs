@@ -14,7 +14,11 @@ use sarathi_eval::audit::{
     Class, Finding, Fix, Rule,
 };
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
-use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
+use sarathi_eval::metrics::{Price, PriceTable, Purpose, RunRecord, arm_stats};
+use sarathi_eval::report::{Report, to_markdown};
+use sarathi_eval::runner::{
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, run_one,
+};
 use serde_json::{Value, json};
 
 const SET: &str = include_str!("../../../evals/vyasa/audit/briefs.jsonl");
@@ -674,4 +678,84 @@ fn the_rules_of_the_set_are_named_as_in_the_key() {
         .filter_map(|d| d.rule)
         .collect();
     assert_eq!(rules.len(), 4);
+}
+
+/// Answers run `n` with the `n`th artifact; a missing one is a failed run.
+struct Scripted(Vec<Option<String>>);
+
+impl Harness for Scripted {
+    fn run(&self, _: &Brief, _: &str, run: u32) -> Result<HarnessOutput, HarnessError> {
+        match &self.0[usize::try_from(run).unwrap()] {
+            Some(artifact) => Ok(HarnessOutput {
+                artifact: artifact.clone(),
+                ..HarnessOutput::default()
+            }),
+            None => Err(HarnessError::after("cut off", HarnessOutput::default())),
+        }
+    }
+}
+
+#[test]
+fn the_report_takes_recall_and_precision_over_every_run_of_the_arm() {
+    let mut noisy = all();
+    noisy.truncate(6);
+    noisy.push(finding(json!({"class": "orphan", "page": "shop"})));
+    // A wrong fix fails the run, but its findings are right.
+    let mut wrong_fix = all();
+    wrong_fix[ALT].fix = Some(Fix {
+        post: post("mug"),
+        errors: Vec::new(),
+    });
+    let harness = Scripted(vec![
+        Some(output(noisy).artifact),
+        Some(output(wrong_fix).artifact),
+        Some("no JSON".into()),
+        None,
+    ]);
+    let arm = Arm {
+        name: "new.strong".into(),
+        slot: "strong".into(),
+        model: "m".into(),
+        harness: &harness,
+    };
+    let runs: Vec<RunRecord> = (0..4)
+        .map(|n| run_one(&brief(), &arm, &AuditCheck, n, Purpose::Measure))
+        .collect();
+    assert!(runs.iter().all(|r| !r.accepted));
+    let written = serde_json::to_string(&runs[1]).unwrap();
+    assert_eq!(
+        serde_json::from_str::<RunRecord>(&written).unwrap(),
+        runs[1]
+    );
+
+    let price = Price {
+        input: 0,
+        output: 0,
+        cached_input: 0,
+        cache_write: None,
+    };
+    let prices = PriceTable {
+        models: BTreeMap::from([("m".into(), price)]),
+    };
+    let stats = arm_stats("new.strong", &runs, &prices).unwrap();
+    let want = AuditScore {
+        planted: 28,
+        reported: 14,
+        matched: 13,
+        fixable: 10,
+        fixed: 1,
+    };
+    assert_eq!(stats.audit, Some(want));
+    let report = Report {
+        date: "2026-12-13".into(),
+        arms: vec![stats],
+        categories: Vec::new(),
+        prices,
+        kill_line: None,
+        stopped: Vec::new(),
+        deviations: 0,
+    };
+    let text = to_markdown(&report);
+    let line = "- new.strong audits: found 13 of 28 defects (recall 46.4%) with 14 findings (precision 92.9%); 1 of 10";
+    assert!(text.contains(line), "{text}");
 }

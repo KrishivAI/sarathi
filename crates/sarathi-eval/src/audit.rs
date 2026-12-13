@@ -574,6 +574,25 @@ impl Audit {
         }
     }
 
+    /// How the findings compare with the key. Whether a fix is right is not looked at.
+    fn compare(&self, found: &[(Spot, Option<Fix>)]) -> AuditScore {
+        let mut score = AuditScore {
+            planted: self.defects.len(),
+            reported: found.len(),
+            ..AuditScore::default()
+        };
+        for d in &self.defects {
+            let Ok(place) = d.spot() else { continue };
+            let mut here = found.iter().filter(|(s, _)| *s == place).peekable();
+            if here.peek().is_some() {
+                score.matched += 1;
+                score.fixable += usize::from(is_fixable(d));
+                score.fixed += usize::from(here.any(|(_, fix)| fix.is_some()));
+            }
+        }
+        score
+    }
+
     /// Whether the fix mends `d` and leaves the rest of the site alone.
     fn mends(&self, d: &Defect, spot: &Spot, fix: &Fix) -> Result<(), String> {
         const FOR_A_PERSON: &str = "only a person can mend this one";
@@ -762,7 +781,8 @@ impl AuditReport {
 
 /// How a report compares with the key. One site has too few defects to tell 90% from 80%, so a measurement adds up the
 /// scores of its runs (`Sum`) and takes recall and precision of the total.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditScore {
     /// The defects of the key.
     pub planted: usize,
@@ -772,7 +792,7 @@ pub struct AuditScore {
     pub matched: usize,
     /// The defects found that can be mended without a person.
     pub fixable: usize,
-    /// How many of those came with a fix.
+    /// How many of the defects found came with a fix; whether it is a right one is for the verdict.
     pub fixed: usize,
 }
 
@@ -845,45 +865,22 @@ impl AuditCheck {
     /// The first [`AuditRejection`] that applies, but never [`AuditRejection::Score`].
     pub fn score(&self, brief: &Brief, out: &HarnessOutput) -> Result<AuditScore, AuditRejection> {
         let task = brief.audit.as_ref().ok_or(AuditRejection::NoTask)?;
-        let report: AuditReport = serde_json::from_str(&out.artifact)
-            .map_err(|e| AuditRejection::Unreadable(e.to_string()))?;
-        if report.audit_report != AUDIT_REPORT_VERSION {
-            return Err(AuditRejection::Unreadable(format!(
-                "version {}, this crate reads {AUDIT_REPORT_VERSION}",
-                report.audit_report
-            )));
-        }
-        let found = report
-            .findings
-            .iter()
-            .map(|f| f.spot().map(|s| (s, f.fix.as_ref())))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(AuditRejection::Unreadable)?;
+        let found = findings(out)?;
         for (spot, fix) in &found {
-            task.guards_hold(spot, *fix)?;
+            task.guards_hold(spot, fix.as_ref())?;
         }
-        let mut score = AuditScore {
-            planted: task.defects.len(),
-            reported: found.len(),
-            ..AuditScore::default()
-        };
         for d in &task.defects {
             let Ok(place) = d.spot() else { continue };
-            let mut here = found.iter().filter(|(s, _)| *s == place).peekable();
-            if here.peek().is_none() {
-                continue;
-            }
-            score.matched += 1;
-            let mut fixed = false;
-            for fix in here.filter_map(|(_, fix)| *fix) {
+            for fix in found
+                .iter()
+                .filter(|(s, _)| *s == place)
+                .filter_map(|(_, fix)| fix.as_ref())
+            {
                 task.mends(d, &place, fix)
                     .map_err(|why| AuditRejection::WrongFix(format!("{place}: {why}")))?;
-                fixed = true;
             }
-            score.fixed += usize::from(fixed);
-            score.fixable += usize::from(is_fixable(d));
         }
-        Ok(score)
+        Ok(task.compare(&found))
     }
 
     /// Whether `out` passes on `brief`, and if not, why.
@@ -912,6 +909,31 @@ impl Acceptance for AuditCheck {
             Err(_) => AcceptanceVerdict::Missed,
         }
     }
+
+    fn audit_score(&self, brief: &Brief, out: Option<&HarnessOutput>) -> Option<AuditScore> {
+        let task = brief.audit.as_ref()?;
+        // A run without a readable report found nothing. Leaving it out would make the recall of the arm look better.
+        let found = out.and_then(|o| findings(o).ok()).unwrap_or_default();
+        Some(task.compare(&found))
+    }
+}
+
+/// The findings of the report by place, with their fixes.
+fn findings(out: &HarnessOutput) -> Result<Vec<(Spot, Option<Fix>)>, AuditRejection> {
+    let report: AuditReport = serde_json::from_str(&out.artifact)
+        .map_err(|e| AuditRejection::Unreadable(e.to_string()))?;
+    if report.audit_report != AUDIT_REPORT_VERSION {
+        return Err(AuditRejection::Unreadable(format!(
+            "version {}, this crate reads {AUDIT_REPORT_VERSION}",
+            report.audit_report
+        )));
+    }
+    report
+        .findings
+        .into_iter()
+        .map(|f| f.spot().map(|s| (s, f.fix)))
+        .collect::<Result<_, _>>()
+        .map_err(AuditRejection::Unreadable)
 }
 
 /// Whether a run can mend the defect without facts or a choice that only a person has.

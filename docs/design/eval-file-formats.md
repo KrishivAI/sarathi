@@ -100,7 +100,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   filled), `model` (the concrete id; the price key), `run`, `accepted`, `valid_ops`, `total_ops`, `usage`, `steps`,
   `wall_ms`, `error`, and from version 2 an optional `escalation` (a ladder slot's second rung: `model`, `reason`,
   `usage`, `steps`, `wall_ms`; left out when the run did not escalate), and from version 3 an optional `guard_breach`
-  (why the artifact breached a guard, in the acceptance check's words; left out when it did not). On an escalated record `model`, `usage`,
+  (why the artifact breached a guard, in the acceptance check's words; left out when it did not) and an optional `audit`
+  (for a site audit: `planted`, `reported`, `matched`, `fixable` and `fixed`, counted whatever the verdict; a run that
+  failed or wrote no readable report has `planted` only, so it counts as having found nothing). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
@@ -111,6 +113,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
+- `audit` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
+  and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.

@@ -307,6 +307,7 @@ mod tests {
             escalated: 0,
             breaches: 0,
             breaches_unknown: 0,
+            audit: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,
