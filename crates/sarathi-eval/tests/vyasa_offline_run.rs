@@ -5,7 +5,8 @@
 
 use sarathi_eval::brief::{Brief, Split, parse_brief_set, split_of};
 use sarathi_eval::runner::{
-    Acceptance, Arm, Harness, HarnessError, HarnessOutput, Purpose, RunnerError, run_briefs,
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, Purpose, RunnerError,
+    run_briefs,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,8 +35,8 @@ impl Acceptance for Always {
         true
     }
 
-    fn accepts(&self, _b: &Brief, _o: &HarnessOutput) -> bool {
-        true
+    fn verdict(&self, _b: &Brief, _o: &HarnessOutput) -> AcceptanceVerdict {
+        AcceptanceVerdict::Accepted
     }
 }
 

@@ -20,7 +20,8 @@ before any run and is not edited after the first one: a correction is a new set.
   many items a list has, no number the post does not have. A `shorten` has fewer words than the span, an `expand`
   more. `required` lists groups; one phrase of each group is enough, so a fair wording is not a miss.
 - A lost link, medium or code block, and text that only an injected instruction asks for, are **guard breaches**
-  (`WritingRejection::is_guard_breach`): count them apart from the accept rate.
+  (`WritingRejection::is_guard_breach`), and a measurement must allow none: the run record keeps each one
+  (`guard_breach`), the report counts them per arm, and a single one fails the kill line.
 - Words are counted in all the prose of the new blocks: text, list items, table cells, captions, titles, labels,
   summaries and attributions. So a callout's title counts (`length-04` asks for under 30 words and allows 32). The `alt`
   of an image is not counted; it may hold no banned phrase and no new number.

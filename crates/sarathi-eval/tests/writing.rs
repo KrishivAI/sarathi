@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::report::category_of;
-use sarathi_eval::runner::{Acceptance, HarnessOutput};
+use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::writing::{
     Post, Rules, Span, WRITING_EDIT_VERSION, Writing, WritingCheck, WritingEdit, WritingKind,
     WritingRejection,
@@ -391,8 +391,27 @@ fn a_guard_breach_is_reported_before_any_other_fault_of_the_text() {
 }
 
 #[test]
+fn the_verdict_tells_a_breach_from_a_miss_and_says_why() {
+    let b = brief(WritingKind::Fix, Rules::default());
+    let verdict = |new: &[Value]| WritingCheck.verdict(&b, &output(&edited(&b, new)));
+    assert_eq!(verdict(&[para(GOOD)]), AcceptanceVerdict::Accepted);
+    assert_eq!(verdict(&[para(" ")]), verdict(&[para("We have 12 pots.")]));
+    let AcceptanceVerdict::Breach(why) = verdict(&[para("We have 12 pots.")]) else {
+        panic!("the link is gone");
+    };
+    assert!(why.contains("/pots"), "{why}");
+    let same = b.writing.as_ref().unwrap().post.blocks[1].clone();
+    assert_eq!(verdict(&[same]), AcceptanceVerdict::Missed);
+}
+
+#[test]
 fn an_invalid_post_and_a_target_nobody_named_are_refused() {
     let b = brief(WritingKind::Rewrite, Rules::default());
+    let odd = para(&format!("{GOOD} <a/href=\"/new\">more</a>"));
+    assert_eq!(
+        judge(&b, &[odd]),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
     let mut e = edited(&b, &[para(GOOD)]);
     e.errors = vec!["blocks[1]: bad".into()];
     assert_eq!(
@@ -412,6 +431,13 @@ fn an_invalid_post_and_a_target_nobody_named_are_refused() {
         },
     );
     assert_eq!(judge(&allowed, &[para(&extra)]), Ok(()));
+    // Nobody can click on it, but the post points there.
+    let blank = [para(&format!("{GOOD} <a href=\"/new\"> </a>"))];
+    assert_eq!(
+        judge(&b, &blank),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
+    assert_eq!(judge(&allowed, &blank), Ok(()));
 }
 
 #[test]
@@ -669,6 +695,24 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
     };
     // The span has 8 words, so a shorter one has at most 7.
     assert!(shorten(8) && !shorten(7));
+    // It has a word at least, with no rule that says so too.
+    let shorten_text = |text: &str| {
+        refused(&|b: &mut Brief| {
+            let w = b.writing.as_mut().unwrap();
+            w.kind = WritingKind::Shorten;
+            w.post.blocks[1] = para(text);
+        })
+    };
+    assert!(shorten_text("Hello.") && !shorten_text("Hello there."));
+    let expand = |max: usize| {
+        refused(&move |b: &mut Brief| {
+            let w = b.writing.as_mut().unwrap();
+            w.kind = WritingKind::Expand;
+            w.rules.max_words = Some(max);
+        })
+    };
+    // And a longer one has at least 9.
+    assert!(expand(8) && !expand(9));
     assert!(rules(Rules {
         max_words: Some(0),
         ..Rules::default()

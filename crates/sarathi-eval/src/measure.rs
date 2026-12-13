@@ -10,7 +10,7 @@
 //! its first group) is left out of the kill line with a note, since there is nothing to judge.
 
 use crate::config::{CappedRun, RunConfig};
-use crate::killline::{ArmPair, Tolerance, evaluate};
+use crate::killline::{ArmPair, Tolerance, evaluate, guard};
 use crate::metrics::{ArmStats, MetricsError, arm_stats};
 use crate::report::Report;
 
@@ -51,8 +51,8 @@ pub enum MeasureError {
 /// The report of `run`, made under `config`: one stats entry per arm (slots in configuration order, harnesses in
 /// configuration order within a slot), the stopped slots, and, with `judging`, the kill line.
 ///
-/// Without `judging` the kill line is left out (one harness measured, or a run that is not judged, such as the smoke
-/// run).
+/// Without `judging` (one harness measured, or a run that is not judged, such as the smoke run) the kill line is left
+/// out, unless a run breached a guard: that fails it with no rule stated ([`guard`]).
 ///
 /// # Errors
 /// [`MeasureError::Metrics`] if a record cannot be priced or an arm mixes purposes; [`MeasureError::Judging`] if the
@@ -79,7 +79,7 @@ pub fn report(
             )?);
         }
     }
-    let kill_line = judging.map(|j| {
+    let judged = judging.map(|j| {
         let find = |harness: &str, slot: &str| -> Option<&ArmStats> {
             let name = RunConfig::arm_name(harness, slot);
             arms.iter().find(|a| a.arm == name)
@@ -122,7 +122,7 @@ pub fn report(
     Ok(Report {
         date: date.to_owned(),
         prices,
-        kill_line,
+        kill_line: judged.or_else(|| guard(&arms)),
         deviations,
         stopped: run.stopped_slots(),
         categories: crate::report::categories(&arms),

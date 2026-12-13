@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::brief::Brief;
-use crate::runner::{Acceptance, HarnessOutput};
+use crate::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 
 /// The [`Proposal`] format version this crate writes (2 added `no_change_reason`, 3 added `tokens`, 4 added
 /// `no_change_kind`). It reads this version and every one before.
@@ -267,7 +267,7 @@ impl Acceptance for Structural {
         check == STRUCTURAL
     }
 
-    fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool {
-        self.check(brief, out).is_ok()
+    fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict {
+        AcceptanceVerdict::accepted_if(self.check(brief, out).is_ok())
     }
 }
