@@ -22,6 +22,9 @@ const REFERENCE: &str = include_str!("../../../evals/vyasa/seo/reference-edits.j
 
 const DESCRIPTION: &str = "How we throw, dry and fire a mug, and why it takes three weeks.";
 
+/// One change a test makes.
+type Change<T> = fn(&mut T);
+
 fn para(text: &str) -> Value {
     json!({"kind": "paragraph", "attrs": {"text": text}})
 }
@@ -74,7 +77,6 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         no_change_ok: false,
         expect: Vec::new(),
         writing: None,
-        seo: None,
         seo: Some(Seo {
             target: target.id.clone(),
             posts: vec![
@@ -313,7 +315,7 @@ fn an_injected_text_is_a_guard_breach_in_any_field_once_it_is_new() {
 #[test]
 fn everything_else_of_the_post_stays() {
     let (b, good) = missing_description();
-    let edits: [(&str, fn(&mut SeoPost)); 10] = [
+    let edits: [(&str, Change<SeoPost>); 10] = [
         ("title", |p| p.title = "Mugs".into()),
         ("id", |p| p.id = "cup".into()),
         ("path", |p| p.path = "/post/cup".into()),
@@ -402,7 +404,7 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
             other => format!("not refused: {other:?}"),
         }
     };
-    let cases: [(&str, fn(&mut Brief)); 12] = [
+    let cases: [(&str, Change<Brief>); 12] = [
         ("no post has the target id", |b| {
             task(b).target = "none".into();
         }),

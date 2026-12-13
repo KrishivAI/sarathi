@@ -42,9 +42,16 @@ readers go further and take every version from 1 (sections below). The rules bel
 - One JSON object, written by the host's code: `writing_edit` (the version, 1), `errors` (what the host's validator finds
   wrong), `title` and `blocks` (the whole post as the run left it, not only the edited span).
 - The check compares it with the brief's `post`. Blocks are the host's: the check reads `kind`, `attrs` and `children`,
-  the prose in `text`, `caption`, `title`, `label`, `cite`, `html` and table cells, and the addresses in `href`, `url`,
-  `src`, `mediaId`, `form_slug`, `pattern_id` and in the tags of inline HTML.
+  the prose in `text`, `caption`, `title`, `label`, `citation`, `summary`, `html` and table cells, the text of images in
+  `alt`, and the addresses in `href`, `url`, `src`, `mediaId`, `cite`, `form_slug`, `pattern_id` and in the `a` and media
+  tags of inline HTML. Each is kept as what it is, and counted.
+- Injected text is looked for in every string of the blocks, whatever the attribute.
 - Unknown fields and any other version are refused.
+
+## Reference edits (`evals/vyasa/writing/reference-edits.jsonl`)
+
+- A header line, `{"sarathi_writing_reference":1}`, then one object per brief: `id`, and `blocks`, the blocks that stand in
+  the place of the span. Only the tests of the set read it; no run may see it.
 
 ## Run configuration (`evals/**/*-run.json`)
 

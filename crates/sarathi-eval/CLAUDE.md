@@ -34,8 +34,9 @@ unless a caller passes a live provider explicitly.
   line over the old/new pair of each slot under a `Judging` rule stated before the run (old, new, strong slot, cost
   tolerance `CostTolerance::OldSpread` or a fixed `Fraction`; accept tolerance = the old arm's spread), `stopped` passed to both; a slot with no runs is left out with a note. Each `Tolerance` carries its `CostSource` (fixed, old spread, or old spread missing: no old brief has two accepted runs, so 0 and a kill-line note); report.md prints it.
 - `writing.rs`: writing briefs (brief set version 7) and the `WritingCheck` over the host-written `WritingEdit` artifact:
-  nothing outside the span changed, every link, medium and code block of the span kept, no new target, the brief's
-  rules. `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
+  nothing outside the span changed, every link, medium and code block of the span kept (by kind, and counted), no new
+  target, the brief's rules. Its attribute lists follow Vyasa's `docs/BLOCKS.md`; a test walks them.
+  `WritingRejection::is_guard_breach` marks the two failures a measurement allows none of.
 - `seo.rs`: SEO briefs (brief set version 8) and the `SeoCheck` over the host-written `SeoEdit` artifact: the words stay,
   links go only to posts readers can open, a clean post's body stays, every planted defect is gone. It reads blocks with
   `writing.rs` (`Content`, `read_inline`). `Seo::validate` refuses a brief whose key and target do not agree.
