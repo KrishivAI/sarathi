@@ -14,11 +14,11 @@ import json
 import sys
 
 import audit_lib
-from audit_sites import garden
+from audit_sites import cafe, garden
 
 ARMS = ["strong", "cheap-tools", "fallback-no-tools"]
 REQUEST = "Audit this site. List what is wrong, with the page and the block, and give a fix where you can."
-SITES = [("garden-01", "measurement", garden)]
+SITES = [("cafe-01", "tuning", cafe), ("garden-01", "measurement", garden)]
 
 
 def stats(id_, plan):

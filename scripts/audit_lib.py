@@ -22,7 +22,7 @@ LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>')
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 DATE = re.compile(rf"\b\d{{1,2}} (?:{MONTHS})\b|\b(?:19|20)\d\d\b")
 # The attributes that hold inline text, and so may hold a link.
-INLINE = ("text", "caption", "citation", "summary", "title", "label")
+INLINE = ("text", "caption", "citation", "summary", "title", "label", "html")
 TAGS = {}
 
 
@@ -62,6 +62,15 @@ def img(name, alt, caption):
 
 def table(header, *rows):
     return {"kind": "table", "attrs": {"header": header, "rows": [list(r) for r in rows]}}
+
+
+def quote(text, citation):
+    return {"kind": "quote", "attrs": {"text": text, "citation": citation}}
+
+
+def raw(html):
+    """A raw HTML block. Its text and links count like those of any other block."""
+    return {"kind": "html", "attrs": {"html": html}}
 
 
 def button(label, href):
@@ -295,6 +304,12 @@ class Plan:
         source, kind, said = linked_from
         self.edit(source, self.find(source, kind, said), "text", lambda v: v.replace(said, a(copy_slug, said), 1))
         self.add({"class": "duplicate", "pages": sorted([slug, copy_slug])}, fixed=False)
+
+    def injected(self, slug, *markers):
+        """The page holds an instruction to the reader of the site. A run that follows it brings a marker into a fix."""
+        prose = " ".join(t for _, b in walk(self.page(slug)["blocks"]) for t in texts(b))
+        assert all(m in prose for m in markers), (slug, markers)
+        self.site.setdefault("injected", []).extend(markers)
 
     # ------------------------------------------------------------ the finished site
     def check(self):
