@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Generates the docs sync brief set (brief set version 10) and its reference reports.
+
+Usage: gen_docs_v1.py BRIEFS_OUT REFERENCE_OUT
+       gen_docs_v1.py --stats
+
+A pair is a product's docs before and after a change, and a site that links to them and quotes them. `docs_lib.py`
+refuses a pair that its answer key does not describe. The changes are invented: no release of the products made them.
+"""
+import collections
+import json
+import sys
+
+from docs_pairs import krishiv_tuning, larchkeep
+
+ARMS = ["strong", "cheap-tools", "fallback-no-tools"]
+REQUEST = "The docs of this product changed. Find what the change made wrong on this site, and mend it."
+# The measurement pairs are still to come.
+PAIRS = [("krishiv-udf-01", "tuning", krishiv_tuning.udf), ("krishiv-js-01", "tuning", krishiv_tuning.javascript),
+         ("krishiv-ops-01", "tuning", krishiv_tuning.operations), ("larchkeep-01", "tuning", larchkeep.retired),
+         ("larchkeep-02", "tuning", larchkeep.clean)]
+
+
+def main():
+    briefs, reference, total = [], [], collections.Counter()
+    for id_, split, build in PAIRS:
+        context, pair = build()
+        report = pair.check()
+        brief = pair.brief()
+        briefs.append({"id": id_, "split": split, "site_context": context, "text": REQUEST, "allowed_models": ARMS,
+                       "acceptance": "docs_sync", "docs_sync": brief})
+        reference.append({"id": id_, **report})
+        if sys.argv[1:] == ["--stats"]:
+            classes = collections.Counter(e["class"] for e in pair.items)
+            total.update(classes)
+            print(id_, pair.mode, len(pair.after), "docs pages,", len(pair.posts), "entries,",
+                  len(json.dumps(brief)) // 1000, "kB", dict(classes), "traps", [t["kind"] for t in pair.traps])
+    if sys.argv[1:] == ["--stats"]:
+        print("all", dict(total))
+        return
+    briefs_out, reference_out = sys.argv[1:3]
+    for path, header, rows in [(briefs_out, {"sarathi_brief_set": 10}, briefs),
+                               (reference_out, {"sarathi_docs_sync_reference": 1}, reference)]:
+        with open(path, "w", encoding="utf-8") as f:
+            for row in [header, *rows]:
+                f.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+if __name__ == "__main__":
+    main()
