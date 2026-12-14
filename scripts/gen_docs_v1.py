@@ -12,18 +12,22 @@ import collections
 import json
 import sys
 
-from docs_pairs import krishiv_measured, krishiv_tuning, larchkeep
+from docs_pairs import krishiv_measured, krishiv_measured_more, krishiv_tuning, larchkeep
 
 ARMS = ["strong", "cheap-tools", "fallback-no-tools"]
 REQUEST = "The docs of this product changed. Find what the change made wrong on this site, and mend it."
-# Eleven measurement pairs are still to come: four on Krishiv, two on Vyasa and five on invented products.
+# Seven measurement pairs are still to come: two on Vyasa and five on invented products.
 PAIRS = [("krishiv-udf-01", "tuning", krishiv_tuning.udf), ("krishiv-js-01", "tuning", krishiv_tuning.javascript),
          ("krishiv-ops-01", "tuning", krishiv_tuning.operations), ("larchkeep-01", "tuning", larchkeep.retired),
          ("larchkeep-02", "tuning", larchkeep.clean),
          ("krishiv-server-01", "measurement", krishiv_measured.server),
          ("krishiv-delta-01", "measurement", krishiv_measured.delta),
          ("krishiv-queries-01", "measurement", krishiv_measured.queries),
-         ("krishiv-container-01", "measurement", krishiv_measured.container)]
+         ("krishiv-container-01", "measurement", krishiv_measured.container),
+         ("krishiv-files-01", "measurement", krishiv_measured_more.files),
+         ("krishiv-watching-01", "measurement", krishiv_measured_more.watching),
+         ("krishiv-catalogs-01", "measurement", krishiv_measured_more.catalogs),
+         ("krishiv-untouched-01", "measurement", krishiv_measured_more.untouched)]
 
 
 def main():
