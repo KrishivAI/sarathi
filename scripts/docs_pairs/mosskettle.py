@@ -127,8 +127,7 @@ def replaced():
              raw(f"<p>Empty the pipes first. The rest is in {link('1-6', 'guides/frost', 'the page on frost')}.</p>")),
         post("rain-in-a-barrel", "Rain in a barrel", "Nine barrels, to be exact.", "2026-07-08",
              p("The roof gives us more water than the tap does, and it sends no bill."),
-             p(f"Two people and a ladder put the float in the last barrel. They followed "
-               f"{link('1-6', 'guides/tanks', 'the page on tanks')}.")),
+             p("Two people and a ladder put the float in the last barrel. The ladder has been returned.")),
         post("who-closes-the-valves", "Who closes the valves at night?", "Nobody has to get up.", "2026-10-21",
              p("New volunteers ask this in their first autumn."),
              p(f"Leave <code>{guard}</code> on and go home. The valves stay shut when it is cold."),
@@ -156,10 +155,11 @@ def replaced():
                      p(f"<code>{guard}</code> is on unless you turn it off."), type_="page")),
     ]
     menus = [{"label": "Home", "path": "/"}, {"label": "About", "path": "/about"},
-             {"label": "Watering", "path": "/docs/mosskettle/1-6/guides/schedules"}]
+             {"label": "Watering", "path": "/docs/mosskettle/1-6/guides/schedules"},
+             {"label": "The barrels", "path": "/docs/mosskettle/1-6/guides/tanks"}]
     pair = Pair("mosskettle", "replace", "1-6", "1-6", docs(), changes, posts, menus)
     pair.link("the-first-cold-night", "/docs/mosskettle/1-6/guides/frost", "/docs/mosskettle/1-6/guides/cold-nights")
-    pair.link("rain-in-a-barrel", "/docs/mosskettle/1-6/guides/tanks")
+    pair.menu("/docs/mosskettle/1-6/guides/tanks")
     pair.words("old_name", "who-closes-the-valves", guard, guard, "shut_near_freezing")
     pair.words("old_value", "be-patient-with-the-screen", "every 10 minutes", "10", "4")
     pair.words("old_quote", "spring-cleaning", pins, pins, changes[-1].new)

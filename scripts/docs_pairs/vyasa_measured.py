@@ -113,8 +113,7 @@ def choir():
                  "is not.</p>")),
         post("the-page-was-slow", "Was the page slow, or were you early?", "Ticket day, measured.", "2026-09-14",
              p("At nine o'clock four hundred people pressed the same button."),
-             p(f"We compared our evening with {link(old, speed, 'the numbers that the makers measured')} and were "
-               "content.")),
+             p("The page took two seconds. The people who pressed it twice took longer.")),
         post("a-key-of-ones-own", "A key of one's own", "Why the assistant does not borrow Ingrid's.", "2026-09-21",
              p("Everybody who writes here has a key, and so has the assistant."),
              p(f"Its key stands in <code>{key}</code> on the computer in the vestry, and nowhere else."),
@@ -143,11 +142,12 @@ def choir():
                      p(f"Put the key in <code>{key}</code> and the address in <code>VYASA_URL</code>."), type_="page")),
     ]
     menus = [{"label": "Home", "path": "/"}, {"label": "About", "path": "/about"},
-             {"label": "For our editors", "path": f"/docs/vyasa/{old}/THEMES"}]
+             {"label": "For our editors", "path": f"/docs/vyasa/{old}/THEMES"},
+             {"label": "How fast this site is", "path": f"/docs/vyasa/{old}/{speed}"}]
     pair = Pair("vyasa", "replace", old, old, pages, changes, posts, menus)
     pair.link("sing-with-us", f"/docs/vyasa/{old}/{forms}", f"/docs/vyasa/{old}/BUILD-A-FORM")
     pair.link("a-helper-for-the-programme", f"/docs/vyasa/{old}/{mcp}", f"/docs/vyasa/{old}/ASSISTANTS")
-    pair.link("the-page-was-slow", f"/docs/vyasa/{old}/{speed}")
+    pair.menu(f"/docs/vyasa/{old}/{speed}")
     pair.words("old_name", "a-key-of-ones-own", key, key, "VYASA_ACCESS_KEY")
     pair.words("removed_name", "reading-the-log", log, log)
     pair.trap("redirected_link", "from-the-old-site", imports)
