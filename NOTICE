@@ -45,5 +45,6 @@ Krishiv (https://github.com/KrishivAI/krishiv-engine), Copyright 2026 The Krishi
 pages at 4339f2288db450e34987610b39cd2317c3eb7041, changed and shortened, in evals/vyasa/docs-sync/sources/krishiv.jsonl.
 Vyasa, as above: 20 documentation pages at bb3681edbae1bef808beee2914110c0815ae8da6, changed and shortened, in
 evals/vyasa/docs-sync/sources/vyasa.jsonl.
+evals/vyasa/docs-sync/briefs.jsonl holds some of these pages again, with invented changes.
 
 Code copied from any other project adds its notice here.

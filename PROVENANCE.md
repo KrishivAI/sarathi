@@ -90,6 +90,9 @@ Sarathi crate, and none is in a published package.
 Changes: Markdown to block documents, long pages cut, links outside the set dropped (the `README.md` there has the list).
 The field `from` of each page names its file.
 
+`scripts/gen_docs_v1.py` puts some of these pages into `evals/vyasa/docs-sync/briefs.jsonl`, as they are and with invented
+changes (a page moved or gone, another name, value or sentence). No release of the two projects made these changes.
+
 ## Rules
 
 - Code copied from any other project adds a row here and an entry in `NOTICE`.
