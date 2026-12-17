@@ -39,6 +39,7 @@ fn brief(no_change_ok: bool) -> Brief {
         no_change_ok,
         expect: Vec::new(),
         writing: None,
+        seo: None,
     }
 }
 

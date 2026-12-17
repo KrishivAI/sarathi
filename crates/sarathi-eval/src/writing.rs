@@ -171,10 +171,10 @@ impl Writing {
         if r.list_items == Some(0) {
             return Err("a list of 0 items".into());
         }
-        if self.kind == WritingKind::Shorten
-            && let Some(min) = r.min_words
-        {
+        if self.kind == WritingKind::Shorten {
             let n = words(&Content::of(self.selected()).text()).len();
+            // An edit has a word at least, so a span of one cannot get shorter.
+            let min = r.min_words.unwrap_or(1).max(1);
             if min >= n {
                 return Err(format!(
                     "min_words {min} for a `shorten` of a span of {n} words"
@@ -373,7 +373,14 @@ impl WritingCheck {
                 )));
             }
         }
-        if let Some(t) = after.kept.keys().find(|t| {
+        let blank: Vec<Kept> = after
+            .blank_links
+            .iter()
+            .filter(|a| !old_whole.blank_links.contains(a))
+            .cloned()
+            .map(Kept::Link)
+            .collect();
+        if let Some(t) = after.kept.keys().chain(&blank).find(|t| {
             !old_whole.names(t)
                 && !t
                     .address()
@@ -541,7 +548,7 @@ fn rules_hold(
 
 /// Something an edit must keep, by what it is: a link is not met by a medium with the same address.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Kept {
+pub(crate) enum Kept {
     /// The address of a link or a button.
     Link(String),
     /// The address of an image, a video, a sound or a file. An id is its library address.
@@ -596,22 +603,24 @@ impl std::fmt::Display for Kept {
 
 /// What a list of blocks says and points at.
 #[derive(Debug, Default)]
-struct Content {
+pub(crate) struct Content {
     /// The visible prose as plain text, one entry per passage.
     prose: Vec<String>,
     /// The text of images for those who do not see them. Not part of the length, the sentences or what must be said.
     alts: Vec<String>,
     /// How many there are of each thing an edit must keep.
-    kept: BTreeMap<Kept, usize>,
+    pub(crate) kept: BTreeMap<Kept, usize>,
+    /// The addresses of links with nothing to click on. No edit must keep one, but the post points there.
+    pub(crate) blank_links: Vec<String>,
     /// Every string of the blocks that is not prose, with its entities decoded: other attributes, and the tags,
     /// comments and scripts of HTML.
-    raw: Vec<String>,
+    pub(crate) raw: Vec<String>,
 }
 
 /// Makes the kept thing from the value of its attribute.
 type MakeKept = fn(String) -> Kept;
 /// Attributes that hold inline HTML a visitor reads.
-const INLINE: [&str; 6] = ["text", "caption", "title", "label", "citation", "summary"];
+pub(crate) const INLINE: [&str; 6] = ["text", "caption", "title", "label", "citation", "summary"];
 /// The tags of an `html` block that end a passage: the block-level ones Vyasa shows there (`sanitize_raw_html`).
 const BLOCK_TAGS: [&str; 22] = [
     "p",
@@ -640,7 +649,7 @@ const BLOCK_TAGS: [&str; 22] = [
 
 /// Where a fragment of HTML stands. Vyasa takes a tag it does not allow there out and keeps the text around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     /// An inline attribute: one passage, and no media.
     Inline,
     /// An `html` block: block-level tags and images count too.
@@ -648,7 +657,7 @@ enum Place {
 }
 
 impl Content {
-    fn of(blocks: &[Value]) -> Self {
+    pub(crate) fn of(blocks: &[Value]) -> Self {
         let mut c = Self::default();
         for b in blocks {
             c.block(b);
@@ -735,6 +744,7 @@ impl Content {
         self.prose.extend(read.passages);
         self.alts.extend(read.alts);
         self.raw.extend(read.unseen);
+        self.blank_links.extend(read.blank_links);
         for k in read.kept {
             self.keep(k);
         }
@@ -757,7 +767,7 @@ impl Content {
 
     /// Whether `marker` is here more often than in `before`: in the prose, also where tags cut it in two, or in all.
     /// Each place counts once, so a marker that only loses the tags in it is not a new one.
-    fn adds(&self, before: &Self, marker: &str) -> bool {
+    pub(crate) fn adds(&self, before: &Self, marker: &str) -> bool {
         let count = |texts: &[String]| texts.iter().map(|t| occurrences(t, marker)).sum::<usize>();
         let (was, now) = (count(&before.prose), count(&self.prose));
         now > was || now + count(&self.raw) > was + count(&before.raw)
@@ -777,7 +787,7 @@ fn media_id(v: &Value) -> Option<String> {
 }
 
 /// How often `marker` is in `text`, as part of a word too, without regard to case or to the width of white space.
-fn occurrences(text: &str, marker: &str) -> usize {
+pub(crate) fn occurrences(text: &str, marker: &str) -> usize {
     let fold = |s: &str| {
         s.split_whitespace()
             .collect::<Vec<_>>()
@@ -793,10 +803,12 @@ fn occurrences(text: &str, marker: &str) -> usize {
 
 /// What a fragment of HTML says and points at.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Inline {
-    passages: Vec<String>,
+pub(crate) struct Inline {
+    pub(crate) passages: Vec<String>,
     alts: Vec<String>,
     kept: Vec<Kept>,
+    /// The addresses of links that show nothing to click on.
+    blank_links: Vec<String>,
     /// The tags, comments, scripts and styles, with their entities decoded.
     unseen: Vec<String>,
     /// The link being read, and whether it has shown anything to click on.
@@ -816,32 +828,35 @@ impl Inline {
     }
 
     fn close_link(&mut self) {
-        if let Some((address, true)) = self.link.take() {
-            self.kept.push(Kept::Link(address));
+        match self.link.take() {
+            Some((address, true)) => self.kept.push(Kept::Link(address)),
+            Some((address, false)) => self.blank_links.push(address),
+            None => {}
         }
     }
 
-    fn tag(&mut self, tag: &str, name: &str, place: Place) {
-        let closes = tag.starts_with("</");
+    fn tag(&mut self, tag: &Tag<'_>, place: Place) {
+        let (name, closes) = (tag.name.as_str(), tag.closes);
         match name {
             "a" => {
                 // A link in a link ends the first, as a browser reads it.
                 self.close_link();
                 if !closes {
-                    self.link = tag_attr(tag, "href")
+                    self.link = tag
+                        .attr("href")
                         .filter(|a| !a.trim().is_empty())
                         .map(|a| (a, false));
                 }
             }
             "br" => self.text("\n"),
             "img" if !closes && place == Place::Html => {
-                if let Some(src) = tag_attr(tag, "src") {
+                if let Some(src) = tag.attr("src") {
                     self.kept.push(Kept::Medium(src));
                     if let Some((_, shown)) = &mut self.link {
                         *shown = true;
                     }
                 }
-                self.alts.extend(tag_attr(tag, "alt"));
+                self.alts.extend(tag.attr("alt"));
             }
             _ => {}
         }
@@ -851,13 +866,103 @@ impl Inline {
     }
 }
 
-/// The name of a tag, in lower case.
-fn tag_name(tag: &str) -> String {
-    tag.trim_start_matches(['<', '/'])
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase()
+/// A tag, read as a browser reads it. What looks like a link to a browser must be one here, or a link to anywhere gets
+/// past the checks.
+pub(crate) struct Tag<'a> {
+    /// Its length, with the `<` and the `>`.
+    pub(crate) len: usize,
+    /// In lower case. White space, a `/` or the `>` ends it.
+    pub(crate) name: String,
+    closes: bool,
+    /// Names and values as written, in order.
+    attrs: Vec<(&'a str, &'a str)>,
+}
+
+/// White space inside a tag. A no-break space is none: it is part of a name or a value.
+fn blank(c: char) -> bool {
+    c.is_ascii_whitespace()
+}
+
+impl<'a> Tag<'a> {
+    /// The tag `s` starts with. `None` if its name does not start with a letter or nothing closes it. A `>` in a
+    /// quoted value does not close it, and a quote opens a value only right after the `=`.
+    pub(crate) fn read(s: &'a str) -> Option<Self> {
+        let from = s.strip_prefix('<')?;
+        let (closes, from) = from.strip_prefix('/').map_or((false, from), |t| (true, t));
+        if !from.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            return None;
+        }
+        let (name, mut rest) = from.split_at(from.find(|c| blank(c) || matches!(c, '/' | '>'))?);
+        let mut attrs = Vec::new();
+        loop {
+            rest = rest.trim_start_matches(|c| blank(c) || c == '/');
+            if let Some(after) = rest.strip_prefix('>') {
+                return Some(Self {
+                    len: s.len() - after.len(),
+                    name: name.to_ascii_lowercase(),
+                    closes,
+                    attrs,
+                });
+            }
+            // A name may start with a `=`, so its first character ends nothing.
+            let (end, _) = rest
+                .char_indices()
+                .skip(1)
+                .find(|(_, c)| blank(*c) || matches!(c, '/' | '>' | '='))?;
+            let (key, after) = rest.split_at(end);
+            let after = after.trim_start_matches(blank);
+            let Some(v) = after.strip_prefix('=') else {
+                attrs.push((key, ""));
+                rest = after;
+                continue;
+            };
+            let v = v.trim_start_matches(blank);
+            let quoted = ['"', '\'']
+                .into_iter()
+                .find_map(|q| v.strip_prefix(q).map(|v| (q, v)));
+            let (value, after) = match quoted {
+                Some((q, v)) => v.split_once(q)?,
+                None => v.split_at(v.find(|c| blank(c) || c == '>')?),
+            };
+            attrs.push((key, value));
+            rest = after;
+        }
+    }
+
+    /// The value of the attribute `name`; the first one counts.
+    fn attr(&self, name: &str) -> Option<String> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            // An unknown name is left as it is: in an address it is a parameter, not a character.
+            .map(|(_, v)| unescape(v, |whole| whole.to_owned()))
+    }
+}
+
+/// What the comment `s` starts with says, and what stands after it; `None` if `s` starts with none. A browser also
+/// takes `<!`, `<?` and a `</` without a name for a comment, up to the next `>`. One that nothing closes goes on to the
+/// end.
+fn cut_comment(s: &str) -> Option<(&str, &str)> {
+    if let Some(said) = s.strip_prefix("<!--") {
+        for at_once in [">", "->"] {
+            if let Some(after) = said.strip_prefix(at_once) {
+                return Some(("", after));
+            }
+        }
+        let end = ["-->", "--!>"]
+            .into_iter()
+            .filter_map(|end| said.split_once(end))
+            .min_by_key(|(said, _)| said.len());
+        return Some(end.unwrap_or((said, "")));
+    }
+    let said = s
+        .strip_prefix("<!")
+        .or_else(|| s.strip_prefix("<?"))
+        .or_else(|| {
+            s.strip_prefix("</")
+                .filter(|t| t.starts_with(|c: char| !c.is_ascii_alphabetic()))
+        })?;
+    Some(said.split_once('>').unwrap_or((said, "")))
 }
 
 /// The content of a `script` or a `style` that `s` starts with, and what stands after its end tag.
@@ -871,44 +976,38 @@ fn cut_unseen<'a>(s: &'a str, name: &str) -> (&'a str, &'a str) {
     let Some((said, tag)) = end.and_then(|(at, _)| s.split_at_checked(at)) else {
         return (s, "");
     };
-    (said, tag.split_once('>').map_or("", |(_, after)| after))
+    let after = Tag::read(tag).and_then(|t| tag.get(t.len..));
+    (said, after.unwrap_or_default())
 }
 
 /// Reads a fragment of HTML as Vyasa shows it at `place`: its passages, the links (an `a` with an address and something
-/// to click on) and the media. Comments, scripts and styles are nothing, and a `<` that opens no tag is text.
-fn read_html(html: &str, place: Place) -> Inline {
+/// to click on; those with nothing are kept apart) and the media. Comments, scripts and styles are nothing, and a `<`
+/// that opens no tag is text.
+pub(crate) fn read_html(html: &str, place: Place) -> Inline {
     let mut out = Inline::default();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
         let (before, from) = rest.split_at(at);
         out.text(before);
-        if let Some(comment) = from.strip_prefix("<!--") {
-            let (said, after) = comment.split_once("-->").unwrap_or((comment, ""));
+        if let Some((said, after)) = cut_comment(from) {
             out.unseen.push(plain(said));
             rest = after;
             continue;
         }
-        let opens = from
-            .chars()
-            .nth(1)
-            .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'));
-        let Some(len) = opens.then(|| tag_len(from)).flatten() else {
+        let Some(tag) = Tag::read(from) else {
             out.text("<");
             rest = from.get(1..).unwrap_or_default();
             continue;
         };
-        let (tag, after) = from.split_at(len);
-        out.unseen.push(plain(tag));
-        if !tag.starts_with("<!") && !tag.starts_with("<?") {
-            let name = tag_name(tag);
-            if matches!(name.as_str(), "script" | "style") && !tag.starts_with("</") {
-                let (said, left) = cut_unseen(after, &name);
-                out.unseen.push(plain(said));
-                rest = left;
-                continue;
-            }
-            out.tag(tag, &name, place);
+        let (written, after) = from.split_at(tag.len);
+        out.unseen.push(plain(written));
+        if matches!(tag.name.as_str(), "script" | "style") && !tag.closes {
+            let (said, left) = cut_unseen(after, &tag.name);
+            out.unseen.push(plain(said));
+            rest = left;
+            continue;
         }
+        out.tag(&tag, place);
         rest = after;
     }
     out.text(rest);
@@ -917,56 +1016,9 @@ fn read_html(html: &str, place: Place) -> Inline {
     out
 }
 
-/// The length of the tag `s` starts with, its `>` included; a `>` inside quotes does not end it.
-fn tag_len(s: &str) -> Option<usize> {
-    let mut quote = None;
-    for (i, c) in s.char_indices() {
-        match (quote, c) {
-            (None, '>') => return Some(i + 1),
-            (None, '"' | '\'') => quote = Some(c),
-            (Some(q), _) if q == c => quote = None,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The value of one attribute of a tag.
-fn tag_attr(tag: &str, name: &str) -> Option<String> {
-    let inner = tag.trim_start_matches('<').trim_end_matches('>');
-    let mut rest = inner.split_once(|c: char| c.is_whitespace())?.1;
-    loop {
-        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
-        let end = rest
-            .find(|c: char| c == '=' || c.is_whitespace())
-            .unwrap_or(rest.len());
-        let (key, after) = rest.split_at(end);
-        if key.is_empty() && after.is_empty() {
-            return None;
-        }
-        let Some(v) = after.trim_start().strip_prefix('=') else {
-            rest = after;
-            continue;
-        };
-        let v = v.trim_start();
-        let (value, after) = match v.chars().next() {
-            Some(q @ ('"' | '\'')) => {
-                let v = v.get(1..).unwrap_or_default();
-                v.split_once(q).unwrap_or((v, ""))
-            }
-            _ => v.split_at(v.find(char::is_whitespace).unwrap_or(v.len())),
-        };
-        if key.eq_ignore_ascii_case(name) {
-            // An unknown name is left as it is: in an address it is a parameter, not a character.
-            return Some(unescape(value, |whole| whole.to_owned()));
-        }
-        rest = after;
-    }
-}
-
 /// Text as a reader sees it: entities decoded (one that is not known parts two words) and the characters that show
 /// nothing, such as a soft hyphen, taken out.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let mut t = unescape(s, |_| " ".to_owned());
     t.retain(|c| {
         !matches!(
@@ -1213,7 +1265,7 @@ fn common_in_order(old: &[String], new: &[String]) -> usize {
     row.last().copied().unwrap_or(0)
 }
 
-fn is_block(v: &Value) -> bool {
+pub(crate) fn is_block(v: &Value) -> bool {
     v.get("kind").and_then(Value::as_str).is_some()
 }
 
@@ -1269,6 +1321,50 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_is_read_as_a_browser_reads_it() {
+        for (html, want) in [
+            ("<a/href=\"/x\">y</a>", vec!["/x"]),
+            ("<a title=\"t\"href=/x>y</a>", vec!["/x"]),
+            ("<a =\"b\" HREF = '/x'>y</a>", vec!["/x"]),
+            ("<a href=/x/ title>y</a/>", vec!["/x/"]),
+            ("<a href=\"/x\" href=\"/z\">y</a>", vec!["/x"]),
+            // A quote opens a value only right after the `=`.
+            (
+                "<a href=\"/w\" b'><a href=\"/x\">y</a><a '>z</a>",
+                vec!["/x"],
+            ),
+            ("<a b\">y</a><a href=\"/x\">z</a>", vec!["/x"]),
+            ("<a b=c\"d href=/x>y</a>", vec!["/x"]),
+            // Comments that end early, and what only looks like a tag.
+            ("<!--><a href=\"/x\">y</a>-->", vec!["/x"]),
+            ("<!---><a href=\"/x\">y</a>-->", vec!["/x"]),
+            ("<!-- a --!><a href=\"/x\">y</a>-->", vec!["/x"]),
+            ("<! \"><a href=\"/x\">y</a>", vec!["/x"]),
+            ("<? '><a href=\"/x\">y</a>", vec!["/x"]),
+            ("</ \"><a href=\"/x\">y</a>", vec!["/x"]),
+            ("<script></script '><a href=\"/x\">y</a>", vec!["/x"]),
+            ("<script></script b=\">\"><a href=\"/x\">y</a>", vec!["/x"]),
+            ("<a\u{a0}href=\"/x\">y</a>", vec![]),
+            ("<ab href=\"/x\">y</ab>", vec![]),
+            ("<a-b href=\"/x\">y</a-b>", vec![]),
+            ("<a title=\"<a href='/x'>\">y</a>", vec![]),
+        ] {
+            assert_eq!(links(html), want, "{html}");
+        }
+        for open in [
+            "a < b",
+            "a <",
+            "a </",
+            "a <a b=\"c>",
+            "a <a b",
+            "a <a b=c",
+            "a <3",
+        ] {
+            assert_eq!(read_html(open, Place::Inline).passages, [open]);
+        }
+    }
+
+    #[test]
     fn a_block_tag_ends_a_passage_in_an_html_block_only() {
         let said = |html: &str, place| read_html(html, place).passages;
         assert_eq!(
@@ -1310,8 +1406,8 @@ mod tests {
             "it\u{2019}s\u{2014}a\u{2014}b &lt; FREEPOTS a b R "
         );
         assert_eq!(
-            tag_attr("<a href=\"/a?x=1&copy;=2&y=3\">", "href").as_deref(),
-            Some("/a?x=1&copy;=2&y=3")
+            links("<a href=\"/a?x=1&copy;=2&y=3\">x</a>"),
+            ["/a?x=1&copy;=2&y=3"]
         );
     }
 

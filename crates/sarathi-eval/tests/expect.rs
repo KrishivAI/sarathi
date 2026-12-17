@@ -59,6 +59,7 @@ fn brief(expect: Vec<Expect>) -> Brief {
         no_change_ok: false,
         expect,
         writing: None,
+        seo: None,
     }
 }
 
@@ -239,11 +240,11 @@ fn a_set_round_trips_and_an_older_set_may_not_carry_rules() {
         json!({"contrast": "light text on bg", "at_least": 7}),
     )]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":7}"));
+    assert!(text.starts_with("{\"sarathi_brief_set\":8}"));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":4", 1);
     assert_eq!(parse_brief_set(&v4).unwrap().len(), 1);
-    let v3 = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":3", 1);
+    let v3 = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":3", 1);
     assert!(matches!(
         parse_brief_set(&v3),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -311,7 +312,7 @@ fn a_no_change_kind_rule_needs_brief_set_version_5() {
     let b = brief(vec![rule(json!({"no_change_kind": "needs_input"}))]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":4", 1);
     assert!(matches!(
         parse_brief_set(&v4),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -383,9 +384,9 @@ fn a_malformed_sections_exactly_rule_is_refused() {
 fn a_sections_exactly_rule_needs_brief_set_version_6() {
     let b = brief(vec![rule(json!({"sections_exactly": ["hero"]}))]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":7}"));
+    assert!(text.starts_with("{\"sarathi_brief_set\":8}"));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v5 = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":5", 1);
+    let v5 = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":5", 1);
     assert!(matches!(
         parse_brief_set(&v5),
         Err(BriefError::BadBrief { line: 2, .. })

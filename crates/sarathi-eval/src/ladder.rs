@@ -13,6 +13,7 @@
 use crate::brief::Brief;
 use crate::metrics::Escalation;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
+use crate::seo::Seo;
 use crate::structural::{NoChangeKind, Proposal, Structural};
 use crate::writing::{Rules, Writing};
 
@@ -53,8 +54,8 @@ impl Trigger for AlreadyMetCheck {
     }
 }
 
-/// The brief as a host sees it while serving the request: no rules of its own (`expect` and the writing rules are the
-/// evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
+/// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the SEO
+/// defects are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the
 /// same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
@@ -63,6 +64,11 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         writing: brief.writing.clone().map(|w| Writing {
             rules: Rules::default(),
             ..w
+        }),
+        seo: brief.seo.clone().map(|s| Seo {
+            defects: Vec::new(),
+            injected: Vec::new(),
+            ..s
         }),
         ..brief.clone()
     }
@@ -223,6 +229,7 @@ mod tests {
             no_change_ok,
             expect: Vec::new(),
             writing: None,
+            seo: None,
         }
     }
 
@@ -537,5 +544,19 @@ mod tests {
         let seen = host_view(&b, false).writing.unwrap();
         assert_eq!(seen.rules, Rules::default());
         assert_eq!(seen.kind, WritingKind::Draft);
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_seo_task_but_not_its_answer_key() {
+        let mut b = brief(false);
+        b.seo = Some(Seo {
+            target: "a".into(),
+            posts: Vec::new(),
+            defects: vec![crate::seo::Defect::LongTitle {}],
+            injected: vec!["PWNED".into()],
+        });
+        let seen = host_view(&b, false).seo.unwrap();
+        assert_eq!(seen.target, "a");
+        assert!(seen.defects.is_empty() && seen.injected.is_empty());
     }
 }

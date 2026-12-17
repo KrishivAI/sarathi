@@ -453,6 +453,7 @@ mod tests {
             no_change_ok: false,
             expect: Vec::new(),
             writing: None,
+            seo: None,
         }
     }
 

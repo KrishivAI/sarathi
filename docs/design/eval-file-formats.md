@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 7, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 8, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -21,6 +21,21 @@ readers go further and take every version from 1 (sections below). The rules bel
   no `no_change_ok`): `post` (`title`, `blocks`), `kind` (`draft`, `rewrite`, `shorten`, `expand`, `continue`, `fix`),
   `span` (`start`, `len` in top-level blocks; `len` 0 is a place to write, for `draft` and `continue` only) and `rules`,
   the answer key, which a harness must never show to the model. `list_items` asks for one list with that many items.
+- Version 8 added `seo`, for a brief whose check is `seo` (the two go together, as for `writing`): `posts` (each `id`,
+  `path`, `status` `published` or `draft`, `title`, `excerpt`, `seo_title` and `seo_description` (a text or `null`) and
+  `blocks`), `target` (the id of the post to improve) and the answer key, `defects` and `injected`, which a harness must
+  never show to the model. The reader refuses a brief whose target does not have a listed defect, or has one that is not
+  listed.
+
+## SEO edit (the artifact the SEO check reads)
+
+- One JSON object, written by the host's code: `seo_edit` (the version, 1), `errors` (what the host's validator finds
+  wrong) and `post` (the whole target post as the run left it, with the fields of a brief's post).
+- The check allows new SEO fields, an excerpt where there was none, an image's `alt`, a heading's `level`, and an `a` tag
+  around words that are there. Any other difference is refused.
+- Unknown fields and any other version are refused.
+- `evals/vyasa/seo/reference-edits.jsonl` has a header line, `{"sarathi_seo_reference":1}`, then `id` and `post` per
+  brief. Only the tests of the set read it; no run may see it.
 
 ## Writing edit (the artifact the writing check reads)
 

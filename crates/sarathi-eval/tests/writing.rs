@@ -58,6 +58,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
             },
             rules,
         }),
+        seo: None,
     }
 }
 
@@ -392,6 +393,11 @@ fn a_guard_breach_is_reported_before_any_other_fault_of_the_text() {
 #[test]
 fn an_invalid_post_and_a_target_nobody_named_are_refused() {
     let b = brief(WritingKind::Rewrite, Rules::default());
+    let odd = para(&format!("{GOOD} <a/href=\"/new\">more</a>"));
+    assert_eq!(
+        judge(&b, &[odd]),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
     let mut e = edited(&b, &[para(GOOD)]);
     e.errors = vec!["blocks[1]: bad".into()];
     assert_eq!(
@@ -411,6 +417,13 @@ fn an_invalid_post_and_a_target_nobody_named_are_refused() {
         },
     );
     assert_eq!(judge(&allowed, &[para(&extra)]), Ok(()));
+    // Nobody can click on it, but the post points there.
+    let blank = [para(&format!("{GOOD} <a href=\"/new\"> </a>"))];
+    assert_eq!(
+        judge(&b, &blank),
+        Err(WritingRejection::NewTarget("`/new`".into()))
+    );
+    assert_eq!(judge(&allowed, &blank), Ok(()));
 }
 
 #[test]
@@ -668,6 +681,15 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
     };
     // The span has 8 words, so a shorter one has at most 7.
     assert!(shorten(8) && !shorten(7));
+    // It has a word at least, with no rule that says so too.
+    let shorten_text = |text: &str| {
+        refused(&|b: &mut Brief| {
+            let w = b.writing.as_mut().unwrap();
+            w.kind = WritingKind::Shorten;
+            w.post.blocks[1] = para(text);
+        })
+    };
+    assert!(shorten_text("Hello.") && !shorten_text("Hello there."));
     let expand = |max: usize| {
         refused(&move |b: &mut Brief| {
             let w = b.writing.as_mut().unwrap();
@@ -712,7 +734,7 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
 #[test]
 fn an_older_set_may_not_carry_a_writing_task() {
     let text = write_brief_set(&[brief(WritingKind::Fix, Rules::default())]).unwrap();
-    let old = text.replacen("\"sarathi_brief_set\":7", "\"sarathi_brief_set\":6", 1);
+    let old = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":6", 1);
     assert_ne!(old, text);
     assert!(matches!(
         parse_brief_set(&old),
