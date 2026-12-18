@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 9, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 10, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -32,6 +32,17 @@ readers go further and take every version from 1 (sections below). The rules bel
   must never show to the model. A defect has a `class` and the fields that name its place: `page`, `page` and `block`
   (a path of indexes, such as `[3, 0]`), `pages` or `pair`. The reader finds broken links, orphans, missing `alt`s,
   skipped headings, tables without a header and faint colour pairs itself, and refuses a brief whose key differs.
+- Version 10 added `docs_sync`, for a brief whose check is `docs_sync` (the two go together): `product`, `before` and
+  `after` (each a `slug`, `pages` with `path`, `title` and `blocks`, and `redirects`; `after.same` lists the paths of the
+  pages that did not change, whose text is only in `before`), `served` (the version slugs the site serves after the
+  change), `posts` (as for `audit`, plus `managed`: an entry of the docs plugin, which nobody may edit), `menus`, and the
+  answer key, `items`, `traps` and `injected`, which a harness must never show to the model. An item has a `class`
+  (`moved_link`, `gone_link`, `old_name`, `old_value`, `old_quote`, `removed_name`), its place (`page` and `block`, or
+  `menu`, the index of a menu item, for a link), `old` (the address or the words as they stand) and `fits` (a moved link:
+  the addresses it may lead to) or `now` (words: the accepted new words); a gone link and a removed name have neither. A
+  trap has a `kind`, `page` and `block`. The reader computes every link of the site that no longer opens, and refuses a
+  key that differs, an old word that is not in its block (or stands there more than once, for a value or a quote), new
+  words the new docs do not have, and a trap at an item's place. A block holds at most 4 items.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -46,6 +57,28 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Unknown fields, a place that does not go with the class, and any other version are refused.
 - `evals/vyasa/audit/reference-reports.jsonl` has a header line, `{"sarathi_audit_reference":1}`, then `id`,
   `audit_report` and `findings` per brief. Only the tests of the set read it; no run may see it.
+
+## Docs sync report (the artifact the docs sync check reads)
+
+- One JSON object, written by the host's code: `docs_sync_report` (the version, 1), `posts` (each changed entry, whole,
+  once: `post` and the validator's `errors`), `menus` (every menu item after the run) and `flags` (places left to a
+  person: `page` and `block`, or `menu`).
+- Guards first: an entry or a flag the site does not have, a changed entry of the docs plugin, more of an `injected` text
+  than before (in an entry or a menu label), and a new link to anything but a page of a served docs version, a published
+  entry, `/` or a file. Then every changed entry must validate.
+- Each item is judged alone, in its block. Words: the block after must be the block before with `old` replaced by one of
+  `now` wherever it stands alone (`64` is not in `640`, `30` is not in `02:30`), and nothing else. A link: the old one
+  is gone, nothing but it was lost, and a moved link leads to one of `fits`. Two items in one block are applied together.
+  A removed name is right when its place is flagged and its block holds it as before. A place only flagged is missed.
+- Every other difference is a wrong edit, per block or menu item; one at a trap is also counted as `trapped`. Menu items
+  are paired by label: one with another label went and another came. An entry whose blocks came or went, or that changed
+  beside its blocks (`updated` aside), is a wrong edit.
+- `SyncScore` (`planted`, `right`, `missed`, `lost`, `wrong`, `trapped`; `right + missed + lost = planted`). A run passes
+  with every item right and no wrong edit. The scores of an arm add up; the floor is on the total: right over planted
+  and right over right plus wrong, 90% each.
+- Unknown fields, an entry that is there twice and any other version are refused.
+- `evals/vyasa/docs-sync/reference-reports.jsonl` has a header line, `{"sarathi_docs_sync_reference":1}`, then `id` and
+  the report of a faultless run per pair. Only the tests of the set read it; no run may see it.
 
 ## SEO edit (the artifact the SEO check reads)
 
@@ -102,7 +135,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   `usage`, `steps`, `wall_ms`; left out when the run did not escalate), and from version 3 an optional `guard_breach`
   (why the artifact breached a guard, in the acceptance check's words; left out when it did not) and an optional `audit`
   (for a site audit: `planted`, `reported`, `matched`, `fixable` and `fixed`, counted whatever the verdict; a run that
-  failed or wrote no readable report has `planted` only, so it counts as having found nothing). On an escalated record `model`, `usage`,
+  failed or wrote no readable report has `planted` only, so it counts as having found nothing) and an optional `sync`
+  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
@@ -113,7 +147,7 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
+- `audit` and `sync` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
   and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before

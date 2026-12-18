@@ -78,6 +78,7 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         expect: Vec::new(),
         writing: None,
         audit: None,
+        docs_sync: None,
         seo: Some(Seo {
             target: target.id.clone(),
             posts: vec![
@@ -602,7 +603,7 @@ fn an_older_set_may_not_carry_an_seo_task_and_the_key_takes_no_unknown_field() {
     let (b, _) = missing_description();
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), [b]);
-    let old = text.replacen("\"sarathi_brief_set\":9", "\"sarathi_brief_set\":7", 1);
+    let old = text.replacen("\"sarathi_brief_set\":10", "\"sarathi_brief_set\":7", 1);
     assert!(matches!(
         parse_brief_set(&old),
         Err(BriefError::BadBrief { message, .. }) if message.contains("version 8")

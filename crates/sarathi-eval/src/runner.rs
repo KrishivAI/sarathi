@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
+use crate::docs_sync::SyncScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 
@@ -105,6 +106,12 @@ pub trait Acceptance {
     /// For a site audit, how the report compares with the key, whatever the verdict; `out` is `None` when the run
     /// failed. `None` for every other brief. A check that wraps another one passes it on.
     fn audit_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AuditScore> {
+        None
+    }
+
+    /// For a docs sync, how the report compares with the key, whatever the verdict; `out` is `None` when the run
+    /// failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn sync_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SyncScore> {
         None
     }
 }
@@ -287,6 +294,7 @@ pub fn run_one(
         escalation: None,
         guard_breach: None,
         audit: None,
+        sync: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -296,6 +304,7 @@ pub fn run_one(
                 AcceptanceVerdict::Breach(why) => rec.guard_breach = Some(why),
             }
             rec.audit = acceptance.audit_score(brief, Some(&out));
+            rec.sync = acceptance.sync_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -305,6 +314,7 @@ pub fn run_one(
         }
         Err(e) => {
             rec.audit = acceptance.audit_score(brief, None);
+            rec.sync = acceptance.sync_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -494,6 +504,7 @@ mod tests {
             writing: None,
             seo: None,
             audit: None,
+            docs_sync: None,
         }
     }
 
@@ -696,6 +707,7 @@ mod tests {
             escalation: None,
             guard_breach: None,
             audit: None,
+            sync: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -737,6 +749,7 @@ mod tests {
             escalation: None,
             guard_breach: None,
             audit: None,
+            sync: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

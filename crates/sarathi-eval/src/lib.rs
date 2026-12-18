@@ -8,6 +8,7 @@ pub mod brief;
 pub mod caller;
 pub mod cassette;
 pub mod config;
+pub mod docs_sync;
 pub mod expect;
 pub mod killline;
 pub mod ladder;
