@@ -54,6 +54,7 @@ fn once() -> Result<(String, String), String> {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
         })
         .collect();
     let h = Scripted;
