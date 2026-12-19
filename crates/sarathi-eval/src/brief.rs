@@ -9,13 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::audit::{AUDIT, Audit};
 use crate::docs_sync::{DOCS_SYNC, DocsSync};
 use crate::expect::Expect;
+use crate::insights::{INSIGHTS, Insights};
 use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`). It reads this version and every one
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11 `insights`). It reads this version and every one
 /// before.
-pub const BRIEF_SET_VERSION: u32 = 10;
+pub const BRIEF_SET_VERSION: u32 = 11;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +73,11 @@ pub struct Brief {
     /// must not show its `items`, `traps` and `injected` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docs_sync: Option<DocsSync>,
+    /// An analytics insights task: a site, eight weeks of its view counters and the trends the rules find there
+    /// ([`Insights`]), which the `insights` check reads. Version 11; none when absent. A harness must not show its
+    /// `trends` and `traps` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insights: Option<Insights>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,6 +200,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(i) = &self.insights {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `insights`",
+                    self.id
+                ));
+            }
+            i.validate()
+                .map_err(|why| format!("brief `{}`, insights: {why}", self.id))?;
+        }
+        if self.insights.is_some() != (self.acceptance == INSIGHTS) {
+            return Err(format!(
+                "brief `{}`: an `insights` task and the `{INSIGHTS}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -286,6 +308,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 11 && b.insights.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`insights` came in brief set version 11; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -339,6 +370,7 @@ mod tests {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
         }
     }
 
@@ -396,8 +428,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":11}"),
-            Err(BriefError::Version(11))
+            parse_brief_set("{\"sarathi_brief_set\":12}"),
+            Err(BriefError::Version(12))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

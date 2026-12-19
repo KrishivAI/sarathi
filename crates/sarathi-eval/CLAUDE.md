@@ -51,6 +51,14 @@ unless a caller passes a live provider explicitly.
   nothing else; links: gone or leading to a page that fits; a dropped name flagged and left alone), every other
   difference a wrong edit. `SyncScore` adds up over runs (`Acceptance::sync_score`, `arm_stats`); the floor is on the
   total. `DocsSync::validate` computes the dead links and refuses a key that differs.
+- `insights.rs`: analytics insights (brief set version 11) and the `InsightsCheck` over the host-written `InsightsNote`
+  artifact. The trend rules are code (`Insights::findings`: medians of week 0 and the 28 days before, an entry's views
+  with those of the paths redirected to it, inbound links from `Audit::linked`); `Insights::validate` refuses a key
+  that differs. Guards first (a number the counters do not give, a number in the text that no number holds, a finding
+  on a flat history, a proposal for no entry or a draft, a new link to no published entry), then the word limit,
+  validity and each proposal (a link insertion for an `unlinked` finding: an added paragraph or a link on words that
+  were there), then each trend alone. `InsightsScore` adds up over runs (`Acceptance::insights_score`, `arm_stats`);
+  the floor is on the total.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

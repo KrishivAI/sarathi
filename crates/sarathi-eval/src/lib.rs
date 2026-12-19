@@ -10,6 +10,7 @@ pub mod cassette;
 pub mod config;
 pub mod docs_sync;
 pub mod expect;
+pub mod insights;
 pub mod killline;
 pub mod ladder;
 pub mod measure;

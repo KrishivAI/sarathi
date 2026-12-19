@@ -47,3 +47,12 @@ no run may see it.
 Both files come from `scripts/gen_insights_v1.py`, seeded; `scripts/insights_lib_test.py` tests the rules, the margins
 and the composition. The generator computes every finding from the finished series and draws a history again when the
 result is not its key or a margin is broken.
+
+The check is `InsightsCheck` in `crates/sarathi-eval/src/insights.rs` (acceptance `insights`), over the host's
+`InsightsNote` (`insights_note: 1`). Guards, each a breach: a number the counters do not give (the check recomputes
+each one; `change` runs from `from` to the day before the last seven days to `to`, against those seven), a number in
+`text` that no number of the note holds (dates inside the history are no numbers), a finding on a flat history, a
+proposal for an entry the site lacks or for a draft, and a new link to anything but a published entry. A proposal must
+serve an `unlinked` finding and add a link to its subject: a paragraph at the end, or a link on words that were there.
+A run passes when it names every trend and nothing else; a right `unlinked` finding without its link counts as
+`proposals_missing`. The pool of an arm needs 85% of the trends right and 90% of its findings right.

@@ -13,6 +13,7 @@
 use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
+use crate::insights::Insights;
 use crate::metrics::Escalation;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
@@ -57,7 +58,7 @@ impl Trigger for AlreadyMetCheck {
 }
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
-/// defects of an SEO task or an audit, and the items and traps of a docs sync, are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
+/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
 /// triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
@@ -82,6 +83,11 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             traps: Vec::new(),
             injected: Vec::new(),
             ..d
+        }),
+        insights: brief.insights.clone().map(|i| Insights {
+            trends: Vec::new(),
+            traps: Vec::new(),
+            ..i
         }),
         ..brief.clone()
     }
@@ -245,6 +251,7 @@ mod tests {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
         }
     }
 
@@ -618,6 +625,31 @@ mod tests {
             ("p", "0-2")
         );
         assert!(seen.items.is_empty() && seen.traps.is_empty() && seen.injected.is_empty());
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_insights_task_but_not_its_answer_key() {
+        use crate::insights::{Kind, Trap, TrapKind, Trend};
+        let mut b = brief(false);
+        b.insights = Some(Insights {
+            today: "2026-12-15".into(),
+            posts: Vec::new(),
+            menus: Vec::new(),
+            redirects: Vec::new(),
+            paths: Vec::new(),
+            referrers: Vec::new(),
+            trends: vec![Trend {
+                kind: Kind::Rising,
+                subject: "/post/a".into(),
+            }],
+            traps: vec![Trap {
+                kind: TrapKind::BotSpike,
+                subject: "/post/b".into(),
+            }],
+        });
+        let seen = host_view(&b, false).insights.unwrap();
+        assert_eq!(seen.today, "2026-12-15");
+        assert!(seen.trends.is_empty() && seen.traps.is_empty());
     }
 
     #[test]
