@@ -24,7 +24,11 @@ ID = re.compile(r"^[a-z0-9:_-]+$")
 HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 MAX_DEPTH = 5
 MIN_CONTRAST = 4.5
-NOT_COPY = {"url", "image", "slug", "form", "bind", "aside_code", "aside_language", "aside_filename", "video"}
+# Settings a reader does not read as copy: links, media, code, bindings and layout choices (every string setting of
+# the 621526f vocabulary is either here or copy).
+NOT_COPY = {"align", "aside_code", "aside_filename", "aside_language", "bind", "code", "filename", "form", "image",
+            "image_position", "language", "mode", "poster", "primary_url", "ratio", "secondary_url", "slug", "sort",
+            "source", "src", "status", "term", "url"}
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 
@@ -45,8 +49,9 @@ def palette(theme):
 
 
 def schema_errors(value, schema, at):
-    """The subset of JSON Schema the vocabulary uses: type, enum, properties, required, additionalProperties, items,
-    maxItems, minimum, maximum, minLength, maxLength, pattern."""
+    """The subset of JSON Schema the vocabulary uses: type, enum, properties, required, additionalProperties,
+    maxProperties, items, minItems, maxItems, minimum, maximum, minLength, maxLength, pattern (`format` is an editor
+    hint)."""
     out = []
     kinds = schema.get("type")
     kinds = [kinds] if isinstance(kinds, str) else kinds or []
@@ -61,6 +66,8 @@ def schema_errors(value, schema, at):
     if isinstance(value, dict):
         props = schema.get("properties", {})
         out += [f"{at}.{k}: required" for k in schema.get("required", []) if k not in value]
+        if len(value) > schema.get("maxProperties", len(value)):
+            out.append(f"{at}: more than {schema['maxProperties']} keys")
         extra = schema.get("additionalProperties", True)
         for k, v in value.items():
             if k in props:
@@ -72,6 +79,8 @@ def schema_errors(value, schema, at):
     if isinstance(value, list):
         if len(value) > schema.get("maxItems", len(value)):
             out.append(f"{at}: more than {schema['maxItems']} items")
+        if len(value) < schema.get("minItems", 0):
+            out.append(f"{at}: fewer than {schema['minItems']} items")
         for i, v in enumerate(value):
             out += schema_errors(v, schema.get("items", {}), f"{at}[{i}]")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
