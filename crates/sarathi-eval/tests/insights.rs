@@ -516,6 +516,45 @@ fn a_key_that_differs_from_the_rules_is_refused() {
     t.paths[0].daily[0] = DAILY_VIEWS_MAX + 1;
     let err = t.validate().unwrap_err();
     assert!(err.contains("views on a day"), "{err}");
+    // One page listed twice, once with a slash at its end: which series counts would be a guess.
+    let mut t = task(&b).clone();
+    let mut twin = t.paths[0].clone();
+    twin.path.push('/');
+    t.paths.push(twin);
+    let err = t.validate().unwrap_err();
+    assert!(err.contains("listed twice"), "{err}");
+}
+
+#[test]
+fn a_history_with_more_trends_than_a_note_may_name_is_refused() {
+    let briefs = set();
+    let (b, host) = briefs
+        .iter()
+        .find_map(|b| {
+            let t = task(b);
+            t.trends
+                .iter()
+                .find(|x| x.kind == Kind::NewReferrer)
+                .map(|x| (b, x.subject.clone()))
+        })
+        .unwrap();
+    let mut t = task(b).clone();
+    let new = t.referrers.iter().find(|r| r.host == host).unwrap().clone();
+    let mut n = 0;
+    while t.findings().len() <= FINDINGS_MAX {
+        let mut r = new.clone();
+        r.host = format!("new{n}.example");
+        t.referrers.push(r);
+        n += 1;
+    }
+    t.trends = t.findings();
+    let err = t.validate().unwrap_err();
+    assert!(err.contains("more than a note may name"), "{err}");
+    // One fewer, and every trend fits in a readable note.
+    t.referrers.pop();
+    t.trends = t.findings();
+    assert_eq!(t.findings().len(), FINDINGS_MAX);
+    assert_eq!(t.validate(), Ok(()));
 }
 
 #[test]

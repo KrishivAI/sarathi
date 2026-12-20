@@ -55,7 +55,8 @@ pub const SERIES_MAX: usize = 1_000;
 /// The longest artifact the check reads, in bytes; a longer one is unreadable, and counts as a run that found nothing.
 pub const ARTIFACT_BYTES_MAX: usize = 256 * 1024;
 
-/// The most findings a note may hold, and the most numbers one finding may give. A history has four trends at most.
+/// The most findings a note may hold, and the most numbers one finding may give. A history whose rules give more
+/// trends than this is refused by [`Insights::validate`], so a note naming every trend is always readable.
 pub const FINDINGS_MAX: usize = 16;
 
 /// Week 0: the last seven days.
@@ -290,18 +291,24 @@ impl Insights {
         if listed > SERIES_MAX {
             return Err(format!("{listed} paths and hosts, more than {SERIES_MAX}"));
         }
-        let mut seen = BTreeSet::new();
-        for (name, daily) in self
+        let mut pages = BTreeSet::new();
+        let mut hosts = BTreeSet::new();
+        for (name, daily, fresh) in self
             .paths
             .iter()
-            .map(|p| (&p.path, &p.daily))
-            .chain(self.referrers.iter().map(|r| (&r.host, &r.daily)))
+            .map(|p| (&p.path, &p.daily, pages.insert(page_of(&p.path))))
+            .chain(
+                self.referrers
+                    .iter()
+                    .map(|r| (&r.host, &r.daily, hosts.insert(r.host.as_str()))),
+            )
+            .collect::<Vec<_>>()
         {
             if daily.len() != DAYS {
                 return Err(format!("`{name}` has {} days, not {DAYS}", daily.len()));
             }
-            if !seen.insert(name) {
-                return Err(format!("`{name}` is listed twice"));
+            if !fresh {
+                return Err(format!("`{name}` is listed twice (paths compare as pages)"));
             }
             if let Some(v) = daily.iter().find(|v| **v > DAILY_VIEWS_MAX) {
                 return Err(format!(
@@ -321,6 +328,12 @@ impl Insights {
         let found = self.findings();
         if key != found {
             return Err(format!("the trends are {key:?}, the rules give {found:?}"));
+        }
+        if found.len() > FINDINGS_MAX {
+            return Err(format!(
+                "the rules give {} trends, more than a note may name ({FINDINGS_MAX})",
+                found.len()
+            ));
         }
         Ok(())
     }
@@ -596,8 +609,8 @@ impl InsightsNote {
     }
 }
 
-/// How a note compares with the key. One history has four trends at most, so a measurement adds up the scores of its
-/// runs (`Sum`) and holds the floor on the total.
+/// How a note compares with the key. A history has at most [`FINDINGS_MAX`] trends, so a measurement adds up the
+/// scores of its runs (`Sum`) and holds the floor on the total.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InsightsScore {

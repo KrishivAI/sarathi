@@ -66,6 +66,8 @@ def page_of(address):
 def entries(h):
     """Each published entry with its series: its own path's, plus those of the paths that redirect to it."""
     paths = {page_of(x["path"]): x["daily"] for x in h["paths"]}
+    if len(paths) != len(h["paths"]):
+        raise ValueError("a page is listed twice (paths compare as pages), as the Rust check refuses")
     old = {}
     for r in h["redirects"]:
         old.setdefault(page_of(r["to"]), []).append(page_of(r["from"]))

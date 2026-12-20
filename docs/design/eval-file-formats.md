@@ -149,9 +149,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   score instead of reading it without the score. Version 3 still reads.
 - Version 3 exists so that a reader built for version 2 refuses the record instead of reading a
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
-  Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
-  known"). Every version-2 record was made on briefs of the structural check, which has no guards. Version 2 no longer
-  reads since version 4.
+  Until version 4, version 2 still read: it cannot say whether a run breached a guard, so the report counted those runs
+  apart ("not known"). Every version-2 record was made on briefs of the structural check, which has no guards. Since
+  version 4, version 2 no longer reads.
 - `audit` and `sync` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
   and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
