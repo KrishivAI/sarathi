@@ -10,13 +10,14 @@ use crate::audit::{AUDIT, Audit};
 use crate::docs_sync::{DOCS_SYNC, DocsSync};
 use crate::expect::Expect;
 use crate::insights::{INSIGHTS, Insights};
+use crate::page::{PAGE, Page};
 use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11 `insights`). It reads this version and every one
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11 `insights`, 12 `page`). It reads this version and every one
 /// before.
-pub const BRIEF_SET_VERSION: u32 = 11;
+pub const BRIEF_SET_VERSION: u32 = 12;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +79,11 @@ pub struct Brief {
     /// `trends` and `traps` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insights: Option<Insights>,
+    /// A page designer task: the page, the site's theme and sources, the current tree, and what an edit may change
+    /// ([`Page`]), which the `page` check reads. Version 12; none when absent. A harness must not show its `touch` and
+    /// `traps` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Page>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,6 +222,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(p) = &self.page {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `page`",
+                    self.id
+                ));
+            }
+            p.validate()
+                .map_err(|why| format!("brief `{}`, page: {why}", self.id))?;
+        }
+        if self.page.is_some() != (self.acceptance == PAGE) {
+            return Err(format!(
+                "brief `{}`: a `page` task and the `{PAGE}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -317,6 +339,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 12 && b.page.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`page` came in brief set version 12; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -371,6 +402,7 @@ mod tests {
             audit: None,
             docs_sync: None,
             insights: None,
+            page: None,
         }
     }
 
@@ -428,8 +460,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":12}"),
-            Err(BriefError::Version(12))
+            parse_brief_set("{\"sarathi_brief_set\":13}"),
+            Err(BriefError::Version(13))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

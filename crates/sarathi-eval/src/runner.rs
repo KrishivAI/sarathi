@@ -520,6 +520,7 @@ mod tests {
             audit: None,
             docs_sync: None,
             insights: None,
+            page: None,
         }
     }
 

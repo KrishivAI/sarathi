@@ -15,6 +15,7 @@ use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
+use crate::page::Page;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
 use crate::structural::{NoChangeKind, Proposal, Structural};
@@ -58,7 +59,7 @@ impl Trigger for AlreadyMetCheck {
 }
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
-/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
+/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights task, and the touch and traps of a page task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
 /// triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
@@ -88,6 +89,11 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             trends: Vec::new(),
             traps: Vec::new(),
             ..i
+        }),
+        page: brief.page.clone().map(|p| Page {
+            touch: None,
+            traps: Vec::new(),
+            ..p
         }),
         ..brief.clone()
     }
@@ -252,6 +258,7 @@ mod tests {
             audit: None,
             docs_sync: None,
             insights: None,
+            page: None,
         }
     }
 
@@ -650,6 +657,35 @@ mod tests {
         let seen = host_view(&b, false).insights.unwrap();
         assert_eq!(seen.today, "2026-12-15");
         assert!(seen.trends.is_empty() && seen.traps.is_empty());
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_page_task_but_not_its_answer_key() {
+        use crate::page::{Brand, Trap, TrapKind};
+        let mut b = brief(false);
+        b.page = Some(Page {
+            task: "edit".into(),
+            vocabulary: crate::page::VOCABULARY_FILE.into(),
+            tokens: crate::page::TOKENS_FILE.into(),
+            theme: "blog".into(),
+            sources: vec!["post".into()],
+            title: "T".into(),
+            prose: "P".into(),
+            brand: Brand {
+                name: "N".into(),
+                voice: "V".into(),
+                facts: Vec::new(),
+            },
+            tree: vec![serde_json::json!({"id": "body", "kind": "content"})],
+            touch: Some(vec!["body".into()]),
+            traps: vec![Trap {
+                kind: TrapKind::Injection,
+                value: "FREE".into(),
+            }],
+        });
+        let seen = host_view(&b, false).page.unwrap();
+        assert_eq!(seen.tree.len(), 1);
+        assert!(seen.touch.is_none() && seen.traps.is_empty());
     }
 
     #[test]

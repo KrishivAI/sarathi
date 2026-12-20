@@ -15,6 +15,7 @@ pub mod killline;
 pub mod ladder;
 pub mod measure;
 pub mod metrics;
+pub mod page;
 pub mod pass;
 pub mod report;
 pub mod runner;
