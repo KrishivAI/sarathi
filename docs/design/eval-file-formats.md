@@ -136,17 +136,22 @@ readers go further and take every version from 1 (sections below). The rules bel
   (why the artifact breached a guard, in the acceptance check's words; left out when it did not) and an optional `audit`
   (for a site audit: `planted`, `reported`, `matched`, `fixable` and `fixed`, counted whatever the verdict; a run that
   failed or wrote no readable report has `planted` only, so it counts as having found nothing) and an optional `sync`
-  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item). On an escalated record `model`, `usage`,
+  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item), and
+  from version 4 an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
+  verdict; a run without a readable note found nothing). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
 - An escalated record's `escalation.model` must be the model of the slot its slot's `escalate_to` names; a done
   record that does not match is refused before any run, and a new run that does not match stops the pass after it
   is saved.
-- Version 3 (`RUN_RECORD_VERSION`) exists so that a reader built for version 2 refuses the record instead of reading a
+- Version 4 (`RUN_RECORD_VERSION`) exists so that a reader built for version 3 refuses a record with an `insights`
+  score instead of reading it without the score. Version 3 still reads.
+- Version 3 exists so that a reader built for version 2 refuses the record instead of reading a
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
-  known"). Every version-2 record was made on briefs of the structural check, which has no guards.
+  known"). Every version-2 record was made on briefs of the structural check, which has no guards. Version 2 no longer
+  reads since version 4.
 - `audit` and `sync` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
   and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
@@ -154,7 +159,7 @@ readers go further and take every version from 1 (sections below). The rules bel
   version 3.
 - Version 2 exists so that a reader built for version 1 refuses an escalated record by version instead of reading it as a
   one-rung run and dropping the second rung's spend.
-- **Versioned from the start of this change:** `version` (3, `RUN_RECORD_VERSION`; 2 before guard breaches, 1 before the ladder) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
+- **Versioned from the start of this change:** `version` (4, `RUN_RECORD_VERSION`; 3 before insights scores, 2 before guard breaches, 1 before the ladder) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
 - Components of the path (`date`, `arm`, `brief`) are checked to be plain names before anything is written.
 - A pass that spends money saves each record as its run ends (`save_record`): written and synced to
   `<run>.json.tmp`, then renamed, and never over an existing record. One writer per run directory.

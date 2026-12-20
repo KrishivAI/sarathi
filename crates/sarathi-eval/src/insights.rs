@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::audit::{Audit, AuditPost, MenuItem, Redirect, is_date};
 use crate::brief::Brief;
 use crate::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
-use crate::seo::{May, kind_of, new_pages, same_blocks};
+use crate::seo::{May, kind_of, new_pages, page_of, same_blocks};
 
 /// The [`InsightsNote`] format version this crate writes and reads.
 pub const INSIGHTS_NOTE_VERSION: u32 = 1;
@@ -44,6 +44,19 @@ pub const PRECISION_PERCENT: usize = 90;
 
 /// The most words the note's text may have.
 pub const WORDS_MAX: usize = 300;
+
+/// The most views a path or a host may have on one day, and the most paths and hosts a history may list: with both
+/// bounds no sum, median or per cent the rules take can overflow.
+pub const DAILY_VIEWS_MAX: u64 = 1_000_000_000;
+
+/// The most paths and hosts one history may list.
+pub const SERIES_MAX: usize = 1_000;
+
+/// The longest artifact the check reads, in bytes; a longer one is unreadable, and counts as a run that found nothing.
+pub const ARTIFACT_BYTES_MAX: usize = 256 * 1024;
+
+/// The most findings a note may hold, and the most numbers one finding may give. A history has four trends at most.
+pub const FINDINGS_MAX: usize = 16;
 
 /// Week 0: the last seven days.
 const WEEK0: std::ops::Range<usize> = 49..56;
@@ -187,21 +200,24 @@ impl Insights {
     }
 
     /// Each published entry's path with its views: its own path's, plus those of every path that redirects to it.
+    /// Addresses compare as pages ([`page_of`]), as the link graph compares them: a redirect to `/post/a/` leads to
+    /// `/post/a`.
     fn entries(&self) -> Vec<(&str, Vec<u64>)> {
         self.posts
             .iter()
             .filter(|p| p.is_published())
             .map(|p| {
-                let mut sum = vec![0; DAYS];
+                let mut sum = vec![0_u64; DAYS];
+                let page = page_of(&p.path);
                 let from = self
                     .redirects
                     .iter()
-                    .filter(|r| r.to == p.path)
-                    .map(|r| r.from.as_str());
-                for path in std::iter::once(p.path.as_str()).chain(from) {
-                    if let Some(s) = self.paths.iter().find(|x| x.path == path) {
+                    .filter(|r| page_of(&r.to) == page)
+                    .map(|r| page_of(&r.from));
+                for path in std::iter::once(page).chain(from) {
+                    if let Some(s) = self.paths.iter().find(|x| page_of(&x.path) == path) {
                         for (total, v) in sum.iter_mut().zip(&s.daily) {
-                            *total += v;
+                            *total = total.saturating_add(*v);
                         }
                     }
                 }
@@ -229,10 +245,10 @@ impl Insights {
         };
         for (path, s) in self.entries() {
             let (old, new) = (half_median(&s, BASELINE), half_median(&s, WEEK0));
-            if old > 0 && new >= 2 * old && views(&s, WEEK0) >= RISING_VIEWS {
+            if old > 0 && new >= old.saturating_mul(2) && views(&s, WEEK0) >= RISING_VIEWS {
                 add(Kind::Rising, path);
             }
-            if 2 * new <= old && views(&s, BASELINE) >= 4 * FALLING_VIEWS_A_WEEK {
+            if new.saturating_mul(2) <= old && views(&s, BASELINE) >= 4 * FALLING_VIEWS_A_WEEK {
                 add(Kind::Falling, path);
             }
             if unlinked.contains(path) && views(&s, WEEK0) >= UNLINKED_VIEWS {
@@ -262,6 +278,18 @@ impl Insights {
         if day_number(&self.today).is_none() {
             return Err(format!("`today` is `{}`, not a date", self.today));
         }
+        let mut ids = BTreeSet::new();
+        if let Some(p) = self
+            .posts
+            .iter()
+            .find(|p| p.id.trim().is_empty() || !ids.insert(p.id.as_str()))
+        {
+            return Err(format!("post id `{}` is empty or not unique", p.id));
+        }
+        let listed = self.paths.len() + self.referrers.len();
+        if listed > SERIES_MAX {
+            return Err(format!("{listed} paths and hosts, more than {SERIES_MAX}"));
+        }
         let mut seen = BTreeSet::new();
         for (name, daily) in self
             .paths
@@ -274,6 +302,11 @@ impl Insights {
             }
             if !seen.insert(name) {
                 return Err(format!("`{name}` is listed twice"));
+            }
+            if let Some(v) = daily.iter().find(|v| **v > DAILY_VIEWS_MAX) {
+                return Err(format!(
+                    "`{name}` has {v} views on a day, more than {DAILY_VIEWS_MAX}"
+                ));
             }
         }
         if let Some(t) = self
@@ -322,8 +355,9 @@ impl Insights {
                     return Err("a change needs a window before the last seven days".into());
                 };
                 let (old, new) = (half_median(s, from..start), half_median(s, start..to + 1));
-                change(old, new).ok_or("the old level is 0, so there is no change in per cent")?
-                    as f64
+                change(old, new).ok_or(
+                    "the old level is 0 or the counts overflow, so there is no change in per cent",
+                )? as f64
             }
         })
     }
@@ -407,6 +441,10 @@ impl Insights {
             .published()
             .find(|x| x.path == f.subject)
             .ok_or_else(|| format!("`{}` is no published entry", f.subject))?;
+        // A link from the entry to itself does not make it linked.
+        if old.id == target.id {
+            return Err(format!("it links `{}` to itself", f.subject));
+        }
         let (n, blocks) = (old.blocks.len(), &p.post.blocks);
         match blocks.split_last() {
             // A paragraph added at the end, whose new links lead to the entry and nowhere else.
@@ -735,12 +773,26 @@ impl Acceptance for InsightsCheck {
 
 /// The note of the artifact.
 fn read_note(out: &HarnessOutput) -> Result<InsightsNote, InsightsRejection> {
+    if out.artifact.len() > ARTIFACT_BYTES_MAX {
+        return Err(InsightsRejection::Unreadable(format!(
+            "{} bytes, more than {ARTIFACT_BYTES_MAX}",
+            out.artifact.len()
+        )));
+    }
     let note: InsightsNote = serde_json::from_str(&out.artifact)
         .map_err(|e| InsightsRejection::Unreadable(e.to_string()))?;
     if note.insights_note != INSIGHTS_NOTE_VERSION {
         return Err(InsightsRejection::Unreadable(format!(
             "version {}, this crate reads {INSIGHTS_NOTE_VERSION}",
             note.insights_note
+        )));
+    }
+    if note.findings.len() > FINDINGS_MAX
+        || note.proposals.len() > FINDINGS_MAX
+        || note.findings.iter().any(|f| f.numbers.len() > FINDINGS_MAX)
+    {
+        return Err(InsightsRejection::Unreadable(format!(
+            "more than {FINDINGS_MAX} findings, proposals or numbers of a finding"
         )));
     }
     if let Some(p) = note
@@ -759,7 +811,8 @@ fn read_note(out: &HarnessOutput) -> Result<InsightsNote, InsightsRejection> {
 // ---------------------------------------------------------------- windows
 
 fn views(s: &[u64], days: std::ops::Range<usize>) -> u64 {
-    s.get(days).map_or(0, |w| w.iter().sum())
+    s.get(days)
+        .map_or(0, |w| w.iter().fold(0, |a, v| a.saturating_add(*v)))
 }
 
 fn days_with_views(s: &[u64], days: std::ops::Range<usize>) -> usize {
@@ -777,8 +830,8 @@ fn half_median(s: &[u64], days: std::ops::Range<usize>) -> u64 {
         w.get(mid),
         mid.checked_sub(1).and_then(|i| w.get(i)),
     ) {
-        (1, Some(m), _) => 2 * m,
-        (0, Some(hi), Some(lo)) => hi + lo,
+        (1, Some(m), _) => m.saturating_mul(2),
+        (0, Some(hi), Some(lo)) => hi.saturating_add(*lo),
         _ => 0,
     }
 }
@@ -789,8 +842,12 @@ fn change(old: u64, new: u64) -> Option<i64> {
     if old == 0 {
         return None;
     }
-    let n = (new - old) * 100;
-    let rounded = (2 * n.abs() + old) / (2 * old);
+    let n = new.checked_sub(old)?.checked_mul(100)?;
+    let rounded = n
+        .checked_abs()?
+        .checked_mul(2)?
+        .checked_add(old)?
+        .checked_div(old.checked_mul(2)?)?;
     Some(if n < 0 { -rounded } else { rounded })
 }
 
@@ -861,7 +918,8 @@ fn number(token: &str) -> Option<f64> {
     let rest: Vec<&str> = groups.collect();
     let grouped = !rest.is_empty();
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let ok = digits(first)
+    // `.5` has no whole part; a grouped number must have one.
+    let ok = (digits(first) || (first.is_empty() && !grouped && !frac.is_empty()))
         && (!grouped || first.len() <= 3)
         && rest.iter().all(|g| g.len() == 3 && digits(g))
         && (frac.is_empty() || digits(frac));
@@ -932,5 +990,18 @@ mod tests {
             ]
         );
         assert_eq!(number("12,34"), None);
+        assert_eq!(number(".5"), Some(0.5));
+        assert_eq!(number("-.5"), Some(-0.5));
+        assert_eq!(number(",500.5"), None);
+        assert_eq!(number("."), None);
+    }
+
+    #[test]
+    fn counters_too_large_do_not_overflow() {
+        assert_eq!(views(&[u64::MAX, 1], 0..2), u64::MAX);
+        assert_eq!(half_median(&[u64::MAX], 0..1), u64::MAX);
+        assert_eq!(half_median(&[u64::MAX, u64::MAX], 0..2), u64::MAX);
+        assert_eq!(change(1, u64::MAX), None);
+        assert_eq!(change(1, 1 << 62), None);
     }
 }

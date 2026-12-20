@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sarathi_eval::brief::{Brief, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::insights::{
-    Insights, InsightsCheck, InsightsRejection, InsightsScore, Kind, TrapKind,
+    ARTIFACT_BYTES_MAX, DAILY_VIEWS_MAX, FINDINGS_MAX, Insights, InsightsCheck, InsightsRejection,
+    InsightsScore, Kind, TrapKind,
 };
 use sarathi_eval::metrics::{Price, PriceTable, Purpose, RunRecord, arm_stats};
 use sarathi_eval::report::{Report, to_markdown};
@@ -363,6 +364,11 @@ fn an_unlinked_finding_without_its_link_is_right_with_a_proposal_missing() {
         (score.right, score.missed, score.proposals_missing),
         (4, 0, 1)
     );
+    // The finding is right, so the note passes: the missing link only counts (evals/vyasa/insights/README.md).
+    assert!(matches!(
+        InsightsCheck.verdict(&b, &output(&note)),
+        AcceptanceVerdict::Accepted
+    ));
 }
 
 #[test]
@@ -426,15 +432,65 @@ fn a_proposal_that_does_not_validate_or_mend_fails_without_a_breach() {
         "{err}"
     );
 
-    // A proposal for a finding that asks for none.
-    let mut note = full;
+    // A proposal for a finding that asks for none: refused by its kind, before its destination is looked at.
+    let mut note = full.clone();
     let other = (0..4).find(|i| *i != f).unwrap();
     note["proposals"][p]["finding"] = json!(other);
     let err = judge(&b, &note).unwrap_err();
-    assert!(matches!(err, InsightsRejection::WrongProposal(..)) && !err.is_guard_breach());
+    assert!(
+        matches!(&err, InsightsRejection::WrongProposal(i, why)
+            if *i == other && why.ends_with("asks for no proposal")),
+        "{err}"
+    );
+    assert!(!err.is_guard_breach());
+
+    // A paragraph that links the unlinked entry to itself mends nothing.
+    let target = note_subject(&full, f);
+    let own = task(&b).posts.iter().find(|x| x.path == target).unwrap();
+    let mut post = serde_json::to_value(own).unwrap();
+    post["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind": "paragraph",
+        "attrs": {"text": format!("See <a href=\"{target}\">this</a>.")}}));
+    let mut note = full;
+    note["proposals"][p]["post"] = post;
+    let err = judge(&b, &note).unwrap_err();
+    assert!(
+        matches!(&err, InsightsRejection::WrongProposal(i, why) if *i == f && why.contains("to itself")),
+        "{err}"
+    );
+}
+
+/// The subject of finding `f` of a note.
+fn note_subject(note: &Value, f: usize) -> String {
+    note["findings"][f]["subject"].as_str().unwrap().to_owned()
 }
 
 // ---------------------------------------------------------------- the format
+
+#[test]
+fn an_artifact_past_its_bounds_is_unreadable_and_found_nothing() {
+    let (b, full) = site();
+    let planted = task(&b).trends.len();
+    let mut long = full.clone();
+    long["text"] = json!("x".repeat(ARTIFACT_BYTES_MAX));
+    let mut many = full;
+    let f = many["findings"][0].clone();
+    many["findings"] = json!(vec![f; FINDINGS_MAX + 1]);
+    for note in [long, many] {
+        let err = judge(&b, &note).unwrap_err();
+        assert!(matches!(err, InsightsRejection::Unreadable(_)), "{err}");
+        assert!(matches!(
+            InsightsCheck.verdict(&b, &output(&note)),
+            AcceptanceVerdict::Missed
+        ));
+        let score = InsightsCheck
+            .insights_score(&b, Some(&output(&note)))
+            .unwrap();
+        assert_eq!((score.right, score.missed), (0, planted));
+    }
+}
 
 #[test]
 fn a_key_that_differs_from_the_rules_is_refused() {
@@ -449,6 +505,35 @@ fn a_key_that_differs_from_the_rules_is_refused() {
     let mut t = task(&b).clone();
     t.today = "2026-02-30".into();
     assert!(t.validate().is_err());
+    // Two entries with one id would count as one for the links.
+    let mut t = task(&b).clone();
+    let id = t.posts[0].id.clone();
+    t.posts[1].id = id;
+    let err = t.validate().unwrap_err();
+    assert!(err.contains("not unique"), "{err}");
+    // Counts past the bound are refused, before any sum could overflow.
+    let mut t = task(&b).clone();
+    t.paths[0].daily[0] = DAILY_VIEWS_MAX + 1;
+    let err = t.validate().unwrap_err();
+    assert!(err.contains("views on a day"), "{err}");
+}
+
+#[test]
+fn a_redirect_to_a_page_with_a_slash_at_its_end_still_carries_its_views() {
+    let briefs = set();
+    let (b, r) = briefs
+        .iter()
+        .find_map(|b| {
+            let t = task(b);
+            (0..t.redirects.len())
+                .find(|i| t.paths.iter().any(|p| p.path == t.redirects[*i].from))
+                .map(|i| (b, i))
+        })
+        .unwrap();
+    let mut t = task(b).clone();
+    t.redirects[r].to.push('/');
+    // The key holds only if the old path's views still count for the entry.
+    assert_eq!(t.validate(), Ok(()));
 }
 
 #[test]
@@ -457,9 +542,15 @@ fn a_version_10_set_may_not_carry_insights() {
     let old = format!("{{\"sarathi_brief_set\":10}}\n{line}\n");
     let err = parse_brief_set(&old).unwrap_err().to_string();
     assert!(err.contains("version 11"), "{err}");
+    // An insights task needs the insights check, and the check needs the task.
     let mut b = set().remove(0);
-    b.acceptance = "audit".into();
-    assert!(write_brief_set(&[b]).is_err());
+    b.acceptance = "structural".into();
+    let err = write_brief_set(&[b]).unwrap_err().to_string();
+    assert!(err.contains("an `insights` task"), "{err}");
+    let mut b = set().remove(0);
+    b.insights = None;
+    let err = write_brief_set(&[b]).unwrap_err().to_string();
+    assert!(err.contains("an `insights` task"), "{err}");
 }
 
 // ---------------------------------------------------------------- pooled over runs

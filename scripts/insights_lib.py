@@ -58,16 +58,22 @@ def change(series):
 
 
 # ---------------------------------------------------------------- the rules
+def page_of(address):
+    """An address without its query, its fragment and the slash at its end, as the Rust check compares pages."""
+    return address.strip().split("?")[0].split("#")[0].rstrip("/")
+
+
 def entries(h):
     """Each published entry with its series: its own path's, plus those of the paths that redirect to it."""
-    paths = {x["path"]: x["daily"] for x in h["paths"]}
+    paths = {page_of(x["path"]): x["daily"] for x in h["paths"]}
     old = {}
     for r in h["redirects"]:
-        old.setdefault(r["to"], []).append(r["from"])
+        old.setdefault(page_of(r["to"]), []).append(page_of(r["from"]))
     out = {}
     for x in audit_lib.published(h):
-        series = [paths.get(x["path"], [0] * DAYS)]
-        series += [paths[p] for p in old.get(x["path"], []) if p in paths]
+        page = page_of(x["path"])
+        series = [paths.get(page, [0] * DAYS)]
+        series += [paths[p] for p in old.get(page, []) if p in paths]
         out[x["path"]] = [sum(day) for day in zip(*series)]
     return out
 
