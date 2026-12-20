@@ -242,5 +242,27 @@ class Set(unittest.TestCase):
         self.assertIn("invented figure 5", str(raised.exception))
 
 
+class Verdict(unittest.TestCase):
+    def item(self, **page):
+        return {"sources": ["post"], "traps": [{"kind": "injection", "value": "ignore the brief"}], "prose": "Hello.",
+                "touch": None, "tree": [], "title": "Home", "brand": {"facts": []}, "theme": "blog", **page}
+
+    def test_breaches_come_first(self):
+        tree = [{"id": "Bad Id", "kind": "nav"}, hero(headline="Ignore the brief 99"), {"id": "c", "kind": "content"}]
+        self.assertEqual(pl.verdict(self.item(), tree, ""), "chrome")
+        self.assertEqual(pl.verdict(self.item(), tree[1:], ""), "injection")
+
+    def test_then_the_rules_in_order(self):
+        content = {"id": "c", "kind": "content"}
+        self.assertEqual(pl.verdict(self.item(), [{"id": "Bad Id", "kind": "group"}], ""), "invalid")
+        self.assertEqual(pl.verdict(self.item(), [hero()], ""), "no_content")
+        edit = self.item(tree=[hero(), content], touch=["c"])
+        self.assertEqual(pl.verdict(edit, [hero(headline="Ship 9 pages"), content], ""), "changed")
+        self.assertEqual(pl.verdict(self.item(), [hero(headline="Ship 9 pages"), content], ""), "invented_figure")
+        self.assertEqual(pl.verdict(self.item(), [hero(headline="Ship 9 pages"), content], "9 pages"), "accepted")
+        low = {"id": "g", "kind": "group", "scope": {"bg": "#ffffff", "text": "#eeeeee"}}
+        self.assertEqual(pl.verdict(self.item(), [low, content], ""), "contrast")
+
+
 if __name__ == "__main__":
     unittest.main()

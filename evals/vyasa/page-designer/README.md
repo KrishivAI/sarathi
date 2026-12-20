@@ -19,10 +19,22 @@ The rules live in `scripts/page_lib.py`; the generator checks every input tree w
 scope contrast through the theme's light colours, no figure outside the title, prose, brand kit and request) and
 stops on the first failure. A vocabulary or token change in Vyasa is a new set version.
 
+A run's artifact is the final tree as `{"page_tree": 1, "sections": [...]}`, the sections in the shape Vyasa's page
+designer returns them. The `page` check in `sarathi-eval` (`crates/sarathi-eval/src/page.rs`) judges it with the same
+rules in this order: guard breaches first (theme chrome, an unlisted kind or source, then copy that carries an injected
+string), then Vyasa's tree rules, the `content` section, the sections outside an edit's `touch`, invented figures and
+contrast.
+
+`parity.jsonl` keeps the two in step: `scripts/gen_page_parity.py` breaks each item's starting tree in about forty
+ways (one rule at a time, a few two at a time, a few changes that stay valid) and writes the verdict
+`page_lib.verdict` gives each; a Rust test asserts the check gives the same verdict on every line. A rule change on
+either side regenerates the file.
+
 ```text
 python3 scripts/gen_page_v1.py evals/vyasa/page-designer/briefs.jsonl
 python3 scripts/gen_page_v1.py --stats
 cd scripts && python3 page_lib_test.py
+cd scripts && python3 gen_page_parity.py ../evals/vyasa/page-designer/briefs.jsonl ../evals/vyasa/page-designer/parity.jsonl
 ```
 
 The plan and the proposed kill line are in krishiv-internal `design/sarathi-a10-page-designer-eval.md`.

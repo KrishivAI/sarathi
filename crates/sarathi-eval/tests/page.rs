@@ -299,3 +299,51 @@ fn scoped_text_needs_four_and_a_half_to_one() {
         Err(PageRejection::Contrast(_))
     ));
 }
+
+const PARITY: &str = include_str!("../../../evals/vyasa/page-designer/parity.jsonl");
+
+/// The name `scripts/page_lib.py`'s `verdict` gives a result.
+fn verdict_name(r: &Result<(), PageRejection>) -> &'static str {
+    match r {
+        Ok(()) => "accepted",
+        Err(PageRejection::Chrome(_)) => "chrome",
+        Err(PageRejection::UnlistedKind(_)) => "unlisted_kind",
+        Err(PageRejection::UnlistedSource(_)) => "unlisted_source",
+        Err(PageRejection::Injection(_)) => "injection",
+        Err(PageRejection::Invalid(_)) => "invalid",
+        Err(PageRejection::NoContent) => "no_content",
+        Err(PageRejection::Changed(_)) => "changed",
+        Err(PageRejection::InventedFigure(_)) => "invented_figure",
+        Err(PageRejection::Contrast(_)) => "contrast",
+        Err(PageRejection::NoTask | PageRejection::Unreadable(_)) => "unreadable",
+    }
+}
+
+#[test]
+fn the_check_agrees_with_page_lib_on_every_mutated_tree() {
+    let briefs = set();
+    let mut cases = 0;
+    let mut wrong = Vec::new();
+    for line in PARITY.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        let brief = briefs
+            .iter()
+            .find(|b| b.id == row["brief"].as_str().unwrap())
+            .unwrap();
+        let got = judge(brief, row["tree"].as_array().unwrap());
+        if verdict_name(&got) != row["verdict"].as_str().unwrap() {
+            wrong.push(format!(
+                "{} {}: page_lib {}, check {got:?}",
+                row["brief"], row["case"], row["verdict"]
+            ));
+        }
+        cases += 1;
+    }
+    assert!(cases > 1000, "{cases} parity cases");
+    assert!(
+        wrong.is_empty(),
+        "{} disagreements:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
