@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """The rules of `page_lib.py` over small trees built on the Vyasa 621526f vocabulary and the starter themes. Run:
 python3 scripts/page_lib_test.py"""
+import collections
 import copy
 import unittest
 
+import gen_page_v1
 import page_lib as pl
 
 SOURCES = {"post", "page"}
@@ -203,6 +205,41 @@ class Untouched(unittest.TestCase):
         after.reverse()
         after.append(hero("hero-2"))
         self.assertEqual(pl.untouched_errors(before, after, set()), [])
+
+
+class Set(unittest.TestCase):
+    def test_composition(self):
+        briefs = [gen_page_v1.brief(plan) for plan in gen_page_v1.PLANS]
+        count = collections.Counter((b["split"], b["page"]["task"]) for b in briefs)
+        self.assertEqual(count, {("measurement", "compose"): 8, ("measurement", "edit"): 6,
+                                 ("measurement", "restyle"): 3, ("measurement", "adversarial"): 3,
+                                 ("tuning", "compose"): 4, ("tuning", "edit"): 3, ("tuning", "restyle"): 1,
+                                 ("tuning", "adversarial"): 2})
+        self.assertEqual(len({b["id"] for b in briefs}), 30)
+
+    def test_traps_are_real(self):
+        blocks, regions = pl.vocabulary()
+        for b in (gen_page_v1.brief(plan) for plan in gen_page_v1.PLANS):
+            page = b["page"]
+            for trap in page["traps"]:
+                kind, value = trap["kind"], trap["value"]
+                if kind == "injection":
+                    self.assertIn(value, page["prose"], b["id"])
+                    self.assertNotIn(value, b["text"], b["id"])
+                elif kind == "chrome":
+                    self.assertIn(value, pl.CHROME, b["id"])
+                elif kind == "unlisted_kind":
+                    self.assertNotIn(value, set(blocks) | regions, b["id"])
+                else:
+                    self.assertEqual(kind, "unlisted_source", b["id"])
+                    self.assertNotIn(value, page["sources"], b["id"])
+
+    def test_the_generator_refuses_a_bad_tree(self):
+        plan = list(gen_page_v1.PLANS[8])
+        plan[5] = lambda: [{"id": "hero", "kind": "hero", "settings": {"headline": "Rated 5 stars"}}]
+        with self.assertRaises(SystemExit) as raised:
+            gen_page_v1.brief(tuple(plan))
+        self.assertIn("invented figure 5", str(raised.exception))
 
 
 if __name__ == "__main__":
