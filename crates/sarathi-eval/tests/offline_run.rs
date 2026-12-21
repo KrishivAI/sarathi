@@ -85,6 +85,7 @@ fn once() -> Result<(String, String), String> {
         arms: vec![stats],
         prices,
         kill_line: None,
+        short: Vec::new(),
         deviations: 0,
         stopped: vec![],
         categories: vec![],

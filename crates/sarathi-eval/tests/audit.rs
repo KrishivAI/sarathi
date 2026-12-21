@@ -756,6 +756,7 @@ fn the_report_takes_recall_and_precision_over_every_run_of_the_arm() {
         prices,
         kill_line: None,
         stopped: Vec::new(),
+        short: Vec::new(),
         deviations: 0,
     };
     let text = to_markdown(&report);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The brief file format (the brief-set protocol). One JSONL file per set: a header line, then one brief per line. Unknown fields
-//! are refused, so a typo in a brief is an error and not a silently ignored setting.
+//! The brief file format (the brief-set protocol). One JSONL file per set: a header line, then one brief per line.
+//! Unknown fields are refused, so a typo in a brief is an error and not a silently ignored setting.
 
 use std::collections::BTreeSet;
 
@@ -15,8 +15,8 @@ use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11 `insights`, 12 `page`). It reads this version and every one
-/// before.
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11
+/// `insights`, 12 `page`). It reads this version and every one before.
 pub const BRIEF_SET_VERSION: u32 = 12;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.

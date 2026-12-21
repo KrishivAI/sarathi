@@ -551,3 +551,89 @@ fn a_judging_rule_that_does_not_fit_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_breach_on_an_arm_the_kill_line_does_not_compare_is_a_finding() {
+    let mut c = RunConfig::from_json(A9).unwrap();
+    let good = Spender { misses: &[] };
+    let bs = briefs(2);
+    let mut run = run_within_caps(
+        &c,
+        &bs,
+        &arms(&c, &good, &good),
+        &Ok_,
+        Purpose::Measure,
+        &[],
+    )
+    .unwrap();
+    c.harnesses.push("other".into());
+    let mut third: Vec<_> = run
+        .records
+        .iter()
+        .filter(|r| r.arm == "new.strong")
+        .cloned()
+        .collect();
+    for r in &mut third {
+        r.arm = "other.strong".into();
+    }
+    third[0].accepted = false;
+    third[0].guard_breach = Some("lost a link".into());
+    run.records.extend(third);
+    let r = report(&c, &run, Some(&JUDGING), "2026-12-21", 0).unwrap();
+    let k = r.kill_line.as_ref().unwrap();
+    let found: Vec<&String> = k
+        .notes
+        .iter()
+        .filter(|n| n.starts_with("finding, arm `other.strong`, not compared: "))
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", k.notes);
+    assert_eq!(k.outcome, Outcome::Pass, "{:?}", k.notes);
+}
+
+#[test]
+fn a_report_says_which_arms_made_fewer_runs_and_which_runs_failed() {
+    let c = RunConfig::from_json(A9).unwrap();
+    let good = Spender { misses: &[] };
+    let bs = briefs(4);
+    let mut run = run_within_caps(
+        &c,
+        &bs,
+        &arms(&c, &good, &good),
+        &Ok_,
+        Purpose::Measure,
+        &[],
+    )
+    .unwrap();
+    let whole = report(&c, &run, None, "2026-12-21", 0).unwrap();
+    assert!(whole.short.is_empty());
+    let json = to_json(&whole).unwrap();
+    assert!(
+        !json.contains("\"short\"") && !json.contains("\"failed\""),
+        "{json}"
+    );
+    // One brief is gone from one arm whole, and one more run of another brief.
+    run.records.retain(|r| {
+        r.arm != "new.strong" || (r.brief != "b03" && (r.brief.as_str(), r.run) != ("b02", 1))
+    });
+    let hit = run
+        .records
+        .iter_mut()
+        .find(|r| r.arm == "old.strong")
+        .unwrap();
+    hit.accepted = false;
+    hit.error = Some("no reply".into());
+    let r = report(&c, &run, None, "2026-12-21", 0).unwrap();
+    let short: Vec<_> = r
+        .short
+        .iter()
+        .map(|s| (s.arm.as_str(), s.runs, s.planned))
+        .collect();
+    assert_eq!(short, [("new.strong", 8, 12)]);
+    let m = to_markdown(&r);
+    assert!(
+        m.contains("- new.strong is incomplete: 8 of 12 runs made\n"),
+        "{m}"
+    );
+    let want = "- old.strong guard breaches: 0 in 12 runs; 1 failed before the check, so they had nothing to breach one with\n";
+    assert!(m.contains(want), "{m}");
+}

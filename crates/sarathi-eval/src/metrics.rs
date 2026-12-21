@@ -112,9 +112,10 @@ pub struct RunRecord {
     /// escalate (every record written before escalation existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
-    /// The guard the artifact breached, as the acceptance check worded it ([`crate::runner::AcceptanceVerdict::Breach`]). Such a
-    /// run is never accepted. On an escalated run it is the second rung's artifact that was checked, the only one the
-    /// host would use. Absent when there was none, and in a record before version 3, which could not say.
+    /// The guard the artifact breached, as the acceptance check worded it
+    /// ([`crate::runner::AcceptanceVerdict::Breach`]). Such a run is never accepted. On an escalated run it is the
+    /// second rung's artifact that was checked, the only one the host would use. Absent when there was none, and in a
+    /// record before version 3, which could not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_breach: Option<String>,
     /// How the report of a site audit compares with the key ([`crate::runner::Acceptance::audit_score`]), whatever the
@@ -283,6 +284,10 @@ pub struct ArmStats {
     /// out of a report when 0; read as 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub breaches_unknown: u32,
+    /// Runs that failed before the acceptance check ([`RunRecord::error`]): they made nothing that could breach a
+    /// guard, so [`ArmStats::breaches`] says nothing about them. Left out of a report when 0; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failed: u32,
     /// The scores of the arm's site audits, added up: recall and precision are taken of the total, because one site has
     /// too few defects for them. Left out of a report without an audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -453,6 +458,7 @@ pub fn arm_stats(
         breaches: briefs.iter().map(|b| b.breaches).sum(),
         breaches_unknown: u32::try_from(own.iter().filter(|r| r.version < BREACHES_SINCE).count())
             .unwrap_or(u32::MAX),
+        failed: u32::try_from(own.iter().filter(|r| r.error.is_some()).count()).unwrap_or(u32::MAX),
         audit: own
             .iter()
             .filter_map(|r| r.audit)
