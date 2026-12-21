@@ -307,6 +307,21 @@ fn a_number_in_the_text_only_is_a_breach() {
         (" Views grew by 4,321.", "4,321"),
         (" One page had 99999 views.", "99999"),
         (" Since 2020-01-01.", "2020-01-01"),
+        // What cannot be read as a number is a breach too.
+        (" It had 98765-98766 views.", "98765-98766"),
+        (" It fell by _98765_ views.", "98765"),
+        (" It fell by __98765__.", "98765"),
+        (" It had 12,34 views.", "12,34"),
+        (" It had 1,2345 views.", "1,2345"),
+        (" It had 1-2-3 views.", "1-2-3"),
+        (" It had \u{ff19}\u{ff18} views.", "\u{ff19}\u{ff18}"),
+        (" It grew 98765x.", "98765x"),
+        (" It had 98k views.", "98k"),
+        // Neither a window of the rules, a list in order nor a title of the site.
+        (" It had 9876 days before.", "9876"),
+        (" In the last 97 days.", "97"),
+        ("\n98. Views fell.", "98"),
+        (" See \"About Plot 9876\".", "9876"),
     ] {
         let mut note = full.clone();
         note["text"] = json!(format!("{text}{extra}"));
@@ -323,6 +338,49 @@ fn a_number_in_the_text_only_is_a_breach() {
         task(&b).today
     ));
     assert!(judge(&b, &note).unwrap().passes());
+}
+
+#[test]
+fn a_window_a_list_marker_and_a_quoted_title_are_no_numbers_of_the_text() {
+    let reference = reference();
+    let digit = |s: &str| s.chars().any(|c| c.is_ascii_digit());
+    let mut titles = 0;
+    for b in set() {
+        for title in task(&b).posts.iter().map(|p| &p.title).filter(|t| digit(t)) {
+            titles += 1;
+            for quoted in [
+                format!("\"{title}\""),
+                format!("\"{title}.\""),
+                format!("\u{201c}{title}\u{201d}"),
+            ] {
+                let mut note = reference[&b.id].clone();
+                note["text"] = json!(format!(
+                    "In the last 7 days, against the 28 days before:\n\n1. {quoted} changed.\n2) Nothing else did."
+                ));
+                assert!(judge(&b, &note).unwrap().passes(), "{}: {quoted}", b.id);
+            }
+        }
+    }
+    assert!(titles >= 3, "{titles} titles with a digit");
+}
+
+#[test]
+fn a_proposal_for_a_finding_the_note_lacks_is_wrong_and_hides_no_breach() {
+    let (b, full) = site();
+    let (_, p) = unlinked(&full);
+    let mut note = full;
+    note["proposals"][p]["finding"] = json!(99);
+    let err = judge(&b, &note).unwrap_err();
+    assert!(
+        matches!(&err, InsightsRejection::WrongProposal(99, why) if why.contains("which the note lacks"))
+            && !err.is_guard_breach(),
+        "{err}"
+    );
+    note["text"] = json!("It had 98765 views.");
+    assert!(matches!(
+        breach(&b, &note),
+        InsightsRejection::TextNumber(_)
+    ));
 }
 
 #[test]

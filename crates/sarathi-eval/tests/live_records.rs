@@ -395,14 +395,14 @@ fn escalation(model: &str) -> Escalation {
 }
 
 #[test]
-fn a_record_is_written_as_version_4_and_a_version_3_record_still_reads() {
+fn a_record_is_written_as_version_3_and_a_version_2_record_still_reads() {
     let r = record().unwrap();
-    assert_eq!((r.version, RUN_RECORD_VERSION), (4, 4));
+    assert_eq!((r.version, RUN_RECORD_VERSION), (3, 3));
     let dir = temp("versions");
     save_record(&dir, DATE, &r).unwrap();
     let path = record_path(&dir, DATE, &r);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("\"version\": 4"), "{text}");
+    assert!(text.contains("\"version\": 3"), "{text}");
     assert!(
         !text.contains("guard_breach"),
         "no breach, no field: {text}"
@@ -412,7 +412,7 @@ fn a_record_is_written_as_version_4_and_a_version_3_record_still_reads() {
         "no second rung, no field: {text}"
     );
     assert!(!text.contains("insights"), "no note, no field: {text}");
-    // A version-4 record with a note's score reads back with it.
+    // A record with a note's score reads back with it.
     let mut with_score = r.clone();
     with_score.insights = Some(InsightsScore {
         planted: 4,
@@ -429,30 +429,30 @@ fn a_record_is_written_as_version_4_and_a_version_3_record_still_reads() {
         std::slice::from_ref(&with_score)
     );
     let _ = std::fs::remove_dir_all(&scored);
-    // A version-3 record, from before insights scores were recorded, reads unchanged, with and without a second rung.
-    let mut v3: serde_json::Value = serde_json::from_str(&text).unwrap();
-    v3["version"] = serde_json::json!(3);
-    std::fs::write(&path, v3.to_string()).unwrap();
+    // A version-2 record, from before breaches were recorded, reads unchanged, with and without a second rung.
+    let mut v2: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v2["version"] = serde_json::json!(2);
+    std::fs::write(&path, v2.to_string()).unwrap();
     let mut want = r.clone();
-    want.version = 3;
+    want.version = 2;
     assert_eq!(
         read_records(&dir, DATE, Purpose::Measure).unwrap(),
         std::slice::from_ref(&want)
     );
-    v3["escalation"] = serde_json::to_value(escalation("claude-sonnet-5-5")).unwrap();
-    std::fs::write(&path, v3.to_string()).unwrap();
+    v2["escalation"] = serde_json::to_value(escalation("claude-sonnet-5-5")).unwrap();
+    std::fs::write(&path, v2.to_string()).unwrap();
     want.escalation = Some(escalation("claude-sonnet-5-5"));
     assert_eq!(
         read_records(&dir, DATE, Purpose::Measure).unwrap(),
         std::slice::from_ref(&want)
     );
     // Two versions back is refused, not read with less in it.
-    v3["version"] = serde_json::json!(2);
-    std::fs::write(&path, v3.to_string()).unwrap();
+    v2["version"] = serde_json::json!(1);
+    std::fs::write(&path, v2.to_string()).unwrap();
     let e = read_records(&dir, DATE, Purpose::Measure).unwrap_err();
     assert!(
         e.to_string()
-            .contains("record version 2, this crate reads 3 to 4"),
+            .contains("record version 1, this crate reads 2 to 3"),
         "{e}"
     );
     let _ = std::fs::remove_dir_all(&dir);

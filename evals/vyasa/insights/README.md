@@ -51,11 +51,20 @@ result is not its key or a margin is broken.
 The check is `InsightsCheck` in `crates/sarathi-eval/src/insights.rs` (acceptance `insights`), over the host's
 `InsightsNote` (`insights_note: 1`). Guards, each a breach: a number the counters do not give (the check recomputes
 each one; `change` runs from `from` to the day before the last seven days to `to`, against those seven), a number in
-`text` that no number of the note holds (dates inside the history are no numbers), a finding on a flat history, a
+`text` that no number of the note holds (see below), a finding on a flat history, a
 proposal for an entry the site lacks or for a draft, and a new link to anything but a published entry. A proposal must
 serve an `unlinked` finding and add a link to its subject: a paragraph at the end, or a link on words that were there.
 A run passes when it names every trend and nothing else; a right `unlinked` finding without its link counts as
 `proposals_missing`. The pool of an arm needs 85% of the trends right and 90% of its findings right.
+
+The numbers in `text`. Every word with a digit is checked, and one that cannot be read is a breach. `40-50` is two
+numbers, `3x` is 3, `10k` is 10,000 and `2m` is 2,000,000; a sign may be left out ("fell by 80%" for -80). These are no
+numbers: a `YYYY-MM-DD` date inside the history; 7, 28 or 49 in "the last 7 days" (also past, previous, prior,
+preceding) or "the 28 days before" (also earlier); the markers of a numbered list that counts up from 1; an entry's title
+in quotes; and a name, which is a word with a letter or a `/` in it (`/post/top-10-loaves`, `7-day`). So two things pass
+unread: a number written against a word (`50views`) and a fraction (`80/100`). A date in another form ("December 15,
+2026") and a title with a digit outside quotes are breaches. A host must give the model these rules.
+
 A proposal that links an entry to itself mends nothing. Bounds: a history lists at most 1,000 paths and hosts with at
 most 10^9 views a day each (`DAILY_VIEWS_MAX`, `SERIES_MAX`), so no sum the rules take can overflow; the check reads an
 artifact of at most 256 KiB with at most 16 findings, 16 proposals and 16 numbers a finding, and counts a larger one as
