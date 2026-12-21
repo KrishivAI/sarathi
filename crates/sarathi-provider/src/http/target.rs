@@ -38,6 +38,7 @@ impl Target {
 
 /// Where calls go: a gateway, or a provider directly. `Debug` never prints the key.
 #[derive(Clone)]
+#[non_exhaustive]
 pub enum Target {
     /// An Ultrafast gateway: OpenAI's
     /// wire format under `{base_url}/v1`.

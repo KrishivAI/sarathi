@@ -7,6 +7,7 @@ use crate::wire::error::TranslateError;
 /// Who a message is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Role {
     /// Instructions to the model.
     System,
@@ -20,6 +21,7 @@ pub enum Role {
 
 /// Where an image comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ImageSource {
     /// An http(s) URL, passed on as is.
     Url(String),
@@ -34,6 +36,7 @@ pub enum ImageSource {
 
 /// One part of a message's content.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Part {
     /// Text.
     Text(String),
@@ -95,6 +98,7 @@ impl Tool {
 
 /// How the model must choose among the tools.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ToolChoice {
     /// The model decides.
     Auto,
@@ -252,6 +256,7 @@ pub struct ChatRequest {
 
 /// OpenAI's `response_format`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ResponseFormat {
     /// Plain text.
     Text,
@@ -303,6 +308,7 @@ impl Usage {
 
 /// Why the answer ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum FinishReason {
     /// The model finished, or hit a stop sequence.
     Stop,
@@ -345,6 +351,7 @@ pub struct ChatResponse {
 
 /// One decoded event of a streamed answer.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum StreamEvent {
     /// More answer text.
     Delta {

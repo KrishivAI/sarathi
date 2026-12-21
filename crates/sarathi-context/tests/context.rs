@@ -718,6 +718,22 @@ async fn spill_round_trip_fs() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn spilled_output_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsSpill::new(dir.path());
+    let session = sarathi_protocol::SessionId(7);
+    store.put(session, "toolu_1", b"x".to_vec()).await.unwrap();
+    let file = store.path(session, "toolu_1");
+    let spill = file.parent().unwrap();
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(mode(spill), 0o700);
+    assert_eq!(mode(spill.parent().unwrap()), 0o700);
+}
+
 // Compaction by a model call.
 
 impl Script {

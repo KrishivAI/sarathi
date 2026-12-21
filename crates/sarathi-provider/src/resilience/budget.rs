@@ -24,6 +24,7 @@ pub struct BudgetCaps {
 
 /// The verdict of [`evaluate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BudgetDecision {
     /// Under every cap: go ahead.
     Allowed,

@@ -48,6 +48,7 @@ pub(crate) fn with_calls(reason: Option<FinishReason>, has_calls: bool) -> Optio
 
 /// A provider wire format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProviderKind {
     /// OpenAI and every OpenAI-compatible API (Groq, Mistral, OpenRouter, Ollama).
     OpenAi,
