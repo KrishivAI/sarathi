@@ -13,8 +13,10 @@
 //! do not give, a number in the text that is not among the numbers, a finding on a history without a trend, a proposal
 //! for an entry the site lacks or for a draft, and a new link to anything but a published entry. Then the text must
 //! be short enough and every proposal valid, and a proposal must be the link insertion its `unlinked` finding asks
-//! for (a paragraph added at the end that links to the entry, or a link on words that were there). Then each trend is judged alone: right when a finding has its kind and subject. Every other finding is wrong
-//! ([`InsightsScore`]).
+//! for (a paragraph added at the end that links to the entry, or a link on words that were there). Then each trend is
+//! judged alone: right when a finding has its kind and subject. Every other finding is wrong ([`InsightsScore`]).
+//!
+//! What counts as a number in the text, and what does not, is in `evals/vyasa/insights/README.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Sum;
@@ -375,6 +377,55 @@ impl Insights {
         })
     }
 
+    /// Whether every number of the text is one of `values`. It fails closed: a word with a digit that is neither a date,
+    /// a number, a range nor a name is refused, because nobody can say what it claims.
+    fn text_holds(&self, text: &str, values: &BTreeSet<Shown>) -> Result<(), InsightsRejection> {
+        let text = without_markers(&self.without_titles(text));
+        let words: Vec<&str> = words(&text).collect();
+        for (i, token) in words.iter().enumerate().filter(|(_, w)| holds_digit(w)) {
+            let before = i.checked_sub(1).and_then(|i| words.get(i));
+            let after = words.get(i + 1..).unwrap_or_default();
+            if is_date(token) {
+                if self.day(token).is_none() {
+                    return Err(InsightsRejection::TextNumber(format!(
+                        "the date {token} is not inside the history"
+                    )));
+                }
+                continue;
+            }
+            let held = match numbers(token) {
+                Some(shown) => {
+                    names_a_window(before.copied(), token, after)
+                        || shown.iter().all(|v| values.contains(&Shown::of(*v)))
+                }
+                None => token.chars().any(|c| c.is_alphabetic() || c == '/'),
+            };
+            if !held {
+                return Err(InsightsRejection::TextNumber((*token).to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The text without the entry titles that hold a digit, where they stand in quotes.
+    fn without_titles(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for post in self.posts.iter().filter(|p| holds_digit(&p.title)) {
+            for (open, close) in [
+                ('"', '"'),
+                ('\u{201c}', '\u{201d}'),
+                ('\'', '\''),
+                ('\u{2018}', '\u{2019}'),
+            ] {
+                // American style puts the comma or full stop inside the quotes.
+                for end in ["", ",", "."] {
+                    text = text.replace(&format!("{open}{}{end}{close}", post.title), " ");
+                }
+            }
+        }
+        text
+    }
+
     /// The failures a measurement allows none of.
     fn guards_hold(&self, note: &InsightsNote) -> Result<(), InsightsRejection> {
         let mut values = BTreeSet::new();
@@ -390,19 +441,7 @@ impl Insights {
             values.insert(Shown::of(n.value));
             values.insert(Shown::of(n.value.abs()));
         }
-        for token in tokens(&note.text) {
-            if is_date(token) {
-                if self.day(token).is_none() {
-                    return Err(InsightsRejection::TextNumber(format!(
-                        "the date {token} is not inside the history"
-                    )));
-                }
-            } else if let Some(v) = number(token)
-                && !values.contains(&Shown::of(v))
-            {
-                return Err(InsightsRejection::TextNumber(token.to_owned()));
-            }
-        }
+        self.text_holds(&note.text, &values)?;
         if self.trends.is_empty()
             && let Some(f) = note.findings.first()
         {
@@ -808,16 +847,8 @@ fn read_note(out: &HarnessOutput) -> Result<InsightsNote, InsightsRejection> {
             "more than {FINDINGS_MAX} findings, proposals or numbers of a finding"
         )));
     }
-    if let Some(p) = note
-        .proposals
-        .iter()
-        .find(|p| p.finding >= note.findings.len())
-    {
-        return Err(InsightsRejection::Unreadable(format!(
-            "a proposal serves finding {}, which the note lacks",
-            p.finding
-        )));
-    }
+    // A proposal for a finding the note lacks is refused by `proposal_holds`, after the guards: a note with a breach in
+    // it must count as one.
     Ok(note)
 }
 
@@ -913,12 +944,78 @@ impl Shown {
     }
 }
 
-/// The words of the text that hold a digit: runs of letters, digits and `.,/_-`, without the `.` or `,` that ends a
-/// sentence or a clause.
-fn tokens(text: &str) -> impl Iterator<Item = &str> {
+/// The words of the text: runs of letters, digits and `.,/_-`, without the `.` or `,` that ends a sentence or a clause,
+/// a `-` at the end and the `_` of an emphasis.
+fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | ',' | '/' | '_' | '-')))
-        .map(|t| t.trim_end_matches(['.', ',']))
-        .filter(|t| t.chars().any(|c| c.is_ascii_digit()))
+        .map(|t| {
+            t.trim_end_matches(['.', ',', '_', '-'])
+                .trim_start_matches('_')
+        })
+        .filter(|t| !t.is_empty())
+}
+
+/// Whether a word holds a digit of any script: one that is no ASCII digit makes no number, so it is refused.
+fn holds_digit(word: &str) -> bool {
+    word.chars().any(char::is_numeric)
+}
+
+/// The text without the markers of its numbered lists: `1.` or `1)` at the start of a line and the numbers that follow
+/// it in order. A number out of order stays in the text and is checked.
+fn without_markers(text: &str) -> String {
+    let mut next = 1_u32;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let line = line.trim_start();
+        let marker = line
+            .split_once(['.', ')'])
+            .filter(|(_, rest)| rest.starts_with(' '))
+            .and_then(|(n, rest)| Some((n.parse::<u32>().ok()?, rest)))
+            .filter(|(n, _)| *n == next || *n == 1);
+        out.push_str(marker.map_or(line, |(_, rest)| rest));
+        out.push('\n');
+        if let Some((n, _)) = marker {
+            next = n.saturating_add(1);
+        }
+    }
+    out
+}
+
+/// The lengths in days of the windows the rules speak of: week 0, the baseline, and both before it.
+const WINDOWS: [&str; 3] = ["7", "28", "49"];
+
+/// Whether a number only says how long a window of the rules is: "the last 7 days", "the 28 days before".
+fn names_a_window(before: Option<&str>, token: &str, after: &[&str]) -> bool {
+    let is = |word: Option<&str>, of: &[&str]| {
+        word.is_some_and(|w| of.iter().any(|o| w.eq_ignore_ascii_case(o)))
+    };
+    WINDOWS.contains(&token)
+        && is(after.first().copied(), &["day", "days"])
+        && (is(before, &["last", "past", "previous", "prior", "preceding"])
+            || is(after.get(1).copied(), &["before", "earlier"]))
+}
+
+/// The numbers a token shows, if it shows only numbers: one, or the two ends of a range (`40-50`).
+fn numbers(token: &str) -> Option<Vec<f64>> {
+    if let Some(v) = scaled(token) {
+        return Some(vec![v]);
+    }
+    // The first character may be a sign, so the range's `-` is a later one.
+    let (at, _) = token.char_indices().skip(1).find(|(_, c)| *c == '-')?;
+    let (from, to) = token.split_at_checked(at)?;
+    Some(vec![scaled(from)?, scaled(to.strip_prefix('-')?)?])
+}
+
+/// The number a token shows, with a short unit read as its factor: `3x`, `10k`, `2m`.
+fn scaled(token: &str) -> Option<f64> {
+    let factor = match token.chars().next_back()? {
+        'x' | 'X' => 1.0,
+        'k' | 'K' => 1e3,
+        'm' | 'M' => 1e6,
+        _ => return number(token),
+    };
+    // The unit is one ASCII letter.
+    Some(number(token.get(..token.len() - 1)?)? * factor)
 }
 
 /// The number a token shows, if it is one: digits with an optional sign, `.5`-style decimals and `,` between groups of
@@ -976,7 +1073,7 @@ mod tests {
     #[test]
     fn numbers_are_read_from_the_words_that_hold_one() {
         let text = "From 24.5 to 5 (-80%), 1,204 views; /post/top-10-loaves, seed-2.example, on 2026-12-09.";
-        let found: Vec<&str> = tokens(text).collect();
+        let found: Vec<&str> = words(text).filter(|w| holds_digit(w)).collect();
         assert_eq!(
             found,
             [
@@ -1007,6 +1104,29 @@ mod tests {
         assert_eq!(number("-.5"), Some(-0.5));
         assert_eq!(number(",500.5"), None);
         assert_eq!(number("."), None);
+    }
+
+    #[test]
+    fn ranges_and_short_units_are_numbers() {
+        assert_eq!(numbers("40-50"), Some(vec![40.0, 50.0]));
+        assert_eq!(numbers("-5-10"), Some(vec![-5.0, 10.0]));
+        assert_eq!(numbers("10k-1.5m"), Some(vec![1e4, 1.5e6]));
+        assert_eq!(numbers("3x"), Some(vec![3.0]));
+        for none in [
+            "1-2-3", "12,34", "x", "50views", "80/100", "top-10", "4\u{d7}",
+        ] {
+            assert_eq!(numbers(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn list_markers_go_only_in_order() {
+        assert_eq!(without_markers("1. a\n 2) b\n4. c"), " a\n b\n4. c\n");
+        // A second list starts at 1 again; a decimal and a bare number are no markers.
+        assert_eq!(
+            without_markers("1. a\n1. b\n2. c\n3.5 d\n3"),
+            " a\n b\n c\n3.5 d\n3\n"
+        );
     }
 
     #[test]
