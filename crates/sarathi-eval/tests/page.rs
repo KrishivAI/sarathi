@@ -34,6 +34,21 @@ fn judge(b: &Brief, sections: &[Value]) -> Result<(), PageRejection> {
     PageCheck.check(b, &output(sections))
 }
 
+/// The section with this id, at any depth.
+fn section_mut<'a>(tree: &'a mut [Value], id: &str) -> Option<&'a mut Value> {
+    for s in tree {
+        if s["id"] == id {
+            return Some(s);
+        }
+        if let Some(children) = s.get_mut("children").and_then(Value::as_array_mut)
+            && let Some(found) = section_mut(children, id)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// The input tree, or for a compose a hero and the prose.
 fn start(b: &Brief) -> Vec<Value> {
     let tree = &b.page.as_ref().unwrap().tree;
@@ -153,7 +168,7 @@ fn an_edit_that_makes_its_change_passes() {
         };
         for value in &e.one_of {
             let mut tree = page.tree.clone();
-            let section = tree.iter_mut().find(|s| s["id"] == e.section).unwrap();
+            let section = section_mut(&mut tree, &e.section).unwrap();
             // A new background goes with the page's own text colours.
             if e.path[0] == "scope" {
                 section.as_object_mut().unwrap().remove("scope");
@@ -183,7 +198,7 @@ fn a_darker_band_must_be_darker() {
         judge(&b, &tree)
     };
     assert_eq!(
-        band(json!({"bg": "#000000", "text": "#ffffff", "muted": "#ffffff"})),
+        band(json!({"bg": "#000000", "text": "#ffffff", "text_muted": "#ffffff"})),
         Ok(())
     );
     assert!(matches!(
