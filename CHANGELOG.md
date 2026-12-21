@@ -46,7 +46,8 @@ The first version. The API is unstable.
 - The run loop as an IO-free state machine, and a driver that carries out its actions.
 - Callers for Anthropic (with prompt caching) and OpenAI-style APIs (features `anthropic` and `openai`, on by default).
 - A completion gate: a run with stated criteria finishes only with evidence gathered after the last edit.
-- Resume after a crash. A tool call that had started is reported as cut short and is not run again.
+- Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
+  does: it is reported to the model as cut short.
 
 ### `sarathi`
 
