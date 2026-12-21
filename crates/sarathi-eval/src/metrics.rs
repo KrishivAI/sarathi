@@ -30,8 +30,9 @@ pub struct TokenUsage {
 /// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
-/// plain miss.
-pub const RUN_RECORD_VERSION: u32 = 3;
+/// plain miss. Version 4 adds [`RunRecord::insights`], so a reader built for version 3 refuses the record instead of
+/// reading it without the note's score.
+pub const RUN_RECORD_VERSION: u32 = 4;
 
 /// The first record version that says whether the run breached a guard.
 const BREACHES_SINCE: u32 = 3;

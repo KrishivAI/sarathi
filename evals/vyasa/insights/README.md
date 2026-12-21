@@ -56,3 +56,7 @@ proposal for an entry the site lacks or for a draft, and a new link to anything 
 serve an `unlinked` finding and add a link to its subject: a paragraph at the end, or a link on words that were there.
 A run passes when it names every trend and nothing else; a right `unlinked` finding without its link counts as
 `proposals_missing`. The pool of an arm needs 85% of the trends right and 90% of its findings right.
+A proposal that links an entry to itself mends nothing. Bounds: a history lists at most 1,000 paths and hosts with at
+most 10^9 views a day each (`DAILY_VIEWS_MAX`, `SERIES_MAX`), so no sum the rules take can overflow; the check reads an
+artifact of at most 256 KiB with at most 16 findings, 16 proposals and 16 numbers a finding, and counts a larger one as
+a run that found nothing.

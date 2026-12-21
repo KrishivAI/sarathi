@@ -56,6 +56,9 @@ class Rules(unittest.TestCase):
         ratio = il.median(combined, il.WEEK0) / il.median(combined, il.BASELINE)
         self.assertLess(abs(ratio - 1), 0.5)
         self.assertNotIn(path, {s for _, s in il.findings(h)})
+        # A redirect to the page with a slash at its end leads to the same entry.
+        slashed = dict(h, redirects=[dict(r, to=r["to"] + "/") for r in h["redirects"]])
+        self.assertEqual(il.entries(slashed)[path], combined)
 
     def test_a_referrer_on_two_days_is_not_new(self):
         h = history("referrer_burst")
