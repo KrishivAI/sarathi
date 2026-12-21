@@ -1,0 +1,10 @@
+# sarathi-binding (S6, shared by the language bindings)
+No PyO3 and no napi here: this crate is tested with plain `cargo nextest`. `sarathi-py` (and later `sarathi-node`)
+only convert values. Design: `docs/design/python-bindings.md`.
+- `turn.rs`: one turn's queue between the driver's task and a reader (blocking wait and async wait), its end and its
+  interrupt flag. Every turn ends: a dropped `Running` ends it with an error.
+- `session.rs`: `Session`, the actor that owns the `Driver`. An interrupt is only sent under the turn's lock while the
+  turn has no end, so it can never reach the next turn. `run_turn` drops interrupts sent before it starts, so the
+  actor sends a flagged one again at `turn_started`.
+- `models.rs`: `Model` (settings) and `Caller` (the enum over the callers; forward every `ModelCaller` method).
+- `event.rs`: the wire form, `{"type": name, ...}`. `schema.rs`: tool parameters to JSON Schema, and the argument check.
