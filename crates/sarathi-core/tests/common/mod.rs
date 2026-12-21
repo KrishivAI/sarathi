@@ -11,12 +11,12 @@ use std::future::Future;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
-    BoxFuture, CallFailure, Driver, DriverConfig, ModelCaller, PermissionHost, Received,
+    BoxFuture, CallFailure, Driver, DriverConfig, Handle, ModelCaller, PermissionHost, Received,
     StopSignal, Tools,
 };
 use sarathi_core::{Effect, Limits, ModelProfile, ToolDef, Verdict};
@@ -188,6 +188,8 @@ pub struct TestTools {
     pub counter: Option<PathBuf>,
     /// `edit` aborts the process right after its effect, before it returns.
     pub abort_after_effect: bool,
+    /// Sent while `look` or `edit` runs: in its first poll, which is also its last unless `edit_takes` is set.
+    pub sends: Arc<OnceLock<(Handle, Op)>>,
 }
 
 pub fn defs() -> Vec<ToolDef> {
@@ -221,6 +223,9 @@ impl Tools for TestTools {
                 content: RawJson::string(s),
                 is_error: false,
             };
+            if let ("look" | "edit", Some((handle, op))) = (&*tool, self.sends.get()) {
+                handle.send(op.clone());
+            }
             match &*tool {
                 "echo" => ok(&format!("echoed: {}", input.as_str())),
                 "look" => ok("seen"),
