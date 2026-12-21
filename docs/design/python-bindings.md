@@ -1,7 +1,7 @@
 # Python bindings
 
-Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: design, no code yet. The TypeScript
-binding (`sarathi-node`) reuses the parts marked "shared".
+Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: the shared part (`sarathi-binding`)
+is written, `sarathi-py` is not on main yet. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
 
 ## Goals
 - Build an agent in Python, give it Python functions as tools, and read its events as they happen.

@@ -18,6 +18,7 @@ publish = false
 sarathi-protocol = { version = "0.1.0", path = "crates/sarathi-protocol" }
 sarathi-provider = { version = "0.1.0", path = "crates/sarathi-provider" }
 sarathi-tools = { version = "0.1.0", path = "crates/sarathi-tools" }
+sarathi = { version = "0.1.0", path = "crates/sarathi" }
 async-stream = { version = "0.3.6", default-features = false }
 bytes = { version = "1.12", default-features = false, features = ["std"] }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }

@@ -1,0 +1,23 @@
+[package]
+name = "sarathi-binding"
+description = "What the language bindings share: sessions as actors, events as JSON, models by name"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["CLAUDE.md"]
+
+[dependencies]
+sarathi.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
