@@ -1,7 +1,7 @@
 # Python bindings
 
-Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: design, no code yet. The TypeScript
-binding (`sarathi-node`) reuses the parts marked "shared".
+Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: step 1 of the
+[order of work](#order-of-work) is written. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
 
 ## Goals
 - Build an agent in Python, give it Python functions as tools, and read its events as they happen.
@@ -36,7 +36,10 @@ for event in session.run("How many orders do we have?"):
 ```
 
 - `session.run(text)` is an iterator; `session.run_async(text)` is an async iterator; `session.ask(text)` runs the turn
-  and returns the final text.
+  and returns the final text. `ask` has no events to show a failure, so it raises `TurnError`, whose `outcome` says how
+  the turn ended, unless the turn finished.
+- `mode` is `"default"`, `"accept_edits"`, `"plan"` or `"bypass"`, as in the permission engine. `"bypass"` runs every
+  tool without asking.
 - `session.steer(text)` and `session.interrupt()` may be called from any thread. `agent.resume(session_id)` continues
   a stored session.
 - One turn at a time per session. A second `run`, or a `run` from inside a tool of the same session, raises
@@ -50,8 +53,9 @@ for event in session.run("How many orders do we have?"):
   it. The `cdylib` is what our own tests import, and the start of a standalone package.
 - `pyo3-ffi` declares `links = "python"`, so one build can hold only one version of it. A host and `sarathi-py` must
   use the same PyO3 minor: we follow the host's (0.30 today) and move together.
-- The crate sets neither `abi3` nor `extension-module`: the host chooses the first, and maturin sets the second
-  through `PYO3_BUILD_EXTENSION_MODULE`. It must build for `abi3-py311` and for free-threaded Python, so every class
+- The crate sets neither `abi3` nor `extension-module`: the host chooses the first (our own wheel does in
+  `pyproject.toml`), and maturin sets the second through `PYO3_BUILD_EXTENSION_MODULE`, as `.cargo/config.toml` does.
+  It must build for `abi3-py311` and for free-threaded Python, so every class
   is `frozen` and shared state is behind `Sync` types.
 - PyO3 0.30 needs Rust 1.85, below our 1.94. Its macros are written to compile under `forbid(unsafe_code)`, so the
   plan is to keep the workspace lint. If hand-written `unsafe` turns out to be needed, only this crate gets its own
@@ -67,7 +71,8 @@ for event in session.run("How many orders do we have?"):
   other events are kept.
 - After a `fork`, the child has no runtime threads. The binding records the process id and raises a clear error in the
   child. Building a new agent there is supported only if a prototype shows it is safe.
-- At interpreter exit an `atexit` hook interrupts running turns and shuts the runtime down without waiting for tools.
+- At interpreter exit an `atexit` hook (step 2) interrupts running turns and shuts the runtime down without
+  waiting for tools.
   Threads that attach to Python after that use the fallible attach call and give up quietly.
 
 ## Tools
@@ -91,6 +96,7 @@ for event in session.run("How many orders do we have?"):
 |---|---|
 | returns a `str` | the text |
 | returns anything else | its JSON; a value that is not JSON is an error result naming the type |
+| returns text with a lone surrogate, as in some file names | U+FFFD in its place, also inside JSON |
 | raises `sarathi.ToolError("...")` | an error result with exactly that text |
 | raises another exception | an error result, `ValueError: ...`, cut to a fixed length |
 | gets arguments that do not fit its signature | an error result naming the argument; the function is not called |
@@ -100,7 +106,7 @@ Tracebacks go to the `sarathi` logger, not to the model: they can hold paths and
 send. A panic or a failed task in the binding also becomes an error result.
 
 ### Input schema
-The decorator reads the signature once, when the tool is defined.
+The decorator reads the signature once, when the tool is defined. Step 1 has the types up to `Literal`, and `Annotated`.
 
 - Supported: `str`, `int`, `float`, `bool`, `None`, `list[T]`, `dict[str, T]`, `Union` and `Optional`, `Literal`,
   `Enum`, `TypedDict`, dataclasses, `date`, `datetime`, and Pydantic models (by their own schema method, without
@@ -108,7 +114,8 @@ The decorator reads the signature once, when the tool is defined.
 - The first paragraph of the docstring is the tool's description. A tool without one is refused.
 - A missing or unsupported hint, `*args`, `**kwargs` or a positional-only parameter raises `SchemaError` at the
   decorator, naming the parameter. `schema={...}` replaces inference.
-- Objects are closed (`additionalProperties: false`), and a parameter with a default is optional.
+- Objects are closed (`additionalProperties: false`), and a parameter with a default is optional. Their
+  order is `serde_json`'s: alphabetical, unless the host build turns on `preserve_order`.
 - Inference is written in Rust over `inspect` and `typing`, so a host wheel ships no extra Python files except stubs.
 
 ## Cancellation
@@ -147,8 +154,9 @@ caller, the OpenAI caller and a scripted one. `ScriptedModel` replays given repl
 because users need to test their own tools too.
 
 ## Sharing with TypeScript
-The session actor, the cancel token, the event serializer and the caller enum live in one module with no PyO3 import.
-When `sarathi-node` starts, the module becomes its own crate. Doing it now would fix an interface with one user.
+The session actor, the event serializer, the caller enum and the schema of a parameter list live in `sarathi-binding`,
+which does not know PyO3. It is a crate from the start because tests of a crate that links PyO3 need a libpython, and
+this code is where most of the tests are. The cancel token joins it in step 2.
 
 ## Size
 The binding must fit the host wheel's size gate without an exemption. The first host already links the same `reqwest`,
@@ -166,7 +174,8 @@ before any more features go in. If it does not fit, it becomes a cargo feature o
 
 ## Order of work
 1. The crate, `Agent`, `run`, plain-function tools, the results table, `ScriptedModel`; then the size measurement.
-2. `async`, cancellation, the permission callback.
+2. `async`, cancellation, the permission callback. Until then an `async def` or generator tool is refused when it is
+   defined.
 3. Full schema inference, stubs, resume and host tools.
 
 Step 1 builds on the facade's `AgentBuilder` (#56).

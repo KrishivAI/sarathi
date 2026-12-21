@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "sarathi"
+version = "0.0.0"
+description = "An agent whose tools are Python functions."
+requires-python = ">=3.11"
+license = "Apache-2.0"
+classifiers = ["Private :: Do Not Upload"]
+
+[dependency-groups]
+dev = ["pytest>=8.4,<10", "ruff==0.17.1"]
+
+[tool.maturin]
+module-name = "sarathi"
+locked = true
+# One wheel for Python 3.11 and later (free-threaded Python ignores it and gets a wheel of its own).
+# A host that embeds the crate makes this choice itself.
+features = ["pyo3/abi3-py311"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
