@@ -1153,6 +1153,10 @@ dependencies = [
 [[package]]
 name = "sarathi-skills"
 version = "0.0.0"
+dependencies = [
+ "tempfile",
+ "thiserror",
+]
 
 [[package]]
 name = "sarathi-tools"
