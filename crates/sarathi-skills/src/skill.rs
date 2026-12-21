@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `SKILL.md`, following the Agent Skills specification.
 
+use std::io::ErrorKind::{NotADirectory, NotFound};
 use std::path::{Path, PathBuf};
 
-use crate::frontmatter::{self, Value, split_outside};
+use crate::frontmatter::{self, Value, split_outside, trim_blank_lines};
 use crate::fsread::load_dirs;
 use crate::{LoadError, Loaded};
 
@@ -71,6 +72,7 @@ pub fn parse_skill(text: &str) -> Result<Skill, LoadError> {
         None => Vec::new(),
         Some(Value::List(items)) => items.clone(),
         Some(Value::Scalar(s)) => split_outside(s, char::is_whitespace)
+            .ok_or_else(|| field("allowed-tools", "a quote or a parenthesis is not closed"))?
             .into_iter()
             .map(str::to_owned)
             .collect(),
@@ -79,7 +81,7 @@ pub fn parse_skill(text: &str) -> Result<Skill, LoadError> {
     Ok(Skill {
         name: name.to_owned(),
         description: description.to_owned(),
-        body: doc.body.trim().to_owned(),
+        body: trim_blank_lines(doc.body).to_owned(),
         license: doc.scalar("license")?.map(str::to_owned),
         compatibility: compatibility.map(str::to_owned),
         metadata,
@@ -95,7 +97,11 @@ pub fn load_skills(roots: &[PathBuf]) -> Loaded<Skill> {
         roots,
         |entry| {
             let file = entry.join("SKILL.md");
-            file.symlink_metadata().is_ok().then_some(file)
+            // Only "not there" means not a skill. Any other error reaches the read, which reports it.
+            match file.symlink_metadata() {
+                Err(e) if matches!(e.kind(), NotFound | NotADirectory) => None,
+                _ => Some(file),
+            }
         },
         |file, text| {
             let mut skill = parse_skill(text)?;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The client against a scripted server on an in-memory pipe.
-#![allow(clippy::unwrap_used, reason = "tests")]
+#![expect(clippy::unwrap_used, reason = "tests")]
 
 use std::time::Duration;
 

@@ -34,9 +34,13 @@ pub fn load_instructions(root: &Path, dir: &Path) -> Result<Vec<Instructions>, L
             at.push(part);
         }
         let path = at.join("AGENTS.md");
-        if path.symlink_metadata().is_ok() {
-            let text = read_inside(&root, &path)?;
-            out.push(Instructions { path, text });
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+            Ok(_) => {
+                let text = read_inside(&root, &path)?;
+                out.push(Instructions { path, text });
+            }
         }
     }
     Ok(out)

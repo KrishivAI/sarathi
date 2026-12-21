@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::frontmatter::{self, Document, Value, split_outside};
+use crate::frontmatter::{self, Document, Value, split_outside, trim_blank_lines};
 use crate::fsread::load_dirs;
 use crate::{LoadError, Loaded};
 
@@ -31,6 +31,10 @@ fn tool_list(doc: &Document<'_>, field: &'static str) -> Result<Option<Vec<Strin
         Some(Value::List(items)) => Some(items.clone()),
         Some(Value::Scalar(s)) => Some(
             split_outside(s, |c| c == ',')
+                .ok_or(LoadError::Field {
+                    field,
+                    reason: "a quote or a parenthesis is not closed",
+                })?
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
@@ -61,7 +65,7 @@ pub fn parse_agent(text: &str) -> Result<AgentDef, LoadError> {
     Ok(AgentDef {
         name: name.to_owned(),
         description: doc.required("description")?.to_owned(),
-        prompt: doc.body.trim().to_owned(),
+        prompt: trim_blank_lines(doc.body).to_owned(),
         tools: tool_list(&doc, "tools")?,
         disallowed_tools: tool_list(&doc, "disallowedTools")?.unwrap_or_default(),
         model: doc.scalar("model")?.map(str::to_owned),

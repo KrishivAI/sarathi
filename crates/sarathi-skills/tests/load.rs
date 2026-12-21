@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The loaders over real directories.
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
+#![expect(clippy::unwrap_used, reason = "tests")]
 
 use std::fs;
 use std::path::Path;
@@ -172,4 +172,26 @@ fn instructions_run_from_the_root_to_the_directory() {
         load_instructions(&root, tmp.path()),
         Err(LoadError::OutsideRoot)
     ));
+}
+
+#[test]
+fn an_open_quote_is_refused_and_body_indentation_stays() {
+    let front = |extra: &str| format!("---\nname: a\ndescription: d\n{extra}---\n");
+    assert!(matches!(
+        parse_agent(&front("disallowedTools: Bash(echo 'x), Write\n")),
+        Err(LoadError::Field {
+            field: "disallowedTools",
+            ..
+        })
+    ));
+    assert!(matches!(
+        parse_skill(&front("allowed-tools: Bash(echo \"x) Read\n")),
+        Err(LoadError::Field {
+            field: "allowed-tools",
+            ..
+        })
+    ));
+    let text = front("") + "\n  \n    code();\n\n";
+    assert_eq!(parse_agent(&text).unwrap().prompt, "    code();");
+    assert_eq!(parse_skill(&text).unwrap().body, "    code();");
 }

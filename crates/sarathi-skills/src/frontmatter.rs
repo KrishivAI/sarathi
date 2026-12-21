@@ -134,29 +134,48 @@ fn value(number: usize, after: &str, under: &[Line<'_>]) -> Result<Value, LoadEr
         .collect();
     let after = if after.starts_with('#') { "" } else { after };
     if after.is_empty() {
-        return Ok(match content.first() {
-            None => Value::Scalar(String::new()),
-            Some((_, first)) if is_item(first.trim_start()) => list(&content)?,
-            Some((_, first)) if split_key(first.trim_start()).is_some() => map(&content)?,
-            Some(_) => Value::Scalar(scalar(number, &fold("", &content))?),
-        });
+        match content.first() {
+            None => return Ok(Value::Scalar(String::new())),
+            Some((_, first)) if is_item(first.trim_start()) => return list(&content),
+            Some((_, first))
+                if !opens_nested(first.trim_start()) && split_key(first.trim_start()).is_some() =>
+            {
+                return map(&content);
+            }
+            Some(_) => {}
+        }
     }
     let joined = fold(after, &content);
     if let Some(inner) = joined.strip_prefix('[') {
-        let inner = strip_comment(inner)
-            .trim_end()
-            .strip_suffix(']')
-            .ok_or_else(|| bad(number, "the list is not closed"))?;
-        let items = split_outside(inner, |c| c == ',')
-            .into_iter()
-            .map(|item| scalar(number, item))
-            .collect::<Result<_, _>>()?;
-        return Ok(Value::List(items));
+        return flow_list(number, inner);
     }
     if joined.starts_with(['{', '&', '*', '!']) {
         return Ok(Value::Other);
     }
     Ok(Value::Scalar(scalar(number, &joined)?))
+}
+
+/// Whether an unquoted text starts a collection, an anchor, an alias or a tag.
+fn opens_nested(text: &str) -> bool {
+    text.starts_with(['[', '{', '&', '*', '!']) || is_item(text)
+}
+
+/// The rest of a `[a, b]` list. A member that is not a string makes the whole value [`Value::Other`].
+fn flow_list(number: usize, inner: &str) -> Result<Value, LoadError> {
+    let inner = strip_comment(inner)
+        .trim_end()
+        .strip_suffix(']')
+        .ok_or_else(|| bad(number, "the list is not closed"))?;
+    let members = split_outside(inner, |c| c == ',')
+        .ok_or_else(|| bad(number, "a quote or a parenthesis is not closed"))?;
+    if members.iter().any(|m| opens_nested(m)) {
+        return Ok(Value::Other);
+    }
+    let items = members
+        .into_iter()
+        .map(|item| scalar(number, item))
+        .collect::<Result<_, _>>()?;
+    Ok(Value::List(items))
 }
 
 fn fold(first: &str, more: &[Line<'_>]) -> String {
@@ -202,7 +221,7 @@ fn list(content: &[Line<'_>]) -> Result<Value, LoadError> {
             return Ok(Value::Other);
         };
         let item = item.trim();
-        if split_key(item).is_some() && !item.starts_with(['"', '\'']) {
+        if opens_nested(item) || (split_key(item).is_some() && !item.starts_with(['"', '\''])) {
             return Ok(Value::Other);
         }
         items.push(scalar(number, item)?);
@@ -216,7 +235,7 @@ fn map(content: &[Line<'_>]) -> Result<Value, LoadError> {
     let mut pairs = Vec::new();
     for &(number, line) in content {
         match split_key(line.trim_start()) {
-            Some((k, v)) if depth(line) == first && !v.is_empty() => {
+            Some((k, v)) if depth(line) == first && !v.is_empty() && !opens_nested(v) => {
                 pairs.push((k.to_owned(), scalar(number, v)?));
             }
             _ => return Ok(Value::Other),
@@ -225,12 +244,48 @@ fn map(content: &[Line<'_>]) -> Result<Value, LoadError> {
     Ok(Value::Map(pairs))
 }
 
-/// Drops a ` # comment` from an unquoted text.
+/// The characters of `text`, each with whether it is inside (or opens) quotes and whether quotes are open after it.
+/// A quote opens only where a value or an argument can start, so the apostrophe of `it's` is text. Inside double quotes
+/// `\` escapes the next character; `''` inside single quotes is a quote character.
+fn quoting(text: &str) -> impl Iterator<Item = (usize, char, bool, bool)> {
+    let (mut quote, mut escaped, mut closed, mut previous) = (None, false, None, None::<char>);
+    text.char_indices().map(move |(i, c)| {
+        let before = quote.is_some();
+        let reopens = closed.take() == Some(c);
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(q) if c == q => {
+                quote = None;
+                closed = Some(c);
+            }
+            Some(_) => {}
+            None if matches!(c, '"' | '\'')
+                && (reopens
+                    || previous.is_none_or(|p| p.is_whitespace() || "[{(,=:".contains(p))) =>
+            {
+                quote = Some(c);
+            }
+            None => {}
+        }
+        previous = Some(c);
+        (i, c, before || quote.is_some(), quote.is_some())
+    })
+}
+
+/// Drops a ` # comment` that is not inside quotes.
 fn strip_comment(text: &str) -> &str {
     if text.starts_with('#') {
         return "";
     }
-    text.split_once(" #").map_or(text, |(before, _)| before)
+    let mut space = false;
+    for (i, c, quoted, _) in quoting(text) {
+        if c == '#' && space && !quoted {
+            return text.get(..i).unwrap_or(text).trim_end();
+        }
+        space = c == ' ';
+    }
+    text
 }
 
 fn scalar(number: usize, text: &str) -> Result<String, LoadError> {
@@ -278,27 +333,41 @@ fn scalar(number: usize, text: &str) -> Result<String, LoadError> {
 }
 
 /// Splits at `separator` characters that are outside parentheses and quotes, dropping empty pieces:
-/// `Bash(git add *) Read` is two tools.
-pub(crate) fn split_outside(text: &str, separator: impl Fn(char) -> bool) -> Vec<&str> {
+/// `Bash(git add *) Read` is two tools. `None` when a quote or a parenthesis is not closed: what follows it would be
+/// merged into one entry, and a restriction would be lost without a word.
+pub(crate) fn split_outside(text: &str, separator: impl Fn(char) -> bool) -> Option<Vec<&str>> {
     let mut out = Vec::new();
-    let (mut depth, mut quote, mut start) = (0usize, None, 0);
-    for (i, c) in text.char_indices() {
-        match (quote, c) {
-            (Some(q), _) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(') => depth += 1,
-            (None, ')') => depth = depth.saturating_sub(1),
-            (None, _) if depth == 0 && separator(c) => {
+    let (mut depth, mut start, mut open) = (0usize, 0, false);
+    for (i, c, quoted, after) in quoting(text) {
+        open = after;
+        match c {
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && separator(c) => {
                 out.extend(text.get(start..i));
                 start = i + c.len_utf8();
             }
             _ => {}
         }
     }
+    if open || depth > 0 {
+        return None;
+    }
     out.extend(text.get(start..));
     out.retain(|piece| !piece.trim().is_empty());
-    out.into_iter().map(str::trim).collect()
+    Some(out.into_iter().map(str::trim).collect())
+}
+
+/// The body without the blank lines around it; the indentation of its first line is Markdown and stays.
+pub(crate) fn trim_blank_lines(mut body: &str) -> &str {
+    while let Some((line, rest)) = body.split_once('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        body = rest;
+    }
+    body.trim_end()
 }
 
 #[cfg(test)]
@@ -376,6 +445,7 @@ mod tests {
             ("---\na: \"x\" y\n---\n", 2),
             ("---\na: \"\\q\"\n---\n", 2),
             ("---\na: [x\n---\n", 2),
+            ("---\na: [\"x, y]\n---\n", 2),
             ("---\na: >2\n  x\n---\n", 2),
         ] {
             let got = parse(text).map(|_| ());
@@ -388,13 +458,52 @@ mod tests {
 
     #[test]
     fn splitting_respects_parentheses_and_quotes() {
+        let spaced = |t| split_outside(t, char::is_whitespace).unwrap();
+        let comma = |t| split_outside(t, |c| c == ',');
         assert_eq!(
-            split_outside("Bash(git add *)  Read \"a b\"", char::is_whitespace),
+            spaced("Bash(git add *)  Read \"a b\""),
             ["Bash(git add *)", "Read", "\"a b\""]
         );
         assert_eq!(
-            split_outside("Agent(a, b), Read,", |c| c == ','),
+            comma("Agent(a, b), Read,").unwrap(),
             ["Agent(a, b)", "Read"]
         );
+        assert_eq!(
+            comma("Bash(don't), Write").unwrap(),
+            ["Bash(don't)", "Write"]
+        );
+        for open in ["Bash(echo 'x), Write", "\"Read, Write", "Bash(x, Write"] {
+            assert_eq!(comma(open), None, "{open}");
+        }
+    }
+
+    #[test]
+    fn comments_and_escapes_inside_quotes_are_text() {
+        let list = |items: &[&str]| Value::List(items.iter().map(|&i| i.into()).collect());
+        assert_eq!(
+            one("[\"Bash(echo # tag)\", Read] # note"),
+            list(&["Bash(echo # tag)", "Read"])
+        );
+        assert_eq!(
+            one(r#"["Bash(echo \"a,b\")", 'it''s, # so']"#),
+            list(&[r#"Bash(echo "a,b")"#, "it's, # so"])
+        );
+        assert_eq!(one("it's a test # note"), s("it's a test"));
+        assert_eq!(one("\n  [Bash]"), list(&["Bash"]));
+        assert_eq!(one("[\"[Bash]\"]"), list(&["[Bash]"]));
+    }
+
+    #[test]
+    fn a_nested_collection_is_not_a_string() {
+        for block in [
+            "[[Bash]]",
+            "[{a: 1}]",
+            "\n  - [Bash]",
+            "\n  - - Bash",
+            "\n  version: [1]",
+            "\n  {a: 1}",
+        ] {
+            assert_eq!(one(block), Value::Other, "{block:?}");
+        }
     }
 }

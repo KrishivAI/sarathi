@@ -10,18 +10,36 @@ use crate::{LoadError, Loaded, MAX_FILE_BYTES, Problem};
 /// Reads `path`, which must resolve to a regular file under `root` (already canonical).
 pub(crate) fn read_inside(root: &Path, path: &Path) -> Result<String, LoadError> {
     let real = fs::canonicalize(path)?;
-    // The type check comes before the open: opening a FIFO blocks.
-    if !real.starts_with(root) || !fs::metadata(&real)?.is_file() {
+    // The type check comes before the open: opening a FIFO blocks. `real` is canonical, so a link there now was put
+    // there since, and the check does not follow it.
+    let checked = fs::symlink_metadata(&real)?;
+    if !real.starts_with(root) || !checked.is_file() {
         return Err(LoadError::OutsideRoot);
     }
     let mut text = String::new();
-    fs::File::open(&real)?
+    open_checked(&real, &checked)?
         .take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)?;
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(LoadError::TooLarge);
     }
     Ok(text)
+}
+
+/// Opens `path` and, on Unix, refuses a file other than the one `checked` describes (swapped between the two calls).
+fn open_checked(path: &Path, checked: &fs::Metadata) -> Result<fs::File, LoadError> {
+    let file = fs::File::open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let opened = file.metadata()?;
+        if (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
+            return Err(LoadError::OutsideRoot);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = checked;
+    Ok(file)
 }
 
 /// Loads one definition per directory entry `pick` selects, over `roots` in order (the first definition of a name
@@ -70,4 +88,23 @@ fn list(root: &Path) -> std::io::Result<(PathBuf, Vec<PathBuf>)> {
         .collect::<std::io::Result<Vec<_>>>()?;
     entries.sort();
     Ok((root, entries))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_swapped_after_the_check_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let checked = fs::symlink_metadata(&a).unwrap();
+        assert!(open_checked(&a, &checked).is_ok());
+        assert!(matches!(
+            open_checked(&b, &checked),
+            Err(LoadError::OutsideRoot)
+        ));
+    }
 }
