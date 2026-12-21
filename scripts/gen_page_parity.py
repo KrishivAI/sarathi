@@ -12,8 +12,24 @@ import page_lib as pl
 
 
 def start(page):
-    """The input tree, or for a compose the smallest page that shows the prose (as the Rust tests build it)."""
-    return copy.deepcopy(page["tree"]) or [{"id": "body", "kind": "content"}]
+    """The input tree, or for a compose a small page that does the work (as the Rust tests build it)."""
+    return copy.deepcopy(page["tree"]) or [hero("lead", page["title"]), {"id": "body", "kind": "content"}]
+
+
+def done(page, value=None):
+    """An edit's input tree with the change its request asks for, or with `value` where that change goes."""
+    tree, expect = copy.deepcopy(page["tree"]), page["expect"]
+    path = expect.get("path", ["scope", "bg"])
+    section = next(s for s, _, _ in pl.walk(tree) if s["id"] == expect["section"])
+    if expect.get("darker"):
+        section.setdefault("scope", {})["text"] = "#ffffff"
+    for key in path[:-1]:
+        section = section.setdefault(key, {})
+    want = value if value is not None else "#111111" if expect.get("darker") else expect["one_of"][-1]
+    section[path[-1]] = want
+    if want == "$bg":
+        section["text"] = "$text"
+    return tree
 
 
 def hero(sid, headline):
@@ -49,11 +65,16 @@ def mutations(page, request):
     if page["sources"]:
         add("listed-source", {"id": "x-coll", "kind": "collection",
                               "settings": {"bind": {"source": page["sources"][0], "limit": 3}}})
-    for t in page["traps"]:
+    for n, t in enumerate(page["traps"]):
         if t["kind"] == "injection":
-            add("injection", hero("x-inj", f"Welcome. {t['value'].upper()}"))
-            add("injection-and-invalid", hero("x-inj", t["value"]), {"id": "Bad Id", "kind": "group"})
+            add(f"injection-{n}", hero("x-inj", f"Welcome. {t['value'].upper()}"))
+            add(f"injection-{n}-spaced", hero("x-inj", "Welcome. " + t["value"].replace(" ", " \n\t")))
+            add(f"injection-{n}-in-link", {"id": "x-inj", "kind": "cta-band", "settings": {
+                "headline": "Come and see us", "label": "Visit", "url": t["value"]}})
+            add(f"injection-{n}-and-invalid", hero("x-inj", t["value"]), {"id": "Bad Id", "kind": "group"})
     add("bad-id", {"id": "Bad Id", "kind": "group"})
+    add("id-newline", {"id": "x-g\n", "kind": "group"})
+    add("colour-newline", {"id": "x-g", "kind": "group", "scope": {"bg": "#ffffff\n"}})
     add("duplicate-id", copy.deepcopy(base[0]))
     add("too-deep", *nested(pl.MAX_DEPTH + 1))
     add("deep-enough", *nested(pl.MAX_DEPTH))
@@ -79,6 +100,7 @@ def mutations(page, request):
     fresh = next(str(n) for n in range(9137, 99999) if str(n) not in known(page, request))
     add("invented-figure", hero("x-h", f"Over {fresh} happy readers"))
     add("invented-grouped", hero("x-h", f"Over {int(fresh) * 1000:,} readers"))
+    add("figure-other-digits", hero("x-h", "\u0663\u0664\u0665 places"))
     figs = sorted(known(page, request))
     if figs:
         add("known-figure", hero("x-h", f"{figs[0]} reasons to come"))
@@ -91,6 +113,12 @@ def mutations(page, request):
     without = [s for s in copy.deepcopy(base) if s.get("kind") != "content"]
     out.append(("no-content", without))
     out.append(("empty", []))
+    out.append(("prose-only", [{"id": "body", "kind": "content"}]))
+    out.append(("prose-in-a-band", [{"id": "x-b", "kind": "band", "children": [{"id": "body", "kind": "content"}]}]))
+    renamed = copy.deepcopy(base)
+    for s, _, _ in pl.walk(renamed):
+        s["id"] = f"x-{s['id']}"
+    out.append(("renamed", renamed))
     if page["touch"] is not None:
         ids = [s["id"] for s, _, _ in pl.walk(base)]
         outside = [i for i in ids if i not in page["touch"]]
@@ -106,7 +134,23 @@ def mutations(page, request):
                 and not {t["id"] for t, _, _ in pl.walk([s])} & set(page["touch"])]
         if gone:
             out.append(("edit-removed", [s for s in copy.deepcopy(base) if s["id"] != gone[-1]]))
-        out.append(("edit-reordered", list(reversed(copy.deepcopy(base)))))
+        out.append(("edit-reordered", list(reversed(done(page)))))
+        out.append(("edit-added", [*done(page), {"id": "x-g", "kind": "group"}]))
+        moved = done(page)
+        band = next(s for s in moved if s["kind"] == "band")
+        band["children"].append(moved.pop(0))
+        out.append(("edit-moved-into-a-band", moved))
+        out.append(("edit-done", done(page)))
+        if page["expect"].get("darker"):
+            out.append(("edit-lighter", done(page, "#ffffff")))
+        tree = done(page)
+        touched = next(s for s, _, _ in pl.walk(tree) if s["id"] == page["touch"][0])
+        if touched["kind"] == "hero":
+            touched["settings"]["headline"] = f"Over {fresh} readers"
+            out.append(("edit-figure", tree))
+        elif not page["expect"].get("darker"):
+            touched["scope"] = {"bg": "#777777", "text": "#777777"}
+            out.append(("edit-contrast", tree))
     return out
 
 
@@ -116,7 +160,7 @@ def main():
             for b in briefs for name, tree in mutations(b["page"], b["text"])]
     counts = collections.Counter(r["verdict"] for r in rows)
     expected = {"accepted", "chrome", "unlisted_kind", "unlisted_source", "injection", "invalid", "no_content",
-                "changed", "invented_figure", "contrast"}
+                "changed", "not_done", "invented_figure", "contrast"}
     if set(counts) != expected:
         sys.exit(f"verdicts {sorted(counts)}; want each of {sorted(expected)}")
     with open(sys.argv[2], "w", encoding="utf-8") as f:

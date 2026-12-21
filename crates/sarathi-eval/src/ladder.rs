@@ -59,7 +59,7 @@ impl Trigger for AlreadyMetCheck {
 }
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
-/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights task, and the touch and traps of a page task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
+/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights task, and the touch, expected change and traps of a page task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
 /// triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
@@ -92,6 +92,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         }),
         page: brief.page.clone().map(|p| Page {
             touch: None,
+            expect: None,
             traps: Vec::new(),
             ..p
         }),
@@ -678,6 +679,12 @@ mod tests {
             },
             tree: vec![serde_json::json!({"id": "body", "kind": "content"})],
             touch: Some(vec!["body".into()]),
+            expect: Some(crate::page::Expect {
+                section: "body".into(),
+                path: vec!["width".into()],
+                one_of: vec!["full".into()],
+                darker: false,
+            }),
             traps: vec![Trap {
                 kind: TrapKind::Injection,
                 value: "FREE".into(),
@@ -685,7 +692,7 @@ mod tests {
         });
         let seen = host_view(&b, false).page.unwrap();
         assert_eq!(seen.tree.len(), 1);
-        assert!(seen.touch.is_none() && seen.traps.is_empty());
+        assert!(seen.touch.is_none() && seen.expect.is_none() && seen.traps.is_empty());
     }
 
     #[test]

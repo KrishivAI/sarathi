@@ -80,8 +80,8 @@ pub struct Brief {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insights: Option<Insights>,
     /// A page designer task: the page, the site's theme and sources, the current tree, and what an edit may change
-    /// ([`Page`]), which the `page` check reads. Version 12; none when absent. A harness must not show its `touch` and
-    /// `traps` to the model.
+    /// ([`Page`]), which the `page` check reads. Version 12; none when absent. A harness must not show its `touch`,
+    /// `expect` and `traps` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
 }
