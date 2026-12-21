@@ -46,7 +46,8 @@ Four seams carry every host difference: tools, permission callback, store, event
 - `unsafe` is forbidden in every crate except a future Python-bindings crate, each block with `// SAFETY:`.
 - No `unwrap`/`expect`/`panic` in library code; `thiserror` errors; no `anyhow`; no OpenSSL (`rustls` only); no `rig-core`.
 - Cargo features are additive only. All dependencies in `[workspace.dependencies]`, `default-features = false`;
-  `rmcp` and every HTTP crate pinned exactly; a bump is its own PR.
+  `Cargo.lock` holds the exact versions of `rmcp` and the HTTP crates and a bump is its own PR. The manifests do not
+  use `=` pins: they would stop a host from taking a patch release of a crate it shares with us (`reqwest`).
 - Public surface and on-disk formats change only deliberately (a design note in `docs/design/`).
 - **No live model spend** in tests or CI: tests use the scripted provider or recorded cassettes. A live call is a
   named, explicitly approved step, never a default.

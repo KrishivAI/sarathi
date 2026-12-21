@@ -10,8 +10,8 @@ copied into this repository (not for ordinary dependencies, whose licenses are t
 
 --------------------------------------------------------------------------------
 Ultrafast Gateway (https://github.com/techgopal/ultrafast-ai-gateway), copied at
-c9c3eafa5c03ae4ac503b4b544a48774bbffe500 into crates/sarathi-provider (files listed in PROVENANCE.md, each with
-a header line naming it). Its notice:
+c9c3eafa5c03ae4ac503b4b544a48774bbffe500 into crates/sarathi-provider (files listed in PROVENANCE.md at
+https://github.com/KrishivAI/sarathi, each with a header line naming it). Its notice:
 
 MIT License
 
