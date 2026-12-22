@@ -350,8 +350,9 @@ fn a_character_written_as_a_number_is_no_number() {
 fn a_line_break_stands_between_two_words() {
     for tag in ["<br>", "<br/>", "<br />"] {
         let mut b = brief();
-        task_mut(&mut b).parts[4].text = format!("The booking{tag}is free for the members.");
-        let right = format!("Die Buchung{tag}ist für Mitglieder kostenlos.");
+        task_mut(&mut b).names.push("Pro".to_owned());
+        task_mut(&mut b).parts[4].text = format!("The booking is free{tag}with Pro.");
+        let right = format!("Die Buchung ist mit Pro{tag}kostenlos.");
         judge(&b, &with("p05", &right)).unwrap();
     }
 }
