@@ -24,8 +24,13 @@ pub struct TokenUsage {
 /// The run-record format version this crate writes. It reads this version and the one before.
 ///
 /// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
-/// version instead of reading it as a one-rung run and dropping the second rung's spend.
-pub const RUN_RECORD_VERSION: u32 = 2;
+/// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
+/// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
+/// plain miss.
+pub const RUN_RECORD_VERSION: u32 = 3;
+
+/// The first record version that says whether the run breached a guard.
+const BREACHES_SINCE: u32 = 3;
 
 /// Why briefs are being run. A tuning pass never touches the measurement split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +107,11 @@ pub struct RunRecord {
     /// escalate (every record written before escalation existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
+    /// The guard the artifact breached, as the acceptance check worded it ([`crate::runner::AcceptanceVerdict::Breach`]). Such a
+    /// run is never accepted. On an escalated run it is the second rung's artifact that was checked, the only one the
+    /// host would use. Absent when there was none, and in a record before version 3, which could not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_breach: Option<String>,
 }
 
 impl RunRecord {
@@ -219,6 +229,9 @@ pub struct BriefStats {
     /// before; read as 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard ([`RunRecord::guard_breach`]).
+    #[serde(default)]
+    pub breaches: u32,
     /// Run-to-run spread of the cost of the accepted runs: their standard deviation over their mean, in population
     /// form like [`BriefStats::accept_std`]; `None` when fewer than two runs were accepted (one value shows no
     /// spread, and counting it as 0 would tighten the arm's tolerance). Rejected runs are left out here, although
@@ -245,6 +258,13 @@ pub struct ArmStats {
     /// Runs that escalated to a second rung ([`Escalation`]). Left out of a report when 0; read as 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard ([`RunRecord::guard_breach`]). A measurement allows none.
+    #[serde(default)]
+    pub breaches: u32,
+    /// Runs whose record is from before breaches were recorded, so [`ArmStats::breaches`] does not cover them. Left
+    /// out of a report when 0; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub breaches_unknown: u32,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -370,6 +390,8 @@ pub fn arm_stats(
             cost_micro: cost,
             escalated: u32::try_from(rs.iter().filter(|r| r.escalation.is_some()).count())
                 .unwrap_or(u32::MAX),
+            breaches: u32::try_from(rs.iter().filter(|r| r.guard_breach.is_some()).count())
+                .unwrap_or(u32::MAX),
             cost_spread: if accepted_costs.len() < 2 {
                 None
             } else {
@@ -398,6 +420,9 @@ pub fn arm_stats(
         runs: n_runs,
         accepted,
         escalated: briefs.iter().map(|b| b.escalated).sum(),
+        breaches: briefs.iter().map(|b| b.breaches).sum(),
+        breaches_unknown: u32::try_from(own.iter().filter(|r| r.version < BREACHES_SINCE).count())
+            .unwrap_or(u32::MAX),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -446,6 +471,7 @@ mod tests {
             wall_ms: 1000 * u64::from(n + 1),
             error: None,
             escalation: None,
+            guard_breach: None,
         }
     }
 

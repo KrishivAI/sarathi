@@ -2,7 +2,7 @@
 //! The structural acceptance check: each rule refuses on its own, and says which.
 
 use sarathi_eval::brief::{Brief, Split};
-use sarathi_eval::runner::{Acceptance, HarnessOutput};
+use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::structural::{Contrast, NoChangeKind, Proposal, Rejection, Structural};
 
 fn good() -> Proposal {
@@ -160,7 +160,10 @@ fn a_justified_no_change_passes_only_where_the_brief_allows_it() {
     let s = Structural::default();
     let why = Some("The headings are already serif and the body is sans.");
     assert_eq!(s.check(&brief(true), &no_change(why, 0)), Ok(()));
-    assert!(s.accepts(&brief(true), &no_change(why, 0)));
+    assert_eq!(
+        s.verdict(&brief(true), &no_change(why, 0)),
+        AcceptanceVerdict::Accepted
+    );
     // The brief does not allow it.
     assert_eq!(
         s.check(&brief(false), &no_change(why, 0)),

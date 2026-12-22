@@ -79,19 +79,24 @@ readers go further and take every version from 1 (sections below). The rules bel
 - One pretty-printed JSON object per run: `brief`, `arm` (unique name, e.g. `new.strong`), `slot` (the slot the arm
   filled), `model` (the concrete id; the price key), `run`, `accepted`, `valid_ops`, `total_ops`, `usage`, `steps`,
   `wall_ms`, `error`, and from version 2 an optional `escalation` (a ladder slot's second rung: `model`, `reason`,
-  `usage`, `steps`, `wall_ms`; left out when the run did not escalate). On an escalated record `model`, `usage`,
+  `usage`, `steps`, `wall_ms`; left out when the run did not escalate), and from version 3 an optional `guard_breach`
+  (why the artifact breached a guard, in the acceptance check's words; left out when it did not). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
-  `valid_ops`, `total_ops`, `error`) are the final rung's. A run's cost is both rungs, each at its own model's
+  `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
 - An escalated record's `escalation.model` must be the model of the slot its slot's `escalate_to` names; a done
   record that does not match is refused before any run, and a new run that does not match stops the pass after it
   is saved.
-- Version 2 (`RUN_RECORD_VERSION`) exists so that a reader built for version 1 refuses an escalated record by version
-  instead of reading it as a one-rung run and dropping the second rung's spend. Version 1 still reads. Version-1
-  records that carry `escalation` were written by the PB3 measurement build (Sarathi `pb3/ladder` cc75efd and the
-  measurement branch `measure/pb3-cache` 85f6d4c) before the bump: they read under version 2 with the second rung
-  kept and are not made again; only a version-1 reader would drop it, and such a reader is never pointed at them.
-- **Versioned from the start of this change:** `version` (2, `RUN_RECORD_VERSION`; 1 before the ladder) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
+- Version 3 (`RUN_RECORD_VERSION`) exists so that a reader built for version 2 refuses the record instead of reading a
+  guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
+  Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
+  known"). Every version-2 record was made on briefs of the structural check, which has no guards.
+- Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
+  version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
+  version 3.
+- Version 2 exists so that a reader built for version 1 refuses an escalated record by version instead of reading it as a
+  one-rung run and dropping the second rung's spend.
+- **Versioned from the start of this change:** `version` (3, `RUN_RECORD_VERSION`; 2 before guard breaches, 1 before the ladder) and `purpose` (`tune` | `measure`) are required fields; the path is `<root>/<date>/<purpose>/<arm>/<brief>/<run>.json`. Unknown fields are still ignored, so the next field change bumps `version`. `slot` is `#[serde(default)]` (empty when absent). A tuning pass and the measurement never share a directory, `arm_stats` refuses a mix of purposes, and the kill line fails on stats that are not from a measurement pass.
 - Components of the path (`date`, `arm`, `brief`) are checked to be plain names before anything is written.
 - A pass that spends money saves each record as its run ends (`save_record`): written and synced to
   `<run>.json.tmp`, then renamed, and never over an existing record. One writer per run directory.
@@ -109,7 +114,12 @@ readers go further and take every version from 1 (sections below). The rules bel
   `report.md` and `report.json`. `<root>/lock` is locked while a pass runs.
 - `report.json` arms, briefs and categories carry `escalated` (runs that went to a second rung; left out when 0), and
   an arm's `models` lists both rungs' models. `report.md` adds an escalation line per arm and an escalated row per
-  category. An unjudged measurement (`judging: None`) writes "Kill line: not evaluated".
+  category. An unjudged measurement (`judging: None`) writes "Kill line: not evaluated", unless a run breached a guard.
+- Arms, briefs and categories also carry `breaches` (runs that breached a guard), and an arm `breaches_unknown` (runs whose
+  record is older than version 3; left out when 0). `report.md` has a line per arm, also for 0, and a row per category
+  with a breach. One breach of the new core fails the kill line on any slot, whatever the accept rate; one of the old
+  harness is a note. A measurement or smoke run without a judging rule fails on a breach of any arm. A tuning pass
+  only counts them.
 - Both reports carry a row per arm and brief category (`categories` in `report.json`: `arm`, `category`, `briefs`,
   `runs`, `accepted`, `accept_rate`, `pass_all_rate`). The category is the brief id up to its last `-` (`adv-03` is
   `adv`, `no-change-01` is `no-change`), so a brief set names its categories through its ids.

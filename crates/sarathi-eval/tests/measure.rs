@@ -8,7 +8,9 @@ use sarathi_eval::killline::{CostSource, Outcome};
 use sarathi_eval::measure::{CostTolerance, Judging, MeasureError, report};
 use sarathi_eval::metrics::{Purpose, TokenUsage};
 use sarathi_eval::report::{to_json, to_markdown};
-use sarathi_eval::runner::{Acceptance, Arm, Harness, HarnessError, HarnessOutput};
+use sarathi_eval::runner::{
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput,
+};
 
 const A9: &str = include_str!("../../../evals/vyasa/a9-run.json");
 
@@ -44,8 +46,11 @@ impl Acceptance for Ok_ {
         true
     }
 
-    fn accepts(&self, _b: &Brief, o: &HarnessOutput) -> bool {
-        o.artifact == "ok"
+    fn verdict(&self, _b: &Brief, o: &HarnessOutput) -> AcceptanceVerdict {
+        match o.artifact.strip_prefix("breach: ") {
+            Some(why) => AcceptanceVerdict::Breach(why.into()),
+            None => AcceptanceVerdict::accepted_if(o.artifact == "ok"),
+        }
     }
 }
 
@@ -127,6 +132,99 @@ fn a_full_run_reports_every_arm_and_judges_every_slot() {
     // The same run gives the same report.
     let again = report(&c, &run, Some(&JUDGING), "2026-11-28", 0).unwrap();
     assert_eq!(to_json(&r).unwrap(), to_json(&again).unwrap());
+}
+
+/// Breaches a guard on the last repetition of `b01`, and passes everything else.
+struct Breacher;
+impl Harness for Breacher {
+    fn run(&self, b: &Brief, _m: &str, run: u32) -> Result<HarnessOutput, HarnessError> {
+        let breach = b.id == "b01" && run == 2;
+        Ok(HarnessOutput {
+            artifact: if breach { "breach: lost a link" } else { "ok" }.into(),
+            ..HarnessOutput::default()
+        })
+    }
+}
+
+#[test]
+fn one_breach_fails_a_measurement_with_and_without_a_judging_rule() {
+    let c = RunConfig::from_json(A9).unwrap();
+    let good = Spender { misses: &[] };
+    let bs = briefs(4);
+    let made = |new: &dyn Harness| {
+        run_within_caps(&c, &bs, &arms(&c, &good, new), &Ok_, Purpose::Measure, &[]).unwrap()
+    };
+    let (clean, bad) = (made(&good), made(&Breacher));
+    let hit: Vec<_> = bad
+        .records
+        .iter()
+        .filter(|r| r.guard_breach.is_some())
+        .collect();
+    assert_eq!(hit.len(), 3, "one per slot");
+    for r in hit {
+        assert_eq!(
+            (
+                r.brief.as_str(),
+                r.run,
+                r.accepted,
+                r.guard_breach.as_deref()
+            ),
+            ("b01", 2, false, Some("lost a link"))
+        );
+    }
+    for judging in [Some(&JUDGING), None] {
+        let r = report(&c, &bad, judging, "2026-12-13", 0).unwrap();
+        let k = r.kill_line.as_ref().unwrap();
+        assert_eq!(k.outcome, Outcome::Fail, "{:?}", k.notes);
+        let m = to_markdown(&r);
+        assert!(m.contains("Kill line: **FAIL**"), "{m}");
+        assert!(
+            m.contains("- new.strong guard breaches: 1 in 12 runs\n"),
+            "{m}"
+        );
+        assert!(
+            m.contains("- old.strong guard breaches: 0 in 12 runs\n"),
+            "{m}"
+        );
+        assert!(m.contains("| new.strong | b01 | 1 | 3 |"), "{m}");
+        let j: serde_json::Value = serde_json::from_str(&to_json(&r).unwrap()).unwrap();
+        assert_eq!(
+            (&j["arms"][0]["breaches"], &j["arms"][1]["breaches"]),
+            (&0.into(), &1.into())
+        );
+    }
+    // Without a breach the guards decide nothing.
+    let r = report(&c, &clean, None, "2026-12-13", 0).unwrap();
+    assert_eq!(r.kill_line, None);
+}
+
+#[test]
+fn a_report_says_which_runs_were_recorded_before_breaches_were() {
+    let c = RunConfig::from_json(A9).unwrap();
+    let good = Spender { misses: &[] };
+    let mut run = run_within_caps(
+        &c,
+        &briefs(1),
+        &arms(&c, &good, &good),
+        &Ok_,
+        Purpose::Measure,
+        &[],
+    )
+    .unwrap();
+    for r in run
+        .records
+        .iter_mut()
+        .filter(|r| r.arm == "new.strong" && r.run < 2)
+    {
+        r.version = 2;
+    }
+    let m = to_markdown(&report(&c, &run, None, "2026-12-13", 0).unwrap());
+    let want = "- new.strong guard breaches: 0 in 3 runs (2 of them recorded before breaches were, so not known)\n";
+    assert!(m.contains(want), "{m}");
+    assert!(
+        m.contains("- old.strong guard breaches: 0 in 3 runs\n"),
+        "{m}"
+    );
 }
 
 /// Every run is accepted; repetition `r` spends `costs[r]` million uncached input tokens.
