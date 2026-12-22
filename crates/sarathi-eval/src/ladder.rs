@@ -10,6 +10,7 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::access::Access;
 use crate::aeo::Aeo;
 use crate::ask::Ask;
 use crate::audit::Audit;
@@ -104,6 +105,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
         social: brief.social.clone().map(|s| Social { key: None, ..s }),
         aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
+        access: brief.access.clone().map(|a| Access { key: None, ..a }),
         ..brief.clone()
     }
 }
@@ -270,6 +272,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             page: None,
         }
     }
@@ -734,6 +737,38 @@ mod tests {
         });
         let seen = host_view(&b, false).aeo.unwrap();
         assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_page_of_an_access_task_but_not_its_answer_key() {
+        use crate::access::{Access, AccessKey};
+        use crate::audit::{AuditPost, PostType};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.access = Some(Access {
+            page: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Published,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            targets: Vec::new(),
+            images: Vec::new(),
+            faults: Vec::new(),
+            key: Some(AccessKey {
+                answers: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).access.unwrap();
+        assert_eq!((seen.page.title.as_str(), seen.key), ("T", None));
     }
 
     #[test]

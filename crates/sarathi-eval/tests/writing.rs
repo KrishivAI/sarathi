@@ -65,6 +65,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         ask: None,
         social: None,
         aeo: None,
+        access: None,
         page: None,
     }
 }

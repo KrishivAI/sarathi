@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::access::AccessScore;
 use crate::aeo::AeoScore;
 use crate::ask::AskScore;
 use crate::audit::AuditScore;
@@ -144,6 +145,12 @@ pub trait Acceptance {
     /// For a post to write quotable answers from, whether every part is right; `out` is `None` when the run failed.
     /// `None` for every other brief. A check that wraps another one passes it on.
     fn aeo_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AeoScore> {
+        None
+    }
+
+    /// For a page to propose accessibility fixes for, how many defects are answered rightly; `out` is `None` when the
+    /// run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn access_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AccessScore> {
         None
     }
 }
@@ -331,6 +338,7 @@ pub fn run_one(
         ask: None,
         social: None,
         aeo: None,
+        access: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -345,6 +353,7 @@ pub fn run_one(
             rec.ask = acceptance.ask_score(brief, Some(&out));
             rec.social = acceptance.social_score(brief, Some(&out));
             rec.aeo = acceptance.aeo_score(brief, Some(&out));
+            rec.access = acceptance.access_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -359,6 +368,7 @@ pub fn run_one(
             rec.ask = acceptance.ask_score(brief, None);
             rec.social = acceptance.social_score(brief, None);
             rec.aeo = acceptance.aeo_score(brief, None);
+            rec.access = acceptance.access_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -553,6 +563,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             page: None,
         }
     }
@@ -761,6 +772,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -807,6 +819,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

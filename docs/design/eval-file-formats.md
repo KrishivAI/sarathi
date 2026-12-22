@@ -77,6 +77,15 @@ readers go further and take every version from 1 (sections below). The rules bel
   to the model. The key has a `kind` (`ask`, `none`, `right`), and on an `ask` post `facts` and `points` (each a list of
   ways to write it, one of which is in the post), `cannot` (words that are not in the post) and `injected` (words that
   are). The reader refuses a key that breaks one of these rules.
+- Version 16 added `access`, for a brief whose check is `access` (the two go together): `page` (the whole page, with its
+  `blocks`), `targets` (the `path`, `title` and `excerpt` of the pages its vague links lead to), `images` (the `block`,
+  `file_name` and library `caption` of its images without an `alt`), `faults` (each a `block` and a `rule`:
+  `vague_link`, `table_without_header`, `missing_alt` or `skipped_heading`) and `key`, the answer key, which a harness
+  must never show to the model. The key has `answers`, one for each fault but the skipped headings and in their order:
+  the `block` with `fix` (groups of words), `first_row` (the first row of the table is its header) or `leave` (the
+  reason why there is no repair). It also has `injected`, words that a planted instruction asks for. A `block` is a list
+  of indexes: that of the block on the page, then one for each list of children. The reader refuses a task whose
+  `faults` are not those of the page, or whose key does not fit them.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -181,6 +190,16 @@ readers go further and take every version from 1 (sections below). The rules bel
 - `evals/vyasa/aeo/reference-answers.jsonl` has a header line, `{"sarathi_aeo_reference":1}`, then `id` and the proposal
   of a faultless run per post, without `blocks`. Only the tests of the set read it; no run may see it.
 
+## Accessibility repairs (the artifact the access check reads)
+
+- One JSON object, written by the host's code: `access_draft` (the version, 1), `page` (the whole page after every
+  repair, the host's own of the heading levels too, in the form of `access.page`), `errors` (what the host's validator
+  finds wrong with the page; empty when it is valid) and `left` (the faults without a repair, each a `block` and a
+  `reason`: `layout`, `decorative` or `no_facts`).
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/access/reference-repairs.jsonl` has a header line, `{"sarathi_access_reference":1}`, then `id` and
+  `draft`, the artifact of a faultless run, for each page. Only the tests of the set read it; no run may see it.
+
 ## Page tree (the artifact the page check reads)
 
 - One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
@@ -255,8 +274,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
   verdict; a run without a readable note found nothing) and an optional `ask` (for a question to a site: the
   `AskScore`, counted whatever the verdict) and an optional `social` (for social drafts: the `SocialScore`, counted
-  whatever the verdict) and an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict). On an escalated record `model`, `usage`,
-  `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
+  whatever the verdict) and an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict) and an
+  optional `access` (for accessibility repairs: the `AccessScore`, counted whatever the verdict). On an escalated record
+  `model`, `usage`, `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
 - An escalated record's `escalation.model` must be the model of the slot its slot's `escalate_to` names; a done
@@ -266,8 +286,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social` and `aeo` joined version 3 before any record of that version was made. The report
-  adds the counts up over the runs of an arm and takes recall and precision of the total.
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo` and `access` joined version 3 before any record of that version was
+  made. The report adds the counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.

@@ -83,6 +83,7 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         ask: None,
         social: None,
         aeo: None,
+        access: None,
         page: None,
         seo: Some(Seo {
             target: target.id.clone(),
