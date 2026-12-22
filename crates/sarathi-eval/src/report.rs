@@ -318,6 +318,22 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.research {
+            o.push_str(&format!(
+                "- {} research: {} of {} topics with a draft right ({} ended without one), {} of {} without a draft \
+                 right; floor {}% of all: {}\n",
+                a.arm,
+                s.drafts_right,
+                s.drafts,
+                s.false_refusals,
+                s.no_drafts_right,
+                s.no_drafts,
+                crate::research::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -435,6 +451,7 @@ mod tests {
                 ask: None,
                 social: None,
                 aeo: None,
+                research: None,
             })
             .collect()
     }

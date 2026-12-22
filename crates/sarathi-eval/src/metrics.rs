@@ -11,6 +11,7 @@ use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
 use crate::insights::InsightsScore;
+use crate::research::ResearchScore;
 use crate::social::SocialScore;
 
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
@@ -34,7 +35,8 @@ pub struct TokenUsage {
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
-/// [`RunRecord::social`] and [`RunRecord::aeo`] joined version 3 before any record of it was made.
+/// [`RunRecord::social`], [`RunRecord::aeo`] and [`RunRecord::research`] joined version 3 before any record of it was
+/// made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -146,6 +148,10 @@ pub struct RunRecord {
     /// no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aeo: Option<AeoScore>,
+    /// Whether a topic's research ended as it should ([`crate::runner::Acceptance::research_score`]). Absent for a brief
+    /// that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchScore>,
 }
 
 impl RunRecord {
@@ -327,6 +333,10 @@ pub struct ArmStats {
     /// a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aeo: Option<AeoScore>,
+    /// The scores of the arm's research runs, added up: the floor holds for the total. Left out of a report without such
+    /// a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -510,6 +520,10 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.aeo)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        research: own
+            .iter()
+            .filter_map(|r| r.research)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -565,6 +579,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            research: None,
         }
     }
 

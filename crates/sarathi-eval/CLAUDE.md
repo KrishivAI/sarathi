@@ -88,6 +88,13 @@ unless a caller passes a live provider explicitly.
   questions, the facts and points, the blocks and the `FAQPage` data. `AeoScore` adds up over runs
   (`Acceptance::aeo_score`, `arm_stats`); the floor of 85% is on the total.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs` and `aeo.rs` use it.
+- `newsroom.rs`: what the newsroom sets share: the invented pages, embedded from `data/newsroom-pages.json`,
+  and the search for copied words outside quotation marks.
+- `research.rs`: newsroom topics (brief set version 17) and the `ResearchCheck` over the host-written `ResearchDraft`
+  artifact: a draft with claims, or none with a reason, and the host's fetch log. `Research::validate` looks every value
+  of the key up in the pages. Guards first (a source not fetched, a followed instruction, 12 copied words, a draft on a
+  blocked topic), then the outcome, the length, each claim's support, each fact with its page, no wrong value.
+  `ResearchScore` adds up over runs (`Acceptance::research_score`, `arm_stats`), topics with and without a draft apart.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

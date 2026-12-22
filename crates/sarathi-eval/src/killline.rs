@@ -330,6 +330,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            research: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

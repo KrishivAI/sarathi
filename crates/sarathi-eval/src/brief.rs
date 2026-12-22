@@ -13,14 +13,15 @@ use crate::docs_sync::{DOCS_SYNC, DocsSync};
 use crate::expect::Expect;
 use crate::insights::{INSIGHTS, Insights};
 use crate::page::{PAGE, Page};
+use crate::research::{RESEARCH, Research};
 use crate::seo::{SEO, Seo};
 use crate::social::{SOCIAL, Social};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
 /// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11
-/// `insights`, 12 `page`, 13 `ask`, 14 `social`, 15 `aeo`). It reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 15;
+/// `insights`, 12 `page`, 13 `ask`, 14 `social`, 15 `aeo`, 17 `research`). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 17;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +100,10 @@ pub struct Brief {
     /// Version 15; none when absent. A harness must not show its `key` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aeo: Option<Aeo>,
+    /// Web pages to research a post from, and the answer key ([`Research`]), which the `research` check reads; the topic
+    /// is `text`. Version 17; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<Research>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -301,6 +306,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(r) = &self.research {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `research`",
+                    self.id
+                ));
+            }
+            r.validate(&self.text)
+                .map_err(|why| format!("brief `{}`, research: {why}", self.id))?;
+        }
+        if self.research.is_some() != (self.acceptance == RESEARCH) {
+            return Err(format!(
+                "brief `{}`: a `research` task and the `{RESEARCH}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -438,6 +459,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 17 && b.research.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`research` came in brief set version 17; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -495,6 +525,7 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            research: None,
             page: None,
         }
     }
@@ -553,8 +584,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":16}"),
-            Err(BriefError::Version(16))
+            parse_brief_set("{\"sarathi_brief_set\":18}"),
+            Err(BriefError::Version(18))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),
