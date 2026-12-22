@@ -16,6 +16,7 @@ use crate::ask::Ask;
 use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
+use crate::freshness::Freshness;
 use crate::import::Import;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
@@ -108,6 +109,10 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
         access: brief.access.clone().map(|a| Access { key: None, ..a }),
         import: brief.import.clone().map(|i| Import { key: None, ..i }),
+        freshness: brief
+            .freshness
+            .clone()
+            .map(|f| Freshness { key: None, ..f }),
         ..brief.clone()
     }
 }
@@ -276,6 +281,7 @@ mod tests {
             aeo: None,
             access: None,
             import: None,
+            freshness: None,
             page: None,
         }
     }
@@ -809,6 +815,39 @@ mod tests {
             }),
         });
         let seen = host_view(&b, false).import.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_freshness_task_but_not_its_answer_key() {
+        use crate::audit::{AuditPost, PostType};
+        use crate::freshness::{Freshness, FreshnessKey};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.freshness = Some(Freshness {
+            today: "2027-01-20".into(),
+            post: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Draft,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            facts: Vec::new(),
+            key: Some(FreshnessKey {
+                outdated: Vec::new(),
+                unsourced: Vec::new(),
+                keep: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).freshness.unwrap();
         assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
     }
 

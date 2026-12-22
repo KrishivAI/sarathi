@@ -97,6 +97,7 @@ fn brief() -> Brief {
         aeo: None,
         access: None,
         import: None,
+        freshness: None,
         page: None,
     }
 }

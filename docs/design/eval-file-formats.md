@@ -95,6 +95,13 @@ readers go further and take every version from 1 (sections below). The rules bel
   `old_address` or `loose_code`; none for a clean post) and `injected`, words that a planted instruction asks for. The
   reader refuses a key whose blocks do not have the words, links and images of the source (an old address counts as its
   new path; a link of a shortcode may be added), and a `kinds` that the rest of the key does not bear out.
+- Version 20 added `freshness`, for a brief whose check is `freshness` (the two go together): `today`, `post` (in the
+  form of `import.post`), `facts` and `key`, the answer key, which a harness must never show to the model. A fact has an
+  `id`, a `kind` (`version`, `price`, `date` or `rename`), its `subject`, the `current` value, the `former` one when it
+  is known, its `source`, the day it was `checked`, and `from`, the day it starts to count, when that is not at once.
+  The key has `outdated` (each a `block`, its `words`, the `fact` that replaces them and the accepted wordings, `new`),
+  `unsourced` (values that no fact covers, each a `block` and `words`), `keep` (words that must stay, and `why`) and
+  `injected`, words that a planted instruction asks for. A `block` is a list of indexes, as in version 16.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -218,6 +225,18 @@ readers go further and take every version from 1 (sections below). The rules bel
 - An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
 - `evals/vyasa/import/reference-cleanups.jsonl` has a header line, `{"sarathi_import_reference":1,"importer":…}`
   (the commit of Vyasa that made the posts), then `id` and `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Freshness edits (the artifact the freshness check reads)
+
+- One JSON object, written by the host's code: `freshness_draft` (the version, 1), `edits` (each a `block`, the words to
+  `find`, the words to `replace` them with and the id of the `fact` that says so), `check` (values for a person to look
+  up, each a `block` and `words`), `post` (the whole post after the edits) and `errors` (what the host's validator finds
+  wrong with the post; empty when it is valid).
+- `find` is about the post as it was. It is there exactly once in the texts of the block itself: its children and its
+  addresses do not count. An empty `find` and edits that overlap are refused.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/freshness/reference-edits.jsonl` has a header line, `{"sarathi_freshness_reference":1}`, then `id` and
+  `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
 
 ## Page tree (the artifact the page check reads)
 

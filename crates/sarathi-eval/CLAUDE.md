@@ -99,8 +99,14 @@ unless a caller passes a live provider explicitly.
   changed clean post, a change outside the task, a number, name or link from nowhere, a lost link or word), then added
   or moved words, the host's errors, old addresses, the structure, the report and the new texts. A post is right or
   wrong as a whole; the floor of 85% is on the posts.
+- `freshness.rs`: posts to bring up to date from a sheet of facts (brief set version 20) and the `FreshnessCheck` over
+  the host-written `FreshnessDraft` artifact: edits of outdated versions, prices, dates and names, each with its fact,
+  and a list of values without one. Guards first (a followed instruction, a current post edited, an unknown fact or one
+  that does not count yet, an edit of words that must stay, a number, name or link from nowhere, a change outside the
+  edits), then missed, wrong and needless edits, the list and the host's errors. `FreshnessScore` adds up over runs
+  (`Acceptance::freshness_score`, `arm_stats`); the floor of 90%, for found and for right, is on the total.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
-  `access.rs` and `import.rs` use it.
+  `access.rs`, `import.rs` and `freshness.rs` use it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

@@ -69,6 +69,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         aeo: None,
         access: None,
         import: None,
+        freshness: None,
         page: None,
     }
 }
