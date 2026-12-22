@@ -39,3 +39,8 @@ pub(crate) fn built_json(text: String) -> sarathi_protocol::RawJson {
     debug_assert!(parsed.is_ok(), "built JSON that does not parse: {parsed:?}");
     parsed.unwrap_or_else(|_| sarathi_protocol::RawJson::null())
 }
+
+// Compiles and runs the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
