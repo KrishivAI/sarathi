@@ -32,7 +32,7 @@ sarathi-log = { version = "0.0.0", path = "crates/sarathi-log", default-features
 sarathi-context = { version = "0.0.0", path = "crates/sarathi-context", default-features = false }
 sarathi-core = { version = "0.0.0", path = "crates/sarathi-core", default-features = false }
 # MCP: exact pin. No `auth` or JWT features; TLS is reqwest's rustls, as above.
-rmcp = { version = "=3.16.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["client", "server", "transport-io", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 sha2 = { version = "0.11", default-features = false }
 uuid = { version = "1.28", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }

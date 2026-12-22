@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The server side: a host's own tools, offered to outside agents.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+use sarathi_protocol::CallId;
+use sarathi_tools::{ToolRunner, ToolSpec, Toolbox};
+use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::{Mutex, Semaphore};
+
+use crate::tool::{MAX_RESULT_BYTES, cap};
+
+/// What is served and within which limits.
+#[derive(Debug, Clone)]
+pub struct ServeOptions {
+    /// The server's name, as clients see it.
+    pub name: String,
+    /// The server's version.
+    pub version: String,
+    /// The writing tools to serve, by name. A tool that is not read-only and not named here is
+    /// neither listed nor callable. Naming it does not allow it: the gate still decides.
+    pub writing_tools: Vec<String>,
+    /// Limit for one call, a permission question included.
+    pub call_timeout: Duration,
+    /// Calls that may wait while one runs; the next is refused.
+    pub max_waiting: usize,
+}
+
+impl ServeOptions {
+    /// Read-only tools only; 10 minutes for a call, 4 calls waiting.
+    pub fn new(name: impl Into<String>, version: impl Into<String>) -> Self {
+        ServeOptions {
+            name: name.into(),
+            version: version.into(),
+            writing_tools: Vec::new(),
+            call_timeout: Duration::from_secs(600),
+            max_waiting: 4,
+        }
+    }
+}
+
+/// Why tools could not be served.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ServeError {
+    /// [`ServeOptions::writing_tools`] names a tool the runner does not have.
+    #[error("no tool is named `{0}`")]
+    UnknownTool(Box<str>),
+    /// A tool's name is not one a client accepts.
+    #[error("the tool name `{0}` is not 1 to 64 of a-z, A-Z, 0-9, `_`, `-`, `.`")]
+    Name(Box<str>),
+    /// A tool's input schema is not a JSON object.
+    #[error("the input schema of `{0}` is not a JSON object")]
+    Schema(Box<str>),
+    /// The session with the client could not be started or ended abnormally.
+    #[error("the MCP session failed: {0}")]
+    Session(String),
+}
+
+/// A [`ToolRunner`] served over MCP. Calls run one at a time, each through the runner's hooks and
+/// permission gate. The list of served tools is fixed when the service is made.
+pub struct McpService<T: Toolbox> {
+    runner: Mutex<ToolRunner<T>>,
+    served: Vec<rmcp::model::Tool>,
+    info: Implementation,
+    timeout: Duration,
+    /// One permit for the running call and one for each that may wait.
+    places: Semaphore,
+    calls: AtomicU64,
+}
+
+impl<T: Toolbox + 'static> McpService<T> {
+    /// Serves the read-only tools of `runner` and the writing tools `options` names.
+    ///
+    /// # Errors
+    /// [`ServeError`] when an opt-in names no tool, or a tool to serve cannot be listed.
+    pub fn new(runner: ToolRunner<T>, options: ServeOptions) -> Result<Self, ServeError> {
+        let specs = runner.specs();
+        if let Some(name) = options
+            .writing_tools
+            .iter()
+            .find(|name| !specs.iter().any(|s| &s.name == *name))
+        {
+            return Err(ServeError::UnknownTool(name.as_str().into()));
+        }
+        let mut served = specs
+            .iter()
+            .filter(|s| s.read_only || options.writing_tools.contains(&s.name))
+            .map(listing)
+            .collect::<Result<Vec<_>, _>>()?;
+        served.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(McpService {
+            runner: Mutex::new(runner),
+            served,
+            info: Implementation::new(options.name, options.version),
+            timeout: options.call_timeout,
+            places: Semaphore::new(
+                options
+                    .max_waiting
+                    .saturating_add(1)
+                    .min(Semaphore::MAX_PERMITS),
+            ),
+            calls: AtomicU64::new(0),
+        })
+    }
+
+    /// Serves one client until it closes the connection.
+    ///
+    /// # Errors
+    /// [`ServeError::Session`] when the client does not speak MCP or the session breaks.
+    pub async fn serve<R, W>(self, read: R, write: W) -> Result<(), ServeError>
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+        W: AsyncWrite + Send + Unpin + 'static,
+    {
+        let session = |e: &dyn std::fmt::Display| ServeError::Session(e.to_string());
+        let running = ServiceExt::serve(self, (read, write))
+            .await
+            .map_err(|e| session(&e))?;
+        running.waiting().await.map_err(|e| session(&e))?;
+        Ok(())
+    }
+
+    /// Serves the client on this process's standard input and output. Nothing else may write to
+    /// standard output while this runs.
+    ///
+    /// # Errors
+    /// As [`McpService::serve`].
+    pub async fn serve_stdio(self) -> Result<(), ServeError> {
+        let (read, write) = rmcp::transport::stdio();
+        self.serve(read, write).await
+    }
+
+    async fn run(&self, name: &str, input: Value) -> Result<String, String> {
+        if !self.served.iter().any(|t| t.name == name) {
+            return Err(format!("unknown tool `{name}`"));
+        }
+        let _place = self
+            .places
+            .try_acquire()
+            .map_err(|_| "the server is busy; try again later".to_owned())?;
+        let call =
+            CallId::from(format!("mcp-{}", self.calls.fetch_add(1, Ordering::Relaxed)).as_str());
+        let done = tokio::time::timeout(self.timeout, async {
+            self.runner.lock().await.run(&call, name, input).await
+        })
+        .await
+        .map_err(|_| "the call did not finish in time; its effect is unknown".to_owned())?;
+        let text = cap(done.text, MAX_RESULT_BYTES);
+        if done.is_error { Err(text) } else { Ok(text) }
+    }
+}
+
+/// A tool as `tools/list` shows it.
+fn listing(spec: &ToolSpec) -> Result<rmcp::model::Tool, ServeError> {
+    let name = spec.name.as_str();
+    let chars_ok = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if name.is_empty() || name.len() > 64 || !chars_ok {
+        return Err(ServeError::Name(name.into()));
+    }
+    let Value::Object(schema) = &spec.input_schema else {
+        return Err(ServeError::Schema(name.into()));
+    };
+    let mut tool = rmcp::model::Tool::new(
+        spec.name.clone(),
+        spec.description.clone(),
+        Arc::new(schema.clone()),
+    );
+    tool.annotations = Some(ToolAnnotations::new().read_only(spec.read_only));
+    Ok(tool)
+}
+
+impl<T: Toolbox + 'static> ServerHandler for McpService<T> {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(self.info.clone())
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(self.served.clone()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let input = Value::Object(request.arguments.unwrap_or_default());
+        // A cancelled call is dropped where it stands.
+        let outcome = tokio::select! {
+            () = context.ct.cancelled() => Err("cancelled".to_owned()),
+            outcome = self.run(&request.name, input) => outcome,
+        };
+        Ok(match outcome {
+            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+            Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
+        }
+        .into())
+    }
+}
