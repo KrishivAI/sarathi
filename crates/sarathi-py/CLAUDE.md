@@ -9,9 +9,10 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 
 ## Files
 - `src/lib.rs` the module and `register`. `src/agent.rs` `Agent`, `Session`, `Turn`. `src/async_turn.rs` `AsyncTurn`.
-  `src/call.rs` calls of Python functions, plain and `async`, their context and their cancellation. `src/tool.rs`
-  `tool`, `Tool`. `src/host.rs` `HostTool` and the `tools=` list. `src/permit.rs` the permission callback. `src/infer.rs` description and schema from a function,
-  `src/shape.rs` the schema of its parameters' types. `src/models.rs` the model classes.
+  `src/call.rs` calls of Python functions, plain and `async`, their context and their cancellation; `src/call.py` the
+  threads they run on. `src/tool.rs` `tool`, `Tool`. `src/host.rs` `HostTool` and the `tools=` list. `src/permit.rs`
+  the permission callback. `src/infer.rs` description and schema from a function, `src/shape.rs` the schema of its
+  parameters' types. `src/models.rs` the model classes.
   `src/runtime.rs` the one tokio runtime. `src/errors.rs` the exceptions.
 - `sarathi.pyi` the stubs: change them with the module (`tests/test_stubs.py` compares names and parameters, `ty` the
   types). `examples/host.rs` a host extension, for `tests/test_host.py`.

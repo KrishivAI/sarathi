@@ -455,3 +455,14 @@ def test_python_can_exit_during_a_turn(tool, end):
     code = EXIT.format(tool=tool, end=end)
     done = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)
     assert (done.returncode, done.stderr) == (0, "")
+
+
+# Each gives up the GIL again and again, for longer than the exit waits: Python then ends its thread.
+BUSY = "    'Wait.'\n    inside.set()\n    for _ in range(5000):\n        time.sleep(0.001)"
+
+
+@pytest.mark.parametrize("tool", ["def wait():\n" + BUSY, "async def wait():\n" + BUSY], ids=["plain", "async"])
+def test_python_can_exit_while_a_tool_goes_on(tool):
+    code = EXIT.format(tool=tool, end="turn = session.run('go')\ninside.wait(20)")
+    done = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stderr) == (0, "")

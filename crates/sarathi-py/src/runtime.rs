@@ -12,7 +12,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use crate::call;
 use crate::errors::SarathiError;
 
-/// The async threads only pass messages and read sockets; tools run on the blocking pool.
+/// The async threads only pass messages and read sockets; Python tools run on threads of their own.
 const MAX_WORKERS: usize = 4;
 
 /// How long the exit waits for interrupted turns and the tools they ran.
@@ -87,7 +87,7 @@ pub(crate) fn watch(py: Python<'_>, session: &Arc<Session>, turn: &Arc<Turn>) ->
 }
 
 /// Interrupts the running turns, waits a little for them, and stops the runtime. Otherwise its threads would go on
-/// while the interpreter is taken down.
+/// while the interpreter is taken down. A tool that still runs then is left on its own thread.
 #[pyfunction]
 fn at_exit(py: Python<'_>) {
     let Some(started) = STARTED.get().filter(|s| s.pid == std::process::id()) else {
@@ -104,6 +104,7 @@ fn at_exit(py: Python<'_>) {
         while (turns.iter().any(running) || call::any_running()) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
+        call::close();
         if let Some(runtime) = lock(&started.runtime).take() {
             runtime.shutdown_background();
         }

@@ -10,6 +10,7 @@ use pyo3::types::{PyCFunction, PyDict, PyTuple};
 use sarathi_binding::Next;
 
 use crate::agent::{Held, to_dict};
+use crate::call;
 use crate::errors::SarathiError;
 use crate::runtime;
 
@@ -190,7 +191,7 @@ impl Reader {
             this.turn.ready().await;
             // Not on an async thread: attaching can wait long for the GIL.
             tokio::task::spawn_blocking(move || {
-                Python::try_attach(move |py| {
+                call::attach(move |py| {
                     // Fails if the loop is closed, and then nobody waits.
                     let _ = this.wake(py);
                 });
