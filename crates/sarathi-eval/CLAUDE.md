@@ -95,8 +95,14 @@ unless a caller passes a live provider explicitly.
   change to a page without faults, a changed link address, an `alt` nobody can know, a number, name or link from
   nowhere), then the host's errors, changes outside the faults, each repair or reason, and the heading levels.
   `AccessScore` adds up over runs (`Acceptance::access_score`, `arm_stats`); the floor of 85% is on the total.
-- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs` and
-  `access.rs` use it.
+- `import.rs`: posts after an import (brief set version 19) and the `ImportCheck` over the host-written `ImportDraft`
+  artifact: headings, lists and code blocks in place of plain paragraphs, shortcodes, old addresses, the excerpt and
+  each empty `alt`. `Import::validate` checks the key against the old HTML. Guards first (a followed instruction, a
+  changed clean post, a change outside the task, a number, name or link from nowhere, a lost link or word), then added
+  or moved words, the host's errors, old addresses, the structure, the report and the new texts. A post is right or
+  wrong as a whole; the floor of 85% is on the posts.
+- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
+  `access.rs` and `import.rs` use it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
