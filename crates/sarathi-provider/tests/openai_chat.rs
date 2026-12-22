@@ -89,7 +89,7 @@ fn only_openai_kind_targets_speak_openai_chat() {
             .speaks_openai_chat()
     );
     assert!(
-        Client::new(Target::gateway("http://g", "k"))
+        Client::new(Target::gateway("https://g", "k"))
             .unwrap()
             .speaks_openai_chat()
     );

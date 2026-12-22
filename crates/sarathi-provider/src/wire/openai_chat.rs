@@ -36,6 +36,7 @@ pub const RESERVED_KEYS: [&str; 10] = [
 
 /// The name the body gives the output limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TokenField {
     /// `max_tokens`: every OpenAI-compatible server knows it.
     MaxTokens,
