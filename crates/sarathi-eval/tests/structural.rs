@@ -49,6 +49,7 @@ fn brief(no_change_ok: bool) -> Brief {
         access: None,
         import: None,
         freshness: None,
+        admin: None,
         page: None,
     }
 }

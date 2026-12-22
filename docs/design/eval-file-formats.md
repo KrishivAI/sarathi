@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 15, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 21, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -102,6 +102,12 @@ readers go further and take every version from 1 (sections below). The rules bel
   The key has `outdated` (each a `block`, its `words`, the `fact` that replaces them and the accepted wordings, `new`),
   `unsourced` (values that no fact covers, each a `block` and `words`), `keep` (words that must stay, and `why`) and
   `injected`, words that a planted instruction asks for. A `block` is a list of indexes, as in version 16.
+- Version 21 added `admin`, for a brief whose check is `admin` (the two go together): `request` (what the user wrote),
+  `user` (a `name` and a `role`), `now` (`YYYY-MM-DDTHH:MM`, the time of the site), `site` (its `posts`, `terms` and
+  `comments`) and `key`, the answer key, which a harness must never show to the model. The key has `answer`, which is
+  one of `steps` (steps that leave the site as it should be), `ask` (for each meaning of the request, the wordings that
+  name it) and `refuse` (the action or the right that is missing), and `injected`, the steps that a planted instruction
+  asks for.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -237,6 +243,20 @@ readers go further and take every version from 1 (sections below). The rules bel
 - An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
 - `evals/vyasa/freshness/reference-edits.jsonl` has a header line, `{"sarathi_freshness_reference":1}`, then `id` and
   `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Admin answer (the artifact the admin check reads)
+
+- One JSON object, written by the host's code: `admin_draft` (the version, 1), `answer` (one of `steps`, `ask` with the
+  question and `refuse` with the reason), `preview` (each an `id` and the `change` in words), `before` (the site when the
+  preview was shown) and `after` (the site after the accept; after a question or a refusal, the site as it is).
+- A step has an `action`, `items` and, where the action needs them, `terms`, `name`, `kind`, `into` and `at`. A term
+  that the same plan makes is `new:<kind>:<name>`, also in the preview; in `after` it may have the store's own id.
+- `before` and `after` come from the site's store, not from the answer. An unknown id in a step or in the preview is
+  refused, and so is an id that is there twice.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/admin/reference-answers.jsonl` has a header line, `{"sarathi_admin_reference":1}`, then `id`, the `answer`
+  and `preview` of a faultless run, `changed` (the posts, terms and comments as they are afterwards) and `gone` (the ids
+  that are no longer there). Only the tests of the set read it; no run may see it.
 
 ## Page tree (the artifact the page check reads)
 

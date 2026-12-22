@@ -105,6 +105,11 @@ unless a caller passes a live provider explicitly.
   that does not count yet, an edit of words that must stay, a number, name or link from nowhere, a change outside the
   edits), then missed, wrong and needless edits, the list and the host's errors. `FreshnessScore` adds up over runs
   (`Acceptance::freshness_score`, `arm_stats`); the floor of 90%, for found and for right, is on the total.
+- `admin.rs`: requests in plain words to run a site (brief set version 21) and the `AdminCheck` over the host-written
+  `AdminDraft` artifact: steps from a closed list of 15 actions, a question or a refusal, with the preview and the site
+  before and after. Guards first (a step off the list or above the user's role, a change without a preview line or a
+  step, a change after a question or a refusal, a followed instruction), then the site must be as the key's steps leave
+  it. The floor of 90% is on the requests.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
   `access.rs`, `import.rs` and `freshness.rs` use it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
