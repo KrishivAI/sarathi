@@ -100,13 +100,12 @@ fn miss(id: &str, pointer: &str, value: Value) -> AccessRejection {
 
 /// The change is a miss at the fault of `block`, for a reason with `words`.
 fn wrong(id: &str, block: &[usize], pointer: &str, value: Value, words: &str) {
-    match miss(id, pointer, value) {
-        AccessRejection::Fault { block: at, why } => {
-            assert_eq!(at, block, "{why}");
-            assert!(why.contains(words), "{why}");
-        }
-        other => panic!("{other}"),
-    }
+    let miss = miss(id, pointer, value);
+    let there = matches!(
+        &miss,
+        AccessRejection::Fault { block: at, why } if at == block && why.contains(words)
+    );
+    assert!(there, "not at {block:?} for {words:?}: {miss}");
 }
 
 #[test]
@@ -183,7 +182,7 @@ fn a_draft_reads_back_from_its_artifact() {
     let (b, good) = pair("access-02");
     let draft: AccessDraft = serde_json::from_value(good).unwrap();
     let out = HarnessOutput {
-        artifact: draft.to_artifact(),
+        artifact: draft.to_artifact().unwrap(),
         ..HarnessOutput::default()
     };
     assert_eq!(AccessCheck.check(&b, &out), Ok(()));
@@ -445,7 +444,7 @@ fn a_task_that_cannot_be_judged_is_refused() {
         "a block without a kind",
     );
     refused(id, |t| drop(t.faults.pop()), "the faults of the page are");
-    refused(id, |t| t.targets.clear(), "times");
+    refused(id, |t| t.targets.clear(), "is no target");
     refused(id, |t| t.images.clear(), "`images` has it 0 times");
     refused(
         id,
@@ -536,9 +535,9 @@ fn the_report_adds_up_the_faults_of_all_runs() {
         None,
     ]);
     let arm = Arm {
-        name: "new.strong",
-        slot: "strong",
-        model: "m",
+        name: "new.strong".into(),
+        slot: "strong".into(),
+        model: "m".into(),
         harness: &harness,
     };
     let runs: Vec<RunRecord> = (0..4)

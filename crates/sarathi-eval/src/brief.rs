@@ -584,8 +584,11 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":17}"),
-            Err(BriefError::Version(17))
+            parse_brief_set(&format!(
+                "{{\"sarathi_brief_set\":{}}}",
+                BRIEF_SET_VERSION + 1
+            )),
+            Err(BriefError::Version(BRIEF_SET_VERSION + 1))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

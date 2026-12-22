@@ -540,6 +540,9 @@ fn an_unreadable_artifact_is_a_miss() {
 #[test]
 fn a_brief_without_a_task_or_a_key_is_no_task() {
     let (mut b, d) = pair("ask-01");
+    let mut empty = b.clone();
+    empty.aeo.as_mut().unwrap().post.blocks.clear();
+    assert!(matches!(judge(&empty, &d), Err(AeoRejection::NoTask(_))));
     b.aeo.as_mut().unwrap().key = None;
     assert!(matches!(judge(&b, &d), Err(AeoRejection::NoTask(_))));
     b.aeo = None;

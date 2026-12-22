@@ -13,7 +13,9 @@ use sarathi_eval::audit::{
     AUDIT_REPORT_VERSION, Audit, AuditCheck, AuditPost, AuditRejection, AuditReport, AuditScore,
     Class, Finding, Fix, Rule,
 };
-use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{
+    BRIEF_SET_VERSION, Brief, BriefError, Split, parse_brief_set, write_brief_set,
+};
 use sarathi_eval::metrics::{Price, PriceTable, Purpose, RunRecord, arm_stats};
 use sarathi_eval::report::{Report, to_markdown};
 use sarathi_eval::runner::{
@@ -538,7 +540,11 @@ fn an_audit_belongs_to_its_check_and_to_version_9() {
     let b = brief();
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let older = text.replacen("\"sarathi_brief_set\":15", "\"sarathi_brief_set\":8", 1);
+    let older = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":8",
+        1,
+    );
     assert!(matches!(
         parse_brief_set(&older),
         Err(BriefError::BadBrief { message, .. }) if message.contains("version 9")
