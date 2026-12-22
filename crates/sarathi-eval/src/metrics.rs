@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
 use crate::insights::InsightsScore;
@@ -30,8 +31,8 @@ pub struct TokenUsage {
 /// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
-/// plain miss. [`RunRecord::audit`], [`RunRecord::sync`] and [`RunRecord::insights`] joined version 3 before any record
-/// of it was made.
+/// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`] and [`RunRecord::ask`] joined version
+/// 3 before any record of it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -131,6 +132,10 @@ pub struct RunRecord {
     /// nothing. Absent for a brief that is no insights task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insights: Option<InsightsScore>,
+    /// Which share a question to a site counts in, and whether it is right ([`crate::runner::Acceptance::ask_score`]),
+    /// whatever the verdict. Absent for a brief that is no such question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<AskScore>,
 }
 
 impl RunRecord {
@@ -300,6 +305,10 @@ pub struct ArmStats {
     /// trends at most. Left out of a report without an insights task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insights: Option<InsightsScore>,
+    /// The scores of the arm's questions to a site, added up: both floors hold for the total. Left out of a report
+    /// without such a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<AskScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -471,6 +480,10 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.insights)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        ask: own
+            .iter()
+            .filter_map(|r| r.ask)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -523,6 +536,7 @@ mod tests {
             audit: None,
             sync: None,
             insights: None,
+            ask: None,
         }
     }
 

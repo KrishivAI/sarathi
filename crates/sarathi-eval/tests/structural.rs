@@ -43,6 +43,7 @@ fn brief(no_change_ok: bool) -> Brief {
         audit: None,
         docs_sync: None,
         insights: None,
+        ask: None,
         page: None,
     }
 }
