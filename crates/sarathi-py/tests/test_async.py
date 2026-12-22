@@ -10,8 +10,9 @@ import threading
 import time
 
 import pytest
-import sarathi
 from test_agent import add, agent, blocked, results, use
+
+import sarathi
 
 WAIT = 20
 

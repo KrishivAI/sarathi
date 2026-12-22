@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Parameters and results that are more than plain JSON."""
 
+import asyncio
 import dataclasses
 import datetime
 import enum
@@ -9,8 +10,10 @@ from typing import Annotated, Literal, NotRequired, Required, TypedDict
 
 import pydantic
 import pytest
+from test_agent import agent, results, use
+from test_async import events
+
 import sarathi
-from test_agent import results, use
 
 
 class Color(enum.Enum):
@@ -138,6 +141,51 @@ def test_dicts_and_dataclasses():
         {"x": -1},
     ) == ["`a.x` is missing", "`a.x` must be a whole number", "`a` has no field `z`", "`a`: x is negative"]
     assert got(list[Point], [{"x": 1}, {"x": -1}]) == ["`a[1]`: x is negative"]
+
+
+@dataclasses.dataclass
+class Leaves:
+    how: str
+
+    def __post_init__(self):
+        raise SystemExit(self.how)
+
+
+@pytest.mark.parametrize("on_loop", [False, True])
+@pytest.mark.parametrize("is_async", [False, True])
+def test_an_argument_that_cannot_be_made(is_async, on_loop):
+    called = []
+
+    def plain(a: Point | Leaves):
+        """Take."""
+        called.append(a)
+
+    async def coroutine(a: Point | Leaves):
+        """Take."""
+        called.append(a)
+
+    take = sarathi.tool(coroutine if is_async else plain, name="take", read_only=True)
+
+    def run(value):
+        session = agent([use("take", a=value), "ok"], take).session()
+
+        async def main():
+            turn = session.run_async("go")
+            return turn, await asyncio.wait_for(events(turn), 20)
+
+        if on_loop:
+            turn, seen = asyncio.run(main())
+        else:
+            turn = session.run("go")
+            seen = list(turn)
+        return turn.outcome, [(e["is_error"], e["preview"]) for e in seen if e["type"] == "tool_finished"]
+
+    # The model reads what is wrong and goes on.
+    assert run({"x": -1}) == ("finished", [(True, "`a`: x is negative")])
+    # An exit is not a wrong argument: it ends the turn, as from the function itself.
+    outcome, _ = run({"how": "now"})
+    assert outcome == "interrupted"
+    assert called == []
 
 
 def test_models():

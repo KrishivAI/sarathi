@@ -1,6 +1,6 @@
 # Python bindings
 
-Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: steps 1 and 2 of
+Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: steps 1 to 3 of
 the [order of work](#order-of-work) are written. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
 
 ## Goals
