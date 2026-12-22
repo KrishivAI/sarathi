@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use sarathi::agent::TurnEnd;
-use sarathi::protocol::{Event, Outcome};
+use sarathi::protocol::{Event, Outcome, RawJson};
 use sarathi::tools::{BoxFuture, Mode, Tool, ToolSpec};
 use sarathi_binding::{Busy, Model, Next, NoTurn, Session, SessionConfig, Turn, TurnError};
 use serde_json::{Value, json};
@@ -190,10 +190,12 @@ async fn a_steer_reaches_the_new_turn_and_not_the_abandoned_one() {
     let end = drain(&second).await.1.unwrap();
     assert_eq!(end.outcome, Outcome::Finished);
     assert!(first.end().unwrap().unwrap().unsent.is_empty());
-    if end.unsent.is_empty() {
-        let log = files(dir.path());
-        assert!(log.find("second question").unwrap() < log.find("more detail").unwrap());
-    }
+    // It came before or after the second turn's last model call: in the log behind the question, or handed back.
+    let log = files(dir.path());
+    let asked = log.find("second question").unwrap();
+    let logged = log.find("more detail").is_some_and(|at| at > asked);
+    let returned = end.unsent == [RawJson::string("more detail")];
+    assert!(logged != returned, "{log}\n{:?}", end.unsent);
 }
 
 /// The text of every file under `dir`.

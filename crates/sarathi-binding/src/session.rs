@@ -123,7 +123,8 @@ impl Session {
     }
 
     /// Adds the user's `text` to the current turn, at its next model call. Text that comes after the turn's last model
-    /// call is not lost: it is in the end's `unsent`.
+    /// call is in the end's `unsent`, or joins the next turn if the turn was just ending. Text for a turn that ends
+    /// before it opens (its end is an error) is dropped.
     ///
     /// # Errors
     /// [`NoTurn`] when none is running.
