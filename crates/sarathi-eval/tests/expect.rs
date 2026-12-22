@@ -70,6 +70,7 @@ fn brief(expect: Vec<Expect>) -> Brief {
         aeo: None,
         access: None,
         import: None,
+        freshness: None,
         page: None,
     }
 }

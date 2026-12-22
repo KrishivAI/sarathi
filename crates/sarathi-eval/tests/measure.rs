@@ -80,6 +80,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             aeo: None,
             access: None,
             import: None,
+            freshness: None,
             page: None,
         })
         .collect()
