@@ -122,16 +122,18 @@ impl Session {
         Ok(turn)
     }
 
-    /// Adds the user's `text` to the running turn, at its next model call.
+    /// Adds the user's `text` to the current turn, at its next model call. Text that comes after the turn's last model
+    /// call is not lost: it is in the end's `unsent`.
     ///
     /// # Errors
     /// [`NoTurn`] when none is running.
     pub fn steer(&self, text: &str) -> Result<(), NoTurn> {
+        let op = Op::Steer {
+            content: RawJson::string(text),
+        };
         let sent = self.turn().is_some_and(|turn| {
-            turn.while_running(|| {
-                self.handle.send(Op::Steer {
-                    content: RawJson::string(text),
-                });
+            turn.steer(op, |op| {
+                self.handle.send(op);
             })
         });
         if sent { Ok(()) } else { Err(NoTurn) }
@@ -207,8 +209,8 @@ async fn serve<C, T, S, P>(
             .run_turn(op, &mut |event| {
                 // The driver drops an interrupt that came before the turn, so it is sent again once the turn is open.
                 if matches!(event, Event::TurnStarted { .. }) {
-                    shared.if_interrupted(|| {
-                        handle.send(Op::Interrupt);
+                    shared.open(|op| {
+                        handle.send(op);
                     });
                 }
                 shared.push(event);

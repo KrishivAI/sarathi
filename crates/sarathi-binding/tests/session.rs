@@ -173,6 +173,44 @@ async fn an_abandoned_turn_makes_room() {
 }
 
 #[tokio::test]
+async fn a_steer_reaches_the_new_turn_and_not_the_abandoned_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Gate::new();
+    let mut config = config(vec![call_gate(), json!("next"), json!("steered")]);
+    config.store = Some(dir.path().to_owned());
+    let session = Session::start(config, vec![Box::new(gate.clone())])
+        .await
+        .unwrap();
+    let first = session.run("go").unwrap();
+    gate.entered().await;
+    session.abandon(&first);
+    let second = session.run("second question").unwrap();
+    assert_eq!(session.steer("more detail"), Ok(()));
+    gate.open.add_permits(1);
+    let end = drain(&second).await.1.unwrap();
+    assert_eq!(end.outcome, Outcome::Finished);
+    assert!(first.end().unwrap().unwrap().unsent.is_empty());
+    if end.unsent.is_empty() {
+        let log = files(dir.path());
+        assert!(log.find("second question").unwrap() < log.find("more detail").unwrap());
+    }
+}
+
+/// The text of every file under `dir`.
+fn files(dir: &std::path::Path) -> String {
+    let mut text = String::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            text += &files(&path);
+        } else {
+            text += &String::from_utf8_lossy(&std::fs::read(&path).unwrap());
+        }
+    }
+    text
+}
+
+#[tokio::test]
 async fn a_dropped_session_ends_its_turn() {
     let gate = Gate::new();
     let session = Session::start(config(vec![call_gate()]), vec![Box::new(gate.clone())])

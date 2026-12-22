@@ -6,7 +6,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use sarathi::agent::TurnEnd;
-use sarathi::protocol::Event;
+use sarathi::protocol::{Event, Op};
 use tokio::sync::Notify;
 
 /// The turn did not run, or could not be recorded. (A turn that ran and failed has an end with its outcome.)
@@ -31,6 +31,10 @@ struct State {
     end: Option<Result<TurnEnd, TurnError>>,
     interrupted: bool,
     abandoned: bool,
+    /// The driver runs this turn, so what is sent to it now reaches this turn and not the one before.
+    open: bool,
+    /// Steers given before that.
+    held: Vec<Op>,
 }
 
 /// A turn's events and end. The task that runs the turn writes, one reader reads; any thread may interrupt it through
@@ -107,21 +111,30 @@ impl Turn {
         send();
     }
 
-    /// Calls `send` if the turn was interrupted.
-    pub(crate) fn if_interrupted(&self, send: impl FnOnce()) {
-        if self.lock().interrupted {
-            send();
+    /// Marks the turn open and sends what was asked of it before: the steers, and an interrupt.
+    pub(crate) fn open(&self, mut send: impl FnMut(Op)) {
+        let mut state = self.lock();
+        state.open = true;
+        for op in state.held.drain(..) {
+            send(op);
+        }
+        if state.interrupted {
+            send(Op::Interrupt);
         }
     }
 
-    /// Calls `send` unless the turn has ended; says whether it did.
-    pub(crate) fn while_running(&self, send: impl FnOnce()) -> bool {
-        let state = self.lock();
-        let running = state.end.is_none();
-        if running {
-            send();
+    /// Sends the steer `op`, or keeps it until the turn is open; `false` when the turn has ended.
+    pub(crate) fn steer(&self, op: Op, send: impl FnOnce(Op)) -> bool {
+        let mut state = self.lock();
+        if state.end.is_some() {
+            return false;
         }
-        running
+        if state.open {
+            send(op);
+        } else {
+            state.held.push(op);
+        }
+        true
     }
 
     pub(crate) fn abandoned(&self) -> bool {
@@ -191,7 +204,7 @@ impl Drop for Running {
 
 #[cfg(test)]
 mod tests {
-    use sarathi::protocol::DeltaKind;
+    use sarathi::protocol::{DeltaKind, RawJson};
 
     use super::*;
 
@@ -200,6 +213,12 @@ mod tests {
             block,
             kind: DeltaKind::Text,
             text: text.into(),
+        }
+    }
+
+    fn steer(text: &str) -> Op {
+        Op::Steer {
+            content: RawJson::string(text),
         }
     }
 
@@ -233,11 +252,30 @@ mod tests {
         let turn = Turn::default();
         let mut sent = 0;
         turn.interrupt(false, || sent += 1);
-        turn.if_interrupted(|| sent += 1);
         turn.finish(Err(TurnError("over".into())));
         turn.interrupt(false, || sent += 1);
-        assert!(!turn.while_running(|| sent += 1));
-        assert_eq!(sent, 2);
+        assert!(!turn.steer(steer("late"), |_| sent += 1));
+        assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn a_steer_waits_until_its_turn_is_open() {
+        let turn = Turn::default();
+        let mut sent = Vec::new();
+        assert!(turn.steer(steer("early"), |op| sent.push(op)));
+        assert_eq!(sent, []);
+        turn.open(|op| sent.push(op));
+        assert!(turn.steer(steer("now"), |op| sent.push(op)));
+        assert_eq!(sent, [steer("early"), steer("now")]);
+    }
+
+    #[test]
+    fn an_early_interrupt_is_sent_again_when_the_turn_opens() {
+        let turn = Turn::default();
+        turn.interrupt(false, || ());
+        let mut sent = Vec::new();
+        turn.open(|op| sent.push(op));
+        assert_eq!(sent, [Op::Interrupt]);
     }
 
     #[tokio::test]

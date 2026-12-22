@@ -1,7 +1,8 @@
 # Python bindings
 
-Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: the shared part (`sarathi-binding`)
-is written, `sarathi-py` is not on main yet. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
+Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: `sarathi-binding` holds the session
+actor, the events, the models and the argument schemas; the rest (`sarathi-py`, the fork check, the exit hook, the
+permission callback) is not on main yet. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
 
 ## Goals
 - Build an agent in Python, give it Python functions as tools, and read its events as they happen.
@@ -54,8 +55,7 @@ for event in session.run("How many orders do we have?"):
   through `PYO3_BUILD_EXTENSION_MODULE`. It must build for `abi3-py311` and for free-threaded Python, so every class
   is `frozen` and shared state is behind `Sync` types.
 - PyO3 0.30 needs Rust 1.85, below our 1.94. Its macros are written to compile under `forbid(unsafe_code)`, so the
-  plan is to keep the workspace lint. If hand-written `unsafe` turns out to be needed, only this crate gets its own
-  lint table, and each block a `// SAFETY:` comment.
+  crate keeps the workspace lint: no hand-written `unsafe`.
 
 ## Runtime and sessions (shared)
 - One multi-thread tokio runtime per process, started on first use. A host that already has one passes its handle, so

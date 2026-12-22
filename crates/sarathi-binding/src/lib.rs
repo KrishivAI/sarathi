@@ -6,8 +6,8 @@
 //! - [`Model`]: a model by provider and name, or a script for tests.
 //! - [`schema`]: a tool's parameters, as JSON Schema and as a check of the arguments.
 //!
-//! A turn is never cut by dropping its future, which would leave it open in the log as a crash does: a reader that
-//! goes away interrupts the turn, and the task lets it end.
+//! A reader that goes away does not cut its turn, which would leave it open in the log as a crash does: the turn is
+//! interrupted, and the task lets it end. Only a runtime that shuts down first cuts it.
 
 mod event;
 mod models;
