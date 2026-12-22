@@ -328,6 +328,7 @@ mod tests {
             sync: None,
             insights: None,
             ask: None,
+            social: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

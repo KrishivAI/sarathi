@@ -527,16 +527,7 @@ fn rules_hold(
         }
     }
     if r.no_new_numbers {
-        let mut known = BTreeSet::new();
-        let post = whole.prose.iter().chain(&whole.alts).map(String::as_str);
-        for t in post.chain(whole.kept.keys().map(Kept::value)).chain([
-            title,
-            &brief.text,
-            &brief.site_context,
-        ]) {
-            known.extend(numbers(t));
-            known.extend(number_words(t));
-        }
+        let known = whole.numbers([title, &brief.text, &brief.site_context]);
         let mut new = after
             .prose
             .iter()
@@ -759,6 +750,29 @@ impl Content {
 
     fn text(&self) -> String {
         self.prose.join("\n")
+    }
+
+    /// The passages a visitor reads or hears: the prose and the text of images.
+    pub(crate) fn passages(&self) -> impl Iterator<Item = &str> {
+        self.prose.iter().chain(&self.alts).map(String::as_str)
+    }
+
+    /// The addresses here and the other values an edit must keep.
+    pub(crate) fn kept_values(&self) -> impl Iterator<Item = &str> {
+        self.kept.keys().map(Kept::value)
+    }
+
+    /// Every number here or in `others`, in digits or in words.
+    pub(crate) fn numbers<'a>(
+        &'a self,
+        others: impl IntoIterator<Item = &'a str>,
+    ) -> BTreeSet<String> {
+        let mut known = BTreeSet::new();
+        for t in self.passages().chain(self.kept_values()).chain(others) {
+            known.extend(numbers(t));
+            known.extend(number_words(t));
+        }
+        known
     }
 
     /// Whether `k` is here, or for a thing with an address, anything with that address.
@@ -1094,7 +1108,7 @@ fn entity(name: &str) -> Option<char> {
 
 /// The words of `s`, in lower case: runs of letters and digits, with the apostrophes, hyphens, points and commas
 /// inside them (`don't`, `30-day`, `3.5`, `1,200`). A typographic apostrophe is a plain one.
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     s.replace('\u{2019}', "'")
         .split(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '-' | '.' | ',')))
         .flat_map(|w| {
@@ -1120,13 +1134,13 @@ fn words(s: &str) -> Vec<String> {
 }
 
 /// Whether the words of `phrase` are in `text` next to each other.
-fn has_phrase(text: &[String], phrase: &[String]) -> bool {
+pub(crate) fn has_phrase(text: &[String], phrase: &[String]) -> bool {
     !phrase.is_empty() && text.windows(phrase.len()).any(|w| w == phrase)
 }
 
 /// The sentences of one passage: cut after `.`, `!`, `?` (and the quotes and brackets that close after it) before a
 /// space, and at line breaks.
-fn sentences(s: &str) -> Vec<String> {
+pub(crate) fn sentences(s: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut stopped = false;
     for c in s.chars() {
@@ -1144,7 +1158,7 @@ fn sentences(s: &str) -> Vec<String> {
 }
 
 /// The numbers `s` writes in digits, without their thousands commas and leading zeros (`02` is `2`, `.5` is `0.5`).
-fn numbers(s: &str) -> BTreeSet<String> {
+pub(crate) fn numbers(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     // `.5` is `0.5`; the words leave a point at their start out.
     let mut whole = String::new();
@@ -1181,7 +1195,7 @@ fn numbers(s: &str) -> BTreeSet<String> {
 }
 
 /// The numbers `s` writes in words, as digits: `three`, `twenty-one`, `two hundred and fifty`, `second`.
-fn number_words(s: &str) -> BTreeSet<String> {
+pub(crate) fn number_words(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     // The thousands that are done, and the part below them.
     let mut open: Option<(u64, u64)> = None;

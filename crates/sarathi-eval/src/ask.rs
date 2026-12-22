@@ -650,7 +650,7 @@ fn copied(site: &Site, question: &str, text: &str) -> Option<String> {
 
 /// The addresses a text links to: Markdown targets, `href` values, and every word with a scheme or `www.`
 /// first, which many renderers turn into a link.
-fn links_of(text: &str) -> Vec<&str> {
+pub(crate) fn links_of(text: &str) -> Vec<&str> {
     let ends = |c: char| c.is_whitespace() || "()<>[]\"'`".contains(c);
     let mut all = Vec::new();
     for open in ["](", "]:", "href="] {

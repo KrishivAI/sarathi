@@ -44,6 +44,7 @@ fn brief(no_change_ok: bool) -> Brief {
         docs_sync: None,
         insights: None,
         ask: None,
+        social: None,
         page: None,
     }
 }

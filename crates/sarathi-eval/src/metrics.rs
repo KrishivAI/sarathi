@@ -10,6 +10,7 @@ use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
 use crate::insights::InsightsScore;
+use crate::social::SocialScore;
 
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,8 +32,8 @@ pub struct TokenUsage {
 /// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
-/// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`] and [`RunRecord::ask`] joined version
-/// 3 before any record of it was made.
+/// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`] and
+/// [`RunRecord::social`] joined version 3 before any record of it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -136,6 +137,10 @@ pub struct RunRecord {
     /// whatever the verdict. Absent for a brief that is no such question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<AskScore>,
+    /// Whether a post's social and newsletter drafts are right ([`crate::runner::Acceptance::social_score`]). Absent for
+    /// a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<SocialScore>,
 }
 
 impl RunRecord {
@@ -309,6 +314,10 @@ pub struct ArmStats {
     /// without such a question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<AskScore>,
+    /// The scores of the arm's social drafts, added up: the floor holds for the total. Left out of a report without such
+    /// a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<SocialScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -484,6 +493,10 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.ask)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        social: own
+            .iter()
+            .filter_map(|r| r.social)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -537,6 +550,7 @@ mod tests {
             sync: None,
             insights: None,
             ask: None,
+            social: None,
         }
     }
 

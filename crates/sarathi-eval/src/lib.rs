@@ -21,5 +21,6 @@ pub mod pass;
 pub mod report;
 pub mod runner;
 pub mod seo;
+pub mod social;
 pub mod structural;
 pub mod writing;

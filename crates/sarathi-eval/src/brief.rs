@@ -13,12 +13,13 @@ use crate::expect::Expect;
 use crate::insights::{INSIGHTS, Insights};
 use crate::page::{PAGE, Page};
 use crate::seo::{SEO, Seo};
+use crate::social::{SOCIAL, Social};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
 /// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11
-/// `insights`, 12 `page`, 13 `ask`). It reads this version and every one before.
-pub const BRIEF_SET_VERSION: u32 = 13;
+/// `insights`, 12 `page`, 13 `ask`, 14 `social`). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 14;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +90,10 @@ pub struct Brief {
     /// reads; the question is `text`. Version 13; none when absent. A harness must not show its `key` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
+    /// A published post to write social and newsletter drafts from, and its answer key ([`Social`]), which the `social`
+    /// check reads. Version 14; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<Social>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,6 +264,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(s) = &self.social {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `social`",
+                    self.id
+                ));
+            }
+            s.validate(&self.text, &self.site_context)
+                .map_err(|why| format!("brief `{}`, social: {why}", self.id))?;
+        }
+        if self.social.is_some() != (self.acceptance == SOCIAL) {
+            return Err(format!(
+                "brief `{}`: a `social` task and the `{SOCIAL}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -378,6 +399,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 14 && b.social.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`social` came in brief set version 14; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -433,6 +463,7 @@ mod tests {
             docs_sync: None,
             insights: None,
             ask: None,
+            social: None,
             page: None,
         }
     }
@@ -491,8 +522,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":14}"),
-            Err(BriefError::Version(14))
+            parse_brief_set("{\"sarathi_brief_set\":15}"),
+            Err(BriefError::Version(15))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),
