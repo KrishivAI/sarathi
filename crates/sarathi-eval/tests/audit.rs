@@ -98,6 +98,7 @@ fn brief() -> Brief {
         access: None,
         import: None,
         freshness: None,
+        admin: None,
         page: None,
     }
 }

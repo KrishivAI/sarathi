@@ -61,6 +61,7 @@ fn once() -> Result<(String, String), String> {
             access: None,
             import: None,
             freshness: None,
+            admin: None,
             page: None,
         })
         .collect();

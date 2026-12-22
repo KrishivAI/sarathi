@@ -4,6 +4,7 @@
 //! the report. Nothing here makes a model call unless a caller hands it a harness or a caller that does.
 
 pub mod access;
+pub mod admin;
 pub mod aeo;
 pub mod ask;
 pub mod audit;

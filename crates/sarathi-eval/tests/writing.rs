@@ -70,6 +70,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         access: None,
         import: None,
         freshness: None,
+        admin: None,
         page: None,
     }
 }

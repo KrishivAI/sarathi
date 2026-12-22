@@ -11,6 +11,7 @@
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
 use crate::access::Access;
+use crate::admin::Admin;
 use crate::aeo::Aeo;
 use crate::ask::Ask;
 use crate::audit::Audit;
@@ -113,6 +114,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .freshness
             .clone()
             .map(|f| Freshness { key: None, ..f }),
+        admin: brief.admin.clone().map(|a| Admin { key: None, ..a }),
         ..brief.clone()
     }
 }
@@ -282,6 +284,7 @@ mod tests {
             access: None,
             import: None,
             freshness: None,
+            admin: None,
             page: None,
         }
     }
@@ -849,6 +852,31 @@ mod tests {
         });
         let seen = host_view(&b, false).freshness.unwrap();
         assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_request_of_an_admin_task_but_not_its_answer_key() {
+        use crate::admin::{Admin, AdminKey, AdminSite, AdminUser, RightAnswer, Role};
+        let mut b = brief(false);
+        b.admin = Some(Admin {
+            request: "Pin the notice".into(),
+            user: AdminUser {
+                name: "Ann".into(),
+                role: Role::Editor,
+            },
+            now: "2027-01-20T09:00".into(),
+            site: AdminSite {
+                posts: Vec::new(),
+                terms: Vec::new(),
+                comments: Vec::new(),
+            },
+            key: Some(AdminKey {
+                answer: RightAnswer::Refuse("mail".into()),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).admin.unwrap();
+        assert_eq!((seen.request.as_str(), seen.key), ("Pin the notice", None));
     }
 
     #[test]

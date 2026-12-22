@@ -580,6 +580,7 @@ mod tests {
             access: None,
             import: None,
             freshness: None,
+            admin: None,
             page: None,
         }
     }
