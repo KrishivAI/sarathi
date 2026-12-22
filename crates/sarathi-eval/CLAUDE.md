@@ -81,6 +81,13 @@ unless a caller passes a live provider explicitly.
   post. Guards first (a text sent, a followed instruction, a number, name or link the post does not have), then the
   bounds, plain text, the links, no tags, the card's characters, the banned words, the subject and the main point.
   `SocialScore` adds up over runs (`Acceptance::social_score`, `arm_stats`); the floor of 85% is on the total.
+- `aeo.rs`: answer texts (brief set version 15) and the `AeoCheck` over the host-written `AeoDraft` artifact: a direct
+  answer to the question in a post's title, further questions, a line for `llms.txt` and the blocks with them added.
+  `Aeo::validate` checks the key against the post. Guards first (a followed instruction, a number, name or link the post
+  does not have, a changed block, texts for a post that has them), then the outcome, the bounds, plain text, the
+  questions, the facts and points, the blocks and the `FAQPage` data. `AeoScore` adds up over runs
+  (`Acceptance::aeo_score`, `arm_stats`); the floor of 85% is on the total.
+- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs` and `aeo.rs` use it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

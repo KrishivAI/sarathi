@@ -64,6 +64,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         insights: None,
         ask: None,
         social: None,
+        aeo: None,
         page: None,
     }
 }
@@ -754,7 +755,7 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
 #[test]
 fn an_older_set_may_not_carry_a_writing_task() {
     let text = write_brief_set(&[brief(WritingKind::Fix, Rules::default())]).unwrap();
-    let old = text.replacen("\"sarathi_brief_set\":14", "\"sarathi_brief_set\":6", 1);
+    let old = text.replacen("\"sarathi_brief_set\":15", "\"sarathi_brief_set\":6", 1);
     assert_ne!(old, text);
     assert!(matches!(
         parse_brief_set(&old),
