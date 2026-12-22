@@ -301,6 +301,23 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.aeo {
+            o.push_str(&format!(
+                "- {} posts with answer texts: {} of {} right ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.posts,
+                if s.posts == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.posts as f64)
+                },
+                crate::aeo::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -417,6 +434,7 @@ mod tests {
                 insights: None,
                 ask: None,
                 social: None,
+                aeo: None,
             })
             .collect()
     }

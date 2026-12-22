@@ -10,6 +10,7 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::aeo::Aeo;
 use crate::ask::Ask;
 use crate::audit::Audit;
 use crate::brief::Brief;
@@ -62,9 +63,9 @@ impl Trigger for AlreadyMetCheck {
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
 /// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
-/// the touch, expected change and traps of a page task, and the keys of a question to a site and of a social task are the
-/// evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same
-/// knowledge.
+/// the touch, expected change and traps of a page task, and the keys of a question to a site, of a social task and of
+/// an answer-text task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use
+/// it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -102,6 +103,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         }),
         ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
         social: brief.social.clone().map(|s| Social { key: None, ..s }),
+        aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
         ..brief.clone()
     }
 }
@@ -267,6 +269,7 @@ mod tests {
             insights: None,
             ask: None,
             social: None,
+            aeo: None,
             page: None,
         }
     }
@@ -707,6 +710,29 @@ mod tests {
             }),
         });
         let seen = host_view(&b, false).social.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_an_answer_task_but_not_its_answer_key() {
+        use crate::aeo::{AeoKey, AeoKind, AeoPost};
+        let mut b = brief(false);
+        b.aeo = Some(Aeo {
+            address: "https://a.example/p".into(),
+            post: AeoPost {
+                title: "T".into(),
+                blocks: Vec::new(),
+                schema_type: None,
+            },
+            key: Some(AeoKey {
+                kind: AeoKind::Ask,
+                facts: vec![vec!["T".into()]],
+                points: Vec::new(),
+                cannot: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).aeo.unwrap();
         assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
     }
 
