@@ -1,7 +1,8 @@
 # Changelog
 
-Notable changes to the Sarathi crates. The seven library crates (`sarathi-protocol`, `sarathi-log`,
-`sarathi-provider`, `sarathi-tools`, `sarathi-context`, `sarathi-core` and the facade `sarathi`) share one version.
+Notable changes to the Sarathi crates. The eight library crates (`sarathi-protocol`, `sarathi-log`,
+`sarathi-provider`, `sarathi-tools`, `sarathi-context`, `sarathi-core`, the facade `sarathi` and `sarathi-eval`) share
+one version.
 The other workspace crates are not part of a release.
 
 Before 1.0 a minor version (0.x) may change the public API; a patch version does not. The on-disk session log has its
@@ -55,3 +56,10 @@ The first version. The API is unstable.
 - `AgentBuilder` puts a model caller, a system prompt and tools together and starts or resumes a session. By default
   the log stays in memory, a call that is not read-only is asked about, and every ask is refused.
 - An example, `offline_agent`, that runs a whole agent with a scripted model: no network, no key.
+
+### `sarathi-eval`
+
+- A brief runner for an agent harness: versioned brief files, acceptance checks in plain code, spend caps, and a report
+  with pass rates, tokens and cost.
+- Cassettes: a model caller recorded once is replayed offline, and a request that differs from the recording is refused.
+- Not part of the facade; hosts that run evals add it themselves. Its API changes faster than the other crates'.
