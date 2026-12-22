@@ -8,13 +8,14 @@
 pub mod common;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use sarathi_core::driver::Driver;
+use sarathi_core::driver::{AskReply, Driver, PermissionHost};
 use sarathi_core::{CUT_SHORT, ModelProfile, Verdict};
 use sarathi_log::{Body, LogStore};
-use sarathi_protocol::{Decision, ErrorKind, Event, Op, Outcome, RawJson};
+use sarathi_protocol::{CallId, Decision, ErrorKind, Event, Op, Outcome, RawJson};
 
 /// One step of a scripted model under `profile`: call `tool` with `input`.
 fn call(profile: &ModelProfile, n: u32, tool: &str, input: &str) -> Reply {
@@ -787,6 +788,38 @@ async fn allow_always_keeps_to_its_subject_after_a_resume() {
         allow_always_then_resume(first, r#"{"path":"b","text":"1"}"#).await;
     assert_ne!(outcome, Outcome::Finished);
     assert_eq!((asked, writes), (true, 1));
+}
+
+/// Records the subject of every question, and allows it once.
+#[derive(Clone, Default)]
+struct Subjects(Arc<Mutex<Vec<Option<String>>>>);
+
+impl PermissionHost for Subjects {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, subject: Option<&str>) -> AskReply {
+        self.0.lock().unwrap().push(subject.map(Into::into));
+        AskReply::Decided(Decision::AllowOnce)
+    }
+}
+
+#[tokio::test]
+async fn the_host_is_told_the_subject_of_an_ask() {
+    let p = ModelProfile::native();
+    let mut tools = TestTools {
+        subject_field: Some("path"),
+        ..TestTools::default()
+    };
+    tools.verdicts.insert("edit".into(), Verdict::Ask);
+    let model = Scripted::new(vec![
+        call(&p, 1, "edit", r#"{"path":"a"}"#),
+        call(&p, 2, "edit", "{}"),
+        done(&p, "Edited."),
+    ]);
+    let host = Subjects::default();
+    let (mut d, _) = Driver::new(config(p), Shared::default(), model, tools, host.clone())
+        .await
+        .unwrap();
+    d.run_turn(user("Edit."), &mut |_| {}).await.unwrap();
+    assert_eq!(*host.0.lock().unwrap(), [Some("a".to_owned()), None]);
 }
 
 fn slow_look(p: &ModelProfile) -> Scripted {

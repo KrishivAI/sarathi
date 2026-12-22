@@ -270,7 +270,13 @@ impl Tools for TestTools {
 pub struct Host(pub Option<sarathi_protocol::Decision>);
 
 impl PermissionHost for Host {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson) -> sarathi_core::driver::AskReply {
+    fn ask(
+        &self,
+        _: &CallId,
+        _: &str,
+        _: &RawJson,
+        _: Option<&str>,
+    ) -> sarathi_core::driver::AskReply {
         match &self.0 {
             Some(d) => sarathi_core::driver::AskReply::Decided(d.clone()),
             None => sarathi_core::driver::AskReply::Pending,
