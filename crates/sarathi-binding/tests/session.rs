@@ -338,7 +338,10 @@ async fn the_approver_decides_each_call() {
         Some(Decision::AllowOnce),
         Some(Decision::AllowAlways),
     ]);
-    let mut replies = vec![call_write(true); 4];
+    // The inputs differ: the core does not run a third identical call.
+    let call =
+        |n: u32| json!({"type": "tool_use", "name": "write", "input": {"now": true, "call": n}});
+    let mut replies: Vec<Value> = (0..4).map(call).collect();
     replies.push(json!("done"));
     let session = Session::start(config(replies), vec![Box::new(Write)], Some(approver))
         .await

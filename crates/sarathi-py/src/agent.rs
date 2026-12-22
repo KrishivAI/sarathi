@@ -36,10 +36,6 @@ pub(crate) struct Agent {
 impl Agent {
     #[new]
     #[pyo3(signature = (*, model, system, tools = Vec::new(), store = None, mode = "default", max_steps = None, permissions = None))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "keyword arguments of a Python function"
-    )]
     fn new(
         model: &Bound<'_, Model>,
         system: String,
