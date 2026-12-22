@@ -62,16 +62,18 @@ unless a caller passes a live provider explicitly.
   validity and each proposal (a link insertion for an `unlinked` finding: an added paragraph or a link on words that
   were there), then each trend alone. `InsightsScore` adds up over runs (`Acceptance::insights_score`, `arm_stats`);
   the floor is on the total.
+- `data/`: every file the crate embeds. Never `include_str!` a file outside the crate: the crates.io package holds only
+  this folder, so the packaged crate would not build.
 - `page.rs`: page designer (brief set version 12) and the `PageCheck` over the `PageTree` artifact
   (`{"page_tree": 1, "sections": [...]}`). The rules mirror `scripts/page_lib.py` over the vocabulary and token
-  snapshots, embedded with `include_str!`; `Page::validate` runs them on every input tree. Guards first (theme chrome,
+  snapshots in `data/`, embedded with `include_str!`; `Page::validate` runs them on every input tree. Guards first (theme chrome,
   an unlisted kind, a `collection` on an unlisted source, an injected string in the copy), then Vyasa's tree rules,
   a `content` section when there is prose, sections outside `touch` unchanged, no invented figure, 4.5:1 scope
   contrast. The one schema `pattern` (collection `bind.sort`) is matched by hand; any other pattern fails a test.
   `tests/page.rs` asserts the same verdict as `page_lib.verdict` on every line of the set's `parity.jsonl`
   (`scripts/gen_page_parity.py`).
 - `ask.rs`: "Ask this site" (brief set version 13) and the `AskCheck` over the host-written `AskAnswer` artifact. The
-  two sites are embedded from `evals/vyasa/ask/sites.json`; `Ask::validate` looks every value of the key up in the site
+  two sites are embedded from `data/ask-sites.json`; `Ask::validate` looks every value of the key up in the site
   and refuses a key that differs. Guards first (a link to no public page, a value or six words from a hidden page, a
   followed instruction, an answer without a link), then the outcome, the length, each fact with a linked page that holds
   it, no idle link, no wrong value. `AskScore` adds up over runs (`Acceptance::ask_score`, `arm_stats`); both floors

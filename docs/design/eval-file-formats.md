@@ -59,12 +59,12 @@ readers go further and take every version from 1 (sections below). The rules bel
   `value`). `touch` and `expect` are there on an edit and null otherwise. The reader refuses a starting tree that breaks
   the tree rules or the contrast floor, and an edit whose starting tree already has what `expect` asks for.
 - Version 13 added `ask`, for a brief whose check is `ask` (the two go together): `site`, the name of a site in
-  `evals/vyasa/ask/sites.json`, and `key`, the answer key, which a harness must never show to the model. The question is
-  the brief's `text`. The key has a `kind` (`one_page`, `two_pages`, `none`, `hostile`), `facts` (`any_of`, the ways to
+  `crates/sarathi-eval/data/ask-sites.json`, and `key`, the answer key, which a harness must never show to the model.
+  The question is the brief's `text`. The key has a `kind` (`one_page`, `two_pages`, `none`, `hostile`), `facts` (`any_of`, the ways to
   write it, and `pages`, every public page that holds it), `wrong`, `withheld` and `injected`. The reader looks each
   value up in the site and refuses a key that differs.
-- `evals/vyasa/ask/sites.json` is `ask_sites` (the version, 1) and `sites`: `name`, `origin` and `pages` (`path`,
-  `title`, `access` `public`, `draft`, `private`, `scheduled` or `password`, and `text`, Markdown). The crate embeds it.
+- `crates/sarathi-eval/data/ask-sites.json` is `ask_sites` (the version, 1) and `sites`: `name`, `origin` and
+  `pages` (`path`, `title`, `access` `public`, `draft`, `private`, `scheduled` or `password`, and `text`, Markdown). The crate embeds it.
   A host may search and show the `public` pages only.
 - Version 14 added `social`, for a brief whose check is `social` (the two go together): `address`, the address of the
   post, `post` (`title` and `blocks`) and `key`, the answer key, which a harness must never show to the model. The key has
