@@ -381,6 +381,39 @@ impl Tool for Write {
     }
 }
 
+/// Panics before it returns its future, or inside it with `"late": true`.
+struct Panics;
+
+impl Tool for Panics {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new("panics", "Panics.", json!({"type": "object"})).read_only()
+    }
+
+    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        assert!(input["late"] == json!(true), "a secret path");
+        Box::pin(async {
+            tokio::task::yield_now().await;
+            panic!("a secret path")
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_tool_that_panics_is_an_error_the_model_reads() {
+    let call = |late: bool| json!({"type": "tool_use", "name": "panics", "input": {"late": late}});
+    let replies = vec![call(false), call(true), json!("one"), json!("two")];
+    let session = Session::start(config(replies), vec![Box::new(Panics)], None)
+        .await
+        .unwrap();
+    let (events, end) = drain(&session.run("go").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    let failed = (true, "the tool failed: it panicked");
+    assert_eq!(results(&events), [failed, failed]);
+    // The session is still there.
+    let (_, end) = drain(&session.run("again").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+}
+
 fn call_write(now: bool) -> Value {
     json!({"type": "tool_use", "name": "write", "input": {"now": now}})
 }

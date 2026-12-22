@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A session as an actor: a task owns the driver, the binding holds a [`Session`].
 
+use std::future::poll_fn;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 
 use sarathi::agent::driver::{AskByOp, DenyAsks, Handle, ModelCaller, PermissionHost};
 use sarathi::protocol::{Event, Op, RawJson, SessionId};
 use sarathi::session_log::{JsonlStore, LogStore};
-use sarathi::tools::{Mode, Tool, ToolSet, Toolbox};
+use sarathi::tools::{BoxFuture, Mode, Tool, ToolSet, Toolbox};
 use sarathi::{Agent, AgentBuilder, BuildError, Limits};
 use tokio::sync::mpsc;
 
@@ -333,7 +336,7 @@ async fn serve<C, T, S, P>(
     }
 }
 
-/// `ToolSet::add` takes a sized tool.
+/// `ToolSet::add` takes a sized tool. A panic in a call is a result the model reads: it would end the session's task.
 struct Boxed(Box<dyn Tool>);
 
 impl Tool for Boxed {
@@ -345,20 +348,29 @@ impl Tool for Boxed {
         self.0.subject(input)
     }
 
-    fn call<'a>(
-        &'a self,
-        input: &'a serde_json::Value,
-    ) -> sarathi::tools::BoxFuture<'a, Result<String, String>> {
-        self.0.call(input)
+    fn call<'a>(&'a self, input: &'a serde_json::Value) -> BoxFuture<'a, Result<String, String>> {
+        caught(async move { self.0.call(input).await })
     }
 
     fn call_until<'a>(
         &'a self,
         input: &'a serde_json::Value,
         stop: sarathi::tools::StopSignal,
-    ) -> sarathi::tools::BoxFuture<'a, Result<String, String>> {
-        self.0.call_until(input, stop)
+    ) -> BoxFuture<'a, Result<String, String>> {
+        caught(async move { self.0.call_until(input, stop).await })
     }
+}
+
+/// `call` with a panic turned into an error. Its text stays out: it is for the author, and the panic hook printed it.
+fn caught<'a>(
+    call: impl Future<Output = Result<String, String>> + Send + 'a,
+) -> BoxFuture<'a, Result<String, String>> {
+    let mut call = Box::pin(call);
+    Box::pin(poll_fn(move |cx| {
+        // A call that panicked is not polled again.
+        catch_unwind(AssertUnwindSafe(|| call.as_mut().poll(cx)))
+            .unwrap_or_else(|_| Poll::Ready(Err("the tool failed: it panicked".to_owned())))
+    }))
 }
 
 fn runs(turn: &Turn) -> bool {

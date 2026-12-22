@@ -92,7 +92,9 @@ for event in session.run("How many orders do we have?"):
   flag needs approval, so with no `permissions` callback it is refused. The documentation says so next to the first
   example.
 - **Host tools.** An opaque `HostTool` class wraps an `Arc<dyn Tool>`, so a host's Rust tools go in the same `tools=`
-  list as Python functions.
+  list as Python functions. The host makes it with `HostTool::new`; Python can read its name, description and schema,
+  not call it. It runs on the runtime's async threads, so one that blocks moves that work to a blocking thread.
+  `examples/host.rs` is a host with one such tool.
 - **Order.** Tools reach the model in the order given, so the prompt prefix stays the same between runs.
 
 ### Results and errors
@@ -159,6 +161,7 @@ that raises, or returns anything other than the three answers, denies the call, 
 ## Events (shared)
 - An event is a plain `dict` with the serde form of `Event` and its name under `"type"`. (`"kind"` is already a field
   of two events.) The stubs declare a union of `TypedDict`s, so type checkers narrow on `"type"`.
+  Those types are `@type_check_only`: the module does not have them, so they are imported under `if TYPE_CHECKING:`.
 - `Event` is non-exhaustive: a reader must ignore a `"type"` it does not know.
 - The TypeScript binding uses the same serializer. A shared fixture of a scripted session, with its expected events,
   is run by both.
@@ -188,7 +191,7 @@ host build, or it gets smaller first.
 ## Tests and gates
 - Rust unit tests for the parts without PyO3. The extension itself sets `test = false`.
 - `pytest` against the built `cdylib`, always with `ScriptedModel`: each row of the results table, schema inference,
-  both iterators, early close, Ctrl-C, interrupt during a read and a write tool, a busy session, resume, fork, exit
+  both iterators, a host extension with a Rust tool, early close, Ctrl-C, interrupt during a read and a write tool, a busy session, resume, fork, exit
   during a tool, and a threaded stress test. CI runs them on Python 3.11, the newest release and a free-threaded build.
 - `ruff`, `ty` over the tests and `sarathi.pyi`, and a check that the stubs name exactly what the module exports.
 - No test calls a live model.

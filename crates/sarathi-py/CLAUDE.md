@@ -10,9 +10,11 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 ## Files
 - `src/lib.rs` the module and `register`. `src/agent.rs` `Agent`, `Session`, `Turn`. `src/async_turn.rs` `AsyncTurn`.
   `src/call.rs` calls of Python functions, plain and `async`, their context and their cancellation. `src/tool.rs`
-  `tool`, `Tool`. `src/permit.rs` the permission callback. `src/infer.rs` description and schema from a function,
+  `tool`, `Tool`. `src/host.rs` `HostTool` and the `tools=` list. `src/permit.rs` the permission callback. `src/infer.rs` description and schema from a function,
   `src/shape.rs` the schema of its parameters' types. `src/models.rs` the model classes.
   `src/runtime.rs` the one tokio runtime. `src/errors.rs` the exceptions.
+- `sarathi.pyi` the stubs: change them with the module (`tests/test_stubs.py` compares names and parameters, `ty` the
+  types). `examples/host.rs` a host extension, for `tests/test_host.py`.
 
 ## Rules
 - Never wait with the interpreter attached: `py.detach` around every wait, and look for signals between waits.
@@ -25,3 +27,7 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 `cargo test` has none (the code needs a running Python). They are `tests/*.py`:
 `cd crates/sarathi-py && uv venv && uv pip install pytest pydantic && uvx maturin develop --uv && .venv/bin/pytest`. No test uses
 a network or a key.
+
+`tests/test_host.py` is skipped unless `SARATHI_HOST` names the built example. For the interpreter in `.venv`:
+`PYO3_BUILD_EXTENSION_MODULE=1 PYO3_PYTHON=$PWD/.venv/bin/python cargo build -p sarathi-py --example host`, then
+`SARATHI_HOST=<target>/debug/examples/libhost.so`. Types: `uvx ty@0.0.89 check --python .venv`.

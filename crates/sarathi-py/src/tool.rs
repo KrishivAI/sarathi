@@ -75,13 +75,12 @@ impl Tool {
 }
 
 impl Tool {
-    /// The tools of `tools=`: `Tool` objects, or functions taken as `tool` with no options takes them.
-    pub(crate) fn list(tools: Vec<Bound<'_, PyAny>>) -> PyResult<Vec<Self>> {
-        let one = |tool: &Bound<'_, PyAny>| match tool.cast::<Self>() {
+    /// A `Tool` object, or a function taken as `tool` with no options takes it.
+    pub(crate) fn of(tool: &Bound<'_, PyAny>) -> PyResult<Self> {
+        match tool.cast::<Self>() {
             Ok(tool) => Ok(Self(Arc::clone(&tool.get().0))),
             Err(_) => Options::default().build(tool),
-        };
-        tools.iter().map(one).collect()
+        }
     }
 
     pub(crate) fn name_str(&self) -> &str {

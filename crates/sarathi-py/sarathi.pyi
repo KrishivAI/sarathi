@@ -70,6 +70,18 @@ class Tool:
     @property
     def __wrapped__(self) -> Callable[..., Any]: ...
 
+@final
+class HostTool:
+    """A tool the host wrote in Rust. It goes in `tools=`; only the model calls it."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+    @property
+    def schema(self) -> dict[str, Any]:
+        """The JSON Schema of the arguments."""
+
 @overload
 def tool(
     function: Callable[..., Any],
@@ -117,7 +129,7 @@ class Agent:
         *,
         model: Model,
         system: str,
-        tools: Sequence[Tool | Callable[..., Any]] = (),
+        tools: Sequence[Tool | HostTool | Callable[..., Any]] = (),
         store: str | PathLike[str] | None = None,
         mode: _Mode = "default",
         max_steps: int | None = None,

@@ -17,10 +17,11 @@ use sarathi_binding::{Approver, Next, Refused, SessionConfig, event_json};
 use crate::async_turn::{AsyncTurn, running_loop};
 use crate::call::{Callable, Link, Release};
 use crate::errors::{SarathiError, SessionBusy, TurnError};
+use crate::host::AnyTool;
 use crate::models::Model;
 use crate::permit::{self, Permit};
 use crate::runtime;
-use crate::tool::{Tool, from_json};
+use crate::tool::from_json;
 
 /// How long the waiting thread sleeps between two looks for a signal (Ctrl-C).
 const SIGNAL_CHECK: Duration = Duration::from_millis(100);
@@ -29,7 +30,7 @@ const SIGNAL_CHECK: Duration = Duration::from_millis(100);
 #[pyclass(frozen, module = "sarathi")]
 pub(crate) struct Agent {
     config: SessionConfig,
-    tools: Vec<Tool>,
+    tools: Vec<AnyTool>,
     permissions: Option<Arc<Callable>>,
 }
 
@@ -57,12 +58,12 @@ impl Agent {
                 )));
             }
         };
-        let tools = Tool::list(tools)?;
+        let tools = AnyTool::list(&tools)?;
         for (at, tool) in tools.iter().enumerate() {
-            if tools[..at].iter().any(|t| t.name_str() == tool.name_str()) {
+            if tools[..at].iter().any(|t| t.name() == tool.name()) {
                 return Err(PyValueError::new_err(format!(
                     "two tools are named `{}`",
-                    tool.name_str()
+                    tool.name()
                 )));
             }
         }
