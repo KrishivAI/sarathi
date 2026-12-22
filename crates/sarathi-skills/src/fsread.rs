@@ -5,19 +5,19 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions};
+
 use crate::{LoadError, Loaded, MAX_FILE_BYTES, Problem};
 
 /// Reads `path`, which must resolve to a regular file under `root` (already canonical).
 pub(crate) fn read_inside(root: &Path, path: &Path) -> Result<String, LoadError> {
     let real = fs::canonicalize(path)?;
-    // The type check comes before the open: opening a FIFO blocks. `real` is canonical, so a link there now was put
-    // there since, and the check does not follow it.
-    let checked = fs::symlink_metadata(&real)?;
-    if !real.starts_with(root) || !checked.is_file() {
+    let Ok(relative) = real.strip_prefix(root) else {
         return Err(LoadError::OutsideRoot);
-    }
+    };
     let mut text = String::new();
-    open_checked(&real, &checked)?
+    open_inside(root, relative)?
         .take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)?;
     if text.len() as u64 > MAX_FILE_BYTES {
@@ -26,37 +26,21 @@ pub(crate) fn read_inside(root: &Path, path: &Path) -> Result<String, LoadError>
     Ok(text)
 }
 
-/// Opens `path` and refuses what was swapped in after `checked` was taken: a link anywhere, and on Unix any other
-/// file.
-fn open_checked(path: &Path, checked: &fs::Metadata) -> Result<fs::File, LoadError> {
-    let mut options = fs::OpenOptions::new();
+/// Opens a regular file at `relative` without leaving `root`, whatever was swapped in since `relative` was resolved:
+/// `cap-std` checks every component as it opens it.
+fn open_inside(root: &Path, relative: &Path) -> Result<cap_std::fs::File, LoadError> {
+    let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        // A FIFO swapped in must not make the open wait for a writer. No effect on a regular file.
+        use cap_std::fs::OpenOptionsExt as _;
+        // A FIFO must not make the open wait for a writer. No effect on a regular file.
         options.custom_flags(libc::O_NONBLOCK);
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        // FILE_FLAG_OPEN_REPARSE_POINT: open a link itself, not its target.
-        options.custom_flags(0x0020_0000);
-    }
-    let file = options.open(path)?;
-    let opened = file.metadata()?;
-    if !opened.is_file() {
+    let file = Dir::open_ambient_dir(root, ambient_authority())?.open_with(relative, &options)?;
+    if !file.metadata()?.is_file() {
         return Err(LoadError::OutsideRoot);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
-            return Err(LoadError::OutsideRoot);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = checked;
     Ok(file)
 }
 
@@ -110,32 +94,49 @@ fn list(root: &Path) -> std::io::Result<(PathBuf, Vec<PathBuf>)> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
-    #[test]
-    fn a_file_swapped_after_the_check_is_refused() {
+    /// A canonical root holding `dir/a`, next to an `outside` directory that also holds an `a`.
+    #[expect(clippy::unwrap_used, reason = "test helper")]
+    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
-        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
-        fs::write(&a, "a").unwrap();
-        fs::write(&b, "b").unwrap();
-        let checked = fs::symlink_metadata(&a).unwrap();
-        assert!(open_checked(&a, &checked).is_ok());
-        assert!(matches!(
-            open_checked(&b, &checked),
-            Err(LoadError::OutsideRoot)
-        ));
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        fs::create_dir_all(root.join("dir")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(root.join("dir/a"), "a").unwrap();
+        fs::write(outside.join("a"), "secret").unwrap();
+        (tmp, root, outside)
     }
 
     #[test]
-    fn a_fifo_swapped_in_is_refused_without_waiting() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (file, fifo) = (tmp.path().join("a"), tmp.path().join("fifo"));
-        fs::write(&file, "a").unwrap();
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    fn a_link_swapped_in_for_the_file_is_not_followed_out() {
+        let (_tmp, root, outside) = tree();
+        assert!(open_inside(&root, Path::new("dir/a")).is_ok());
+        fs::remove_file(root.join("dir/a")).unwrap();
+        symlink(outside.join("a"), root.join("dir/a")).unwrap();
+        assert!(open_inside(&root, Path::new("dir/a")).is_err());
+    }
+
+    #[test]
+    fn a_link_swapped_in_for_a_parent_directory_is_not_followed_out() {
+        let (_tmp, root, outside) = tree();
+        fs::rename(root.join("dir"), root.join("moved")).unwrap();
+        symlink(&outside, root.join("dir")).unwrap();
+        assert!(open_inside(&root, Path::new("dir/a")).is_err());
+    }
+
+    #[test]
+    fn a_fifo_is_refused_without_waiting() {
+        let (_tmp, root, _) = tree();
+        let made = std::process::Command::new("mkfifo")
+            .arg(root.join("fifo"))
+            .status();
         assert!(made.unwrap().success());
-        let checked = fs::symlink_metadata(&file).unwrap();
         assert!(matches!(
-            open_checked(&fifo, &checked),
+            open_inside(&root, Path::new("fifo")),
             Err(LoadError::OutsideRoot)
         ));
     }
