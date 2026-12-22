@@ -15,6 +15,7 @@ import time
 import weakref
 
 import pytest
+
 import sarathi
 
 
@@ -382,7 +383,7 @@ def test_wrong_agents():
     with pytest.raises(ValueError, match="'yolo'|\"yolo\""):
         agent([], mode="yolo")
     with pytest.raises(TypeError):
-        sarathi.Agent(model="claude", system="")
+        sarathi.Agent(model="claude", system="")  # ty: ignore[invalid-argument-type]
 
 
 def test_keys(monkeypatch):

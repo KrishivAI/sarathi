@@ -4,6 +4,7 @@
 from typing import Annotated, Any, Literal, Optional
 
 import pytest
+
 import sarathi
 
 
@@ -126,9 +127,9 @@ def test_wrong_options():
     with pytest.raises(sarathi.SchemaError, match="name"):
         sarathi.tool(lambda: 1, description="L.")
     with pytest.raises(sarathi.SchemaError, match="must be a function"):
-        sarathi.tool(3)
+        sarathi.tool(3)  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError):
-        sarathi.tool(f, readonly=True)
+        sarathi.tool(f, readonly=True)  # ty: ignore[no-matching-overload]
 
 
 def test_an_own_schema_and_name():
