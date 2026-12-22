@@ -35,6 +35,8 @@ The first version. The API is unstable.
 
 - The tool trait and toolbox, `Tool(pattern)` rules (allow, ask, deny), permission modes, a permission callback to the
   host, and hooks before and after a call.
+- A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
+  would cover.
 
 ### `sarathi-context`
 

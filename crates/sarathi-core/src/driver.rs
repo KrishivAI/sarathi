@@ -805,9 +805,15 @@ where
                             turn = Some(*t);
                         }
                         let ask = match &event {
-                            Event::PermissionAsked { call, tool, input } => {
-                                Some((call.clone(), permissions.ask(call, tool, input)))
-                            }
+                            Event::PermissionAsked {
+                                call,
+                                tool,
+                                input,
+                                subject,
+                            } => Some((
+                                call.clone(),
+                                permissions.ask(call, tool, input, subject.as_deref()),
+                            )),
                             _ => None,
                         };
                         on_event(event);
