@@ -1305,6 +1305,7 @@ dependencies = [
 name = "sarathi-skills"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "tempfile",
  "thiserror",
 ]

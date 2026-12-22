@@ -31,6 +31,12 @@ pub(crate) fn read_inside(root: &Path, path: &Path) -> Result<String, LoadError>
 fn open_checked(path: &Path, checked: &fs::Metadata) -> Result<fs::File, LoadError> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // A FIFO swapped in must not make the open wait for a writer. No effect on a regular file.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt as _;
@@ -116,6 +122,20 @@ mod tests {
         assert!(open_checked(&a, &checked).is_ok());
         assert!(matches!(
             open_checked(&b, &checked),
+            Err(LoadError::OutsideRoot)
+        ));
+    }
+
+    #[test]
+    fn a_fifo_swapped_in_is_refused_without_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (file, fifo) = (tmp.path().join("a"), tmp.path().join("fifo"));
+        fs::write(&file, "a").unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.unwrap().success());
+        let checked = fs::symlink_metadata(&file).unwrap();
+        assert!(matches!(
+            open_checked(&fifo, &checked),
             Err(LoadError::OutsideRoot)
         ));
     }

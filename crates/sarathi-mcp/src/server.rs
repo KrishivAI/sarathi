@@ -14,7 +14,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::transport::{IntoTransport, StreamableHttpClientTransport, TokioChildProcess};
 use sarathi_tools::{ToolError, ToolSet};
 
-use crate::tool::{McpTool, Skipped, build_tools};
+use crate::tool::{MAX_RESULT_BYTES, McpTool, Skipped, build_tools, cap};
 
 /// The variables a child server inherits. Everything else, API keys included, must be given in
 /// [`StdioCommand::env`].
@@ -24,6 +24,8 @@ const INHERITED_ENV: &[&str] = &[
     "LANG",
     "LC_ALL",
     "TMPDIR",
+    "TEMP",
+    "TMP",
     "SystemRoot",
     "USERPROFILE",
 ];
@@ -76,7 +78,10 @@ pub enum McpError {
     BadName(String),
     /// Plain HTTP to another machine would send the token and the data in the clear.
     #[error("`{0}` must be https, or http to this machine")]
-    InsecureUrl(String),
+    InsecureUrl(
+        /// Scheme, host and port only: the rest of a URL can hold credentials.
+        String,
+    ),
     /// The child process did not start.
     #[error("cannot start the server: {0}")]
     Spawn(#[source] std::io::Error),
@@ -97,6 +102,7 @@ pub enum McpError {
 pub struct McpServer {
     tools: Vec<McpTool>,
     skipped: Vec<Skipped>,
+    unlisted_skips: usize,
 }
 
 impl McpServer {
@@ -125,7 +131,8 @@ impl McpServer {
     }
 
     /// Connects over streamable HTTP, sending `token` as a bearer token. Redirects are not
-    /// followed.
+    /// followed. An `http` address is reached directly, never through a proxy from the
+    /// environment.
     ///
     /// # Errors
     /// [`McpError`] for a plain-HTTP address of another machine, or a failed connection.
@@ -135,9 +142,13 @@ impl McpServer {
         token: Option<&str>,
     ) -> Result<Self, McpError> {
         check_name(&options.name)?;
-        check_url(url)?;
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        let parsed = check_url(url)?;
+        let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+        if parsed.scheme() == "http" {
+            // A proxy would get the token and the data in the clear.
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .build()
             .map_err(|e| server_error(&options.name, &e))?;
         let mut config = StreamableHttpClientTransportConfig::with_uri(url);
@@ -145,7 +156,8 @@ impl McpServer {
             config = config.auth_header(token);
         }
         let transport = StreamableHttpClientTransport::with_client(client, config);
-        Self::connect(options, transport).await
+        let hide = Some(Arc::new(Hide::new(&parsed)));
+        Self::open(options, transport, hide).await
     }
 
     /// Connects over any transport of the client library.
@@ -153,6 +165,19 @@ impl McpServer {
     /// # Errors
     /// [`McpError`] when the handshake or the listing fails or times out.
     pub async fn connect<T, E, A>(options: ServerOptions, transport: T) -> Result<Self, McpError>
+    where
+        T: IntoTransport<RoleClient, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        Self::open(options, transport, None).await
+    }
+
+    /// `hide` is taken out of the client library's error texts.
+    async fn open<T, E, A>(
+        options: ServerOptions,
+        transport: T,
+        hide: Option<Arc<Hide>>,
+    ) -> Result<Self, McpError>
     where
         T: IntoTransport<RoleClient, E, A>,
         E: std::error::Error + Send + Sync + 'static,
@@ -166,19 +191,24 @@ impl McpServer {
             let client: RunningService<RoleClient, ()> = ()
                 .serve_with_lifecycle(transport, lifecycle)
                 .await
-                .map_err(|e| server_error(&options.name, &e))?;
+                .map_err(|e| server_error(&options.name, &shown(hide.as_deref(), &e)))?;
             let listed = client
                 .peer()
                 .list_all_tools()
                 .await
-                .map_err(|e| server_error(&options.name, &e))?;
+                .map_err(|e| server_error(&options.name, &shown(hide.as_deref(), &e)))?;
             Ok::<_, McpError>((client, listed))
         };
         let (client, listed) = tokio::time::timeout(options.connect_timeout, listing)
             .await
             .map_err(|_| McpError::Timeout(options.name.clone()))??;
-        let (tools, skipped) = build_tools(&options, &Arc::new(client), listed);
-        Ok(McpServer { tools, skipped })
+        let (tools, skipped, unlisted_skips) =
+            build_tools(&options, &Arc::new(client), listed, hide.as_ref());
+        Ok(McpServer {
+            tools,
+            skipped,
+            unlisted_skips,
+        })
     }
 
     /// The usable tools, sorted by name.
@@ -186,9 +216,14 @@ impl McpServer {
         &self.tools
     }
 
-    /// Tools the server listed that are not offered, and why.
+    /// Tools the server listed that are not offered, and why; the first 32 of them.
     pub fn skipped(&self) -> &[Skipped] {
         &self.skipped
+    }
+
+    /// How many more tools were skipped than [`McpServer::skipped`] names.
+    pub fn unlisted_skips(&self) -> usize {
+        self.unlisted_skips
     }
 
     /// Adds every tool to `set`.
@@ -206,7 +241,36 @@ impl McpServer {
 fn server_error(server: &str, error: &dyn std::fmt::Display) -> McpError {
     McpError::Server {
         server: server.to_owned(),
-        reason: error.to_string(),
+        reason: cap(error.to_string(), MAX_RESULT_BYTES),
+    }
+}
+
+/// A server's URL as the HTTP library prints it, and what to show instead: the path and the
+/// query can hold a key, and errors reach logs and the model.
+pub(crate) struct Hide {
+    url: String,
+    origin: String,
+}
+
+impl Hide {
+    fn new(url: &reqwest::Url) -> Self {
+        let mut printed = url.clone();
+        // The library sends these as a header and leaves them out of the URL.
+        let _ = printed.set_username("");
+        let _ = printed.set_password(None);
+        Hide {
+            url: printed.into(),
+            origin: origin(url),
+        }
+    }
+}
+
+/// The text of a client library error.
+pub(crate) fn shown(hide: Option<&Hide>, error: &dyn std::fmt::Display) -> String {
+    let text = error.to_string();
+    match hide {
+        Some(hide) => text.replace(&hide.url, &hide.origin),
+        None => text,
     }
 }
 
@@ -219,14 +283,23 @@ fn check_name(name: &str) -> Result<(), McpError> {
         .ok_or_else(|| McpError::BadName(name.to_owned()))
 }
 
-fn check_url(url: &str) -> Result<(), McpError> {
-    let insecure = || McpError::InsecureUrl(url.to_owned());
-    let parsed = reqwest::Url::parse(url).map_err(|_| insecure())?;
+fn check_url(url: &str) -> Result<reqwest::Url, McpError> {
+    let parsed =
+        reqwest::Url::parse(url).map_err(|_| McpError::InsecureUrl("<not a URL>".to_owned()))?;
     let local = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     match parsed.scheme() {
-        "https" => Ok(()),
-        "http" if local => Ok(()),
-        _ => Err(insecure()),
+        "https" => Ok(parsed),
+        "http" if local => Ok(parsed),
+        _ => Err(McpError::InsecureUrl(origin(&parsed))),
+    }
+}
+
+/// `scheme://host:port` of a URL; without a host even the scheme may be a user name.
+fn origin(url: &reqwest::Url) -> String {
+    match (url.host_str(), url.port()) {
+        (Some(host), Some(port)) => format!("{}://{host}:{port}", url.scheme()),
+        (Some(host), None) => format!("{}://{host}", url.scheme()),
+        (None, _) => "<a URL without a host>".to_owned(),
     }
 }
 
@@ -252,6 +325,23 @@ mod tests {
             "not a url",
         ] {
             assert!(check_url(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_refused_url_is_reported_without_its_secrets() {
+        for (url, shown) in [
+            (
+                "http://user:pw@example.com:81/mcp?key=abc#f",
+                "http://example.com:81",
+            ),
+            ("ftp://user:pw@localhost/x", "ftp://localhost"),
+            ("user:pw", "<a URL without a host>"),
+            ("//user:pw@host", "<not a URL>"),
+        ] {
+            let message = check_url(url).map(|_| ()).map_err(|e| e.to_string());
+            let expected = format!("`{shown}` must be https, or http to this machine");
+            assert_eq!(message, Err(expected), "{url}");
         }
     }
 

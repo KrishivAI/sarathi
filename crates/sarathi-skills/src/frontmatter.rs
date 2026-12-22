@@ -97,11 +97,13 @@ fn fields(block: &[Line<'_>]) -> Result<Vec<(String, Value)>, LoadError> {
         if out.iter().any(|(k, _)| k == key) {
             return Err(bad(number, "the key is given twice"));
         }
-        // The lines that belong to this key: indented, blank, or (for a list) `-` at the margin.
-        let listed = after.is_empty();
+        // The lines that belong to this key: indented, blank, or (for a list) `-` or a comment at the margin.
+        let listed = after.is_empty() || after.starts_with('#');
         let end = rest
             .iter()
-            .position(|&(_, l)| !(l.is_empty() || indented(l) || (listed && is_item(l))))
+            .position(|&(_, l)| {
+                !(l.is_empty() || indented(l) || (listed && (is_item(l) || l.starts_with('#'))))
+            })
             .unwrap_or(rest.len());
         let (under, tail) = rest.split_at(end);
         rest = tail;
@@ -392,6 +394,19 @@ mod tests {
 
     fn s(text: &str) -> Value {
         Value::Scalar(text.into())
+    }
+
+    #[test]
+    fn a_comment_at_the_margin_does_not_end_a_list() {
+        let list = Value::List(vec!["Read".into(), "Write".into()]);
+        for block in [
+            "\n  - Read\n# note\n  - Write",
+            "\n- Read\n# note\n- Write",
+            "# note\n- Read\n- Write",
+        ] {
+            assert_eq!(one(block), list, "{block}");
+        }
+        assert_eq!(one("|\n  a\n# note"), s("a"));
     }
 
     #[test]

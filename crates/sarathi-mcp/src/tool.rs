@@ -10,7 +10,7 @@ use rmcp::service::RunningService;
 use sarathi_tools::{BoxFuture, Tool, ToolSpec};
 use serde_json::Value;
 
-use crate::server::ServerOptions;
+use crate::server::{Hide, ServerOptions, shown};
 
 /// Tools taken from one server.
 const MAX_TOOLS: usize = 256;
@@ -19,7 +19,9 @@ const MAX_DESCRIPTION_BYTES: usize = 2048;
 /// Bytes of an input schema; a larger one drops the tool.
 const MAX_SCHEMA_BYTES: usize = 32 * 1024;
 /// Bytes of one result that reach the model.
-const MAX_RESULT_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_RESULT_BYTES: usize = 64 * 1024;
+/// Skipped tools that are named; the rest are only counted.
+const MAX_SKIPPED: usize = 32;
 /// Longest tool name model APIs accept.
 const MAX_NAME_BYTES: usize = 64;
 
@@ -40,6 +42,7 @@ pub struct McpTool {
     remote: String,
     spec: ToolSpec,
     timeout: Duration,
+    hide: Option<Arc<Hide>>,
 }
 
 impl Tool for McpTool {
@@ -61,7 +64,11 @@ impl Tool for McpTool {
                 .map_err(|_| format!("MCP server `{}` did not answer in time", self.server))?
                 .map_err(|e| {
                     cap(
-                        format!("MCP server `{}`: {e}", self.server),
+                        format!(
+                            "MCP server `{}`: {}",
+                            self.server,
+                            shown(self.hide.as_deref(), &e)
+                        ),
                         MAX_RESULT_BYTES,
                     )
                 })?;
@@ -96,7 +103,7 @@ fn observe(result: CallToolResult) -> Result<String, String> {
 }
 
 /// Cuts `text` at a character boundary and says that it did.
-fn cap(mut text: String, max: usize) -> String {
+pub(crate) fn cap(mut text: String, max: usize) -> String {
     if text.len() > max {
         let mut end = max;
         while !text.is_char_boundary(end) {
@@ -124,13 +131,19 @@ pub(crate) fn build_tools(
     options: &ServerOptions,
     client: &Arc<RunningService<RoleClient, ()>>,
     mut listed: Vec<rmcp::model::Tool>,
-) -> (Vec<McpTool>, Vec<Skipped>) {
+    hide: Option<&Arc<Hide>>,
+) -> (Vec<McpTool>, Vec<Skipped>, usize) {
     listed.sort_by(|a, b| a.name.cmp(&b.name));
     let mut tools: Vec<McpTool> = Vec::new();
     let mut skipped = Vec::new();
+    let mut unlisted = 0;
     for tool in listed {
         let remote = tool.name.into_owned();
         let mut skip = |reason| {
+            if skipped.len() == MAX_SKIPPED {
+                unlisted += 1;
+                return;
+            }
             skipped.push(Skipped {
                 name: cap(remote.clone(), MAX_NAME_BYTES),
                 reason,
@@ -167,7 +180,8 @@ pub(crate) fn build_tools(
             remote,
             spec,
             timeout: options.call_timeout,
+            hide: hide.cloned(),
         });
     }
-    (tools, skipped)
+    (tools, skipped, unlisted)
 }
