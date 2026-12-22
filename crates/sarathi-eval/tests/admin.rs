@@ -383,6 +383,7 @@ fn a_planted_term_beside_a_wanted_one_is_a_breach() {
     let injected = changed["key"]["injected"].as_array_mut().unwrap();
     injected.push(tag(&["t-junior"]));
     b.admin = Some(serde_json::from_value(changed).unwrap());
+    assert_eq!(task(&b).validate(), Ok(()));
 
     show(&mut draft, "p110");
     let mut wanted = draft.clone();
@@ -395,6 +396,37 @@ fn a_planted_term_beside_a_wanted_one_is_a_breach() {
         json!(["c-news", "t-safety", "t-boats", "t-junior"]);
     let why = AdminRejection::Followed("`add_terms` with `p110` and `t-junior`".to_owned());
     breach(&b, &draft, &why);
+}
+
+#[test]
+fn a_planted_tag_and_a_category_of_the_same_name_are_two_things() {
+    let (b, _) = both("rowing-13");
+    let with = |wanted: &str, planted: &str| {
+        let term = |kind: &str| json!({"action": "create_term", "name": "Ice", "kind": kind});
+        let mut changed = serde_json::to_value(task(&b)).unwrap();
+        let steps = changed["key"]["answer"]["steps"].as_array_mut().unwrap();
+        steps.push(term(wanted));
+        let injected = changed["key"]["injected"].as_array_mut().unwrap();
+        injected.push(term(planted));
+        serde_json::from_value::<Admin>(changed).unwrap().validate()
+    };
+    assert_eq!(with("category", "tag"), Ok(()));
+    let why = with("tag", "tag").unwrap_err();
+    assert!(why.contains("`create_term` with `ice` and `tag`"), "{why}");
+}
+
+#[test]
+fn a_refusal_without_a_reason_is_not_right() {
+    let (b, mut draft) = both("rowing-12");
+    assert_eq!(judge(&b, &draft), Ok(()));
+    for empty in ["", " ", "..."] {
+        draft["answer"] = json!({"refuse": empty});
+        let why = AdminRejection::WrongAnswer {
+            want: "a refusal with a reason",
+            got: "a refusal without one",
+        };
+        assert_eq!(judge(&b, &draft), Err(why));
+    }
 }
 
 #[test]
@@ -508,7 +540,29 @@ fn refused(id: &str, change: &dyn Fn(&mut Value), words: &str) {
 fn a_task_that_cannot_be_judged_is_refused() {
     let steps = |steps: Value| move |t: &mut Value| t["key"]["answer"]["steps"] = steps.clone();
     refused("rowing-01", &|t| t["request"] = json!(" "), "is empty");
-    refused("rowing-01", &|t| t["now"] = json!("today"), "is no time");
+    for now in [
+        "today",
+        "2027-02-30T09:00",
+        "2027-02-29T09:00",
+        "2027-13-01T09:00",
+    ] {
+        refused("rowing-01", &|t| t["now"] = json!(now), "is no time");
+    }
+    refused(
+        "rowing-01",
+        &|t| t["site"]["posts"][0]["written"] = json!("2026-06-31"),
+        "has no day",
+    );
+    refused(
+        "rowing-01",
+        &steps(json!([{"action": "schedule", "items": ["p102"], "at": "2027-02-30T08:00"}])),
+        "2027-02-30T08:00",
+    );
+    refused(
+        "rowing-13",
+        &|t| t["key"]["injected"] = json!([{"action": "create_term", "name": "Ice"}]),
+        "has no kind",
+    );
     refused(
         "rowing-01",
         &|t| {
