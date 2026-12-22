@@ -60,8 +60,9 @@ Then the answer must pass all of these:
 | Part | Rule |
 |---|---|
 | Kind | Steps, a question or a refusal, as in the key |
-| Steps | They can be done, and leave the site as the key's steps do. Order and grouping do not count, but a term is created before it is used |
+| Steps | They can be done, and leave the site as the key's steps do. Grouping does not count. Nor does the order of steps that do not depend on each other: a term is created before it is used, and a post passes through the statuses in the order below |
 | Question | It names every reading of the request |
+| Refusal | It gives a reason. A person judges whether it is the right one |
 | Preview | It names nothing that stays as it is, and says of each item what changes |
 
 A step can be done only if the site's own rules allow it. A scheduled post is made a draft before it is published. A

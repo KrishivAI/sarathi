@@ -896,7 +896,7 @@ fn change(old: u64, new: u64) -> Option<i64> {
 }
 
 /// The days since 1970-01-01 of a `YYYY-MM-DD` date.
-fn day_number(date: &str) -> Option<i64> {
+pub(crate) fn day_number(date: &str) -> Option<i64> {
     if !is_date(date) {
         return None;
     }
