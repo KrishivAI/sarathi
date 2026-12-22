@@ -1,18 +1,18 @@
 // Derived from Ultrafast Gateway @ c9c3eaf (MIT); see PROVENANCE.md
 // SPDX-License-Identifier: Apache-2.0
-//! The `x-uf-tags` header a gateway reads. Shared by every client.
+//! The `x-krishiv-tags` header a gateway reads. Shared by every client.
 
 use std::collections::BTreeMap;
 
 use crate::wire::classify::{Classified, ErrorKind};
 
-/// The most the `x-uf-tags` header may hold.
+/// The most the `x-krishiv-tags` header may hold.
 pub const MAX_TAGS_BYTES: usize = 1024;
 
 /// The header name; sent to a gateway only, never to a provider.
-pub const HEADER: &str = "x-uf-tags";
+pub const HEADER: &str = "x-krishiv-tags";
 
-/// The `x-uf-tags` value: compact JSON in ASCII, at most 1 KiB. None when
+/// The `x-krishiv-tags` value: compact JSON in ASCII, at most 1 KiB. None when
 /// there are no tags.
 pub fn tags_header(tags: &BTreeMap<String, String>) -> Result<Option<String>, Classified> {
     if tags.is_empty() {

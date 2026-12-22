@@ -217,7 +217,10 @@ pub fn image_source(url: &str) -> Result<ImageSource, TranslateError> {
 }
 
 /// A provider-neutral chat request.
+///
+/// More fields may be added, so other crates start from [`ChatRequest::new`] and set fields.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ChatRequest {
     /// The model to call.
     pub model: String,
@@ -254,6 +257,17 @@ pub struct ChatRequest {
     pub dropped: Vec<String>,
 }
 
+impl ChatRequest {
+    /// A request for `model` with `messages`; everything else is left to the provider's defaults.
+    pub fn new(model: impl Into<String>, messages: Vec<Message>) -> Self {
+        Self {
+            model: model.into(),
+            messages,
+            ..Self::default()
+        }
+    }
+}
+
 /// OpenAI's `response_format`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -278,34 +292,51 @@ pub enum ResponseFormat {
 /// `input_tokens` is the uncached input (Anthropic's meaning); tokens read
 /// from or written to a prompt cache are counted apart.
 ///
+/// `None` means the provider did not report the count; `Some(0)` means it reported zero.
+/// A provider that does not report cache counts has them in `input_tokens`.
+///
 /// More counts may be added, so other crates start from `Usage::default()` and set fields.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Usage {
     /// Input tokens not read from or written to a cache.
-    pub input_tokens: u32,
-    /// Output tokens.
-    pub output_tokens: u32,
+    #[serde(default)]
+    pub input_tokens: Option<u32>,
+    /// Output tokens, reasoning included.
+    #[serde(default)]
+    pub output_tokens: Option<u32>,
     /// Input tokens read from a prompt cache.
     #[serde(default)]
-    pub cache_read_input_tokens: u32,
+    pub cache_read_input_tokens: Option<u32>,
     /// Input tokens written to a prompt cache.
     #[serde(default)]
-    pub cache_write_input_tokens: u32,
+    pub cache_write_input_tokens: Option<u32>,
+    /// The part of `output_tokens` spent on reasoning; never added to it.
+    #[serde(default)]
+    pub reasoning_tokens: Option<u32>,
 }
 
 impl Usage {
     /// Every token the call sent in, cached or not: what limits, budgets
-    /// and counters see as input volume.
-    pub fn input_volume(&self) -> u64 {
-        u64::from(self.input_tokens)
-            + u64::from(self.cache_read_input_tokens)
-            + u64::from(self.cache_write_input_tokens)
+    /// and counters see as input volume. `None` if `input_tokens` was not
+    /// reported; an unreported cache count adds nothing.
+    pub fn input_volume(&self) -> Option<u64> {
+        let cache = |n: Option<u32>| n.map_or(0, u64::from);
+        Some(
+            u64::from(self.input_tokens?)
+                + cache(self.cache_read_input_tokens)
+                + cache(self.cache_write_input_tokens),
+        )
     }
 
-    /// Input volume plus output.
-    pub fn total_volume(&self) -> u64 {
-        self.input_volume() + u64::from(self.output_tokens)
+    /// Input volume plus output. `None` if either was not reported.
+    pub fn total_volume(&self) -> Option<u64> {
+        Some(self.input_volume()? + u64::from(self.output_tokens?))
+    }
+
+    /// This usage, or `None` if it holds no count.
+    pub(crate) fn reported(self) -> Option<Self> {
+        (self != Self::default()).then_some(self)
     }
 }
 
@@ -336,7 +367,10 @@ impl FinishReason {
 }
 
 /// A provider-neutral chat answer.
+///
+/// More fields may be added, so other crates start from [`ChatResponse::new`] and set fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ChatResponse {
     /// The provider's answer id.
     pub id: String,
@@ -350,6 +384,20 @@ pub struct ChatResponse {
     pub finish_reason: Option<FinishReason>,
     /// Token counts, if the provider gave them.
     pub usage: Option<Usage>,
+}
+
+impl ChatResponse {
+    /// `model`'s answer with the text and tool calls of `message`; no id, finish reason or usage.
+    pub fn new(model: impl Into<String>, message: Message) -> Self {
+        Self {
+            id: String::new(),
+            model: model.into(),
+            content: message.joined_text(),
+            tool_calls: message.tool_calls,
+            finish_reason: None,
+            usage: None,
+        }
+    }
 }
 
 /// One decoded event of a streamed answer.
@@ -427,6 +475,47 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn volumes_need_the_counts_they_are_made_of() {
+        let mut u = Usage::default();
+        assert_eq!((u.input_volume(), u.total_volume()), (None, None));
+        u.cache_read_input_tokens = Some(100);
+        assert_eq!(u.input_volume(), None);
+        u.input_tokens = Some(u32::MAX);
+        assert_eq!(u.input_volume(), Some(u64::from(u32::MAX) + 100));
+        assert_eq!(u.total_volume(), None);
+        u.cache_write_input_tokens = Some(20);
+        u.output_tokens = Some(5);
+        // Reasoning is part of the output.
+        u.reasoning_tokens = Some(4);
+        assert_eq!(u.total_volume(), Some(u64::from(u32::MAX) + 125));
+    }
+
+    #[test]
+    fn a_usage_of_zeros_is_reported_and_an_empty_one_is_not() {
+        assert_eq!(Usage::default().reported(), None);
+        let zero = Usage {
+            output_tokens: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(zero.reported(), Some(zero));
+    }
+
+    #[test]
+    fn a_new_response_takes_text_and_tool_calls_from_the_message() {
+        let call = ToolCall {
+            id: "t1".into(),
+            name: "f".into(),
+            arguments: "{}".into(),
+        };
+        let mut m = Message::text(Role::Assistant, "hi");
+        m.tool_calls.push(call.clone());
+        let r = ChatResponse::new("m", m);
+        assert_eq!((r.model.as_str(), r.content.as_str()), ("m", "hi"));
+        assert_eq!(r.tool_calls, [call]);
+        assert_eq!((r.id.as_str(), r.finish_reason, r.usage), ("", None, None));
     }
 
     #[test]

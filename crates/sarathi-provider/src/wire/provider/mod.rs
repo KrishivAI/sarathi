@@ -217,6 +217,7 @@ pub(crate) struct StreamState {
     pub output_tokens: Option<u32>,
     pub cache_read_tokens: Option<u32>,
     pub cache_write_tokens: Option<u32>,
+    pub reasoning_tokens: Option<u32>,
     /// OpenAI tool calls: the id of each started call, by our tool index.
     pub tool_call_ids: Vec<String>,
     /// OpenAI tool calls: provider `index` -> our tool index of its newest call.
@@ -229,15 +230,14 @@ pub(crate) struct StreamState {
 
 impl StreamState {
     pub(crate) fn usage(&self) -> Option<Usage> {
-        match (self.input_tokens, self.output_tokens) {
-            (None, None) => None,
-            (i, o) => Some(Usage {
-                input_tokens: i.unwrap_or(0),
-                output_tokens: o.unwrap_or(0),
-                cache_read_input_tokens: self.cache_read_tokens.unwrap_or(0),
-                cache_write_input_tokens: self.cache_write_tokens.unwrap_or(0),
-            }),
+        Usage {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_input_tokens: self.cache_read_tokens,
+            cache_write_input_tokens: self.cache_write_tokens,
+            reasoning_tokens: self.reasoning_tokens,
         }
+        .reported()
     }
 }
 

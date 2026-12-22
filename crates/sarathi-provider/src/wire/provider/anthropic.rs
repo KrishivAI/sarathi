@@ -308,12 +308,15 @@ pub(crate) fn parse(body: &[u8]) -> Result<ChatResponse, TranslateError> {
     }
     // No `usage.iterations` here: this path never sends `compaction` (server compaction runs only on the native
     // call), so the top-level counts are the whole call.
-    let usage = v.get("usage").filter(|u| u.is_object()).map(|u| Usage {
-        input_tokens: saturate(u["input_tokens"].as_u64().unwrap_or(0)),
-        output_tokens: saturate(u["output_tokens"].as_u64().unwrap_or(0)),
-        cache_read_input_tokens: saturate(u["cache_read_input_tokens"].as_u64().unwrap_or(0)),
-        cache_write_input_tokens: saturate(u["cache_creation_input_tokens"].as_u64().unwrap_or(0)),
-    });
+    let count = |name: &str| v["usage"][name].as_u64().map(saturate);
+    let usage = Usage {
+        input_tokens: count("input_tokens"),
+        output_tokens: count("output_tokens"),
+        cache_read_input_tokens: count("cache_read_input_tokens"),
+        cache_write_input_tokens: count("cache_creation_input_tokens"),
+        reasoning_tokens: None,
+    }
+    .reported();
     Ok(ChatResponse {
         id: v["id"].as_str().unwrap_or_default().to_string(),
         model: v["model"].as_str().unwrap_or_default().to_string(),
@@ -506,12 +509,38 @@ mod tests {
     }
 
     #[test]
+    fn usage_keeps_unreported_apart_from_zero() {
+        for (usage, want) in [
+            (
+                r#"{"input_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":null}"#,
+                Some(Usage {
+                    input_tokens: Some(7),
+                    cache_read_input_tokens: Some(0),
+                    ..Default::default()
+                }),
+            ),
+            ("{}", None),
+            ("null", None),
+        ] {
+            let body = format!(
+                r#"{{"id":"m1","model":"m","content":[{{"type":"text","text":"a"}}],"usage":{usage}}}"#
+            );
+            assert_eq!(
+                super::parse(body.as_bytes()).unwrap().usage,
+                want,
+                "{usage}"
+            );
+        }
+    }
+
+    #[test]
     fn usage_carries_cache_reads_and_writes() {
         let want = Usage {
-            input_tokens: 7,
-            output_tokens: 3,
-            cache_read_input_tokens: 100,
-            cache_write_input_tokens: 20,
+            input_tokens: Some(7),
+            output_tokens: Some(3),
+            cache_read_input_tokens: Some(100),
+            cache_write_input_tokens: Some(20),
+            reasoning_tokens: None,
         };
         let body = br#"{"id":"m1","model":"m","content":[{"type":"text","text":"a"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":3,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}"#;
         assert_eq!(
@@ -631,8 +660,8 @@ mod tests {
         assert_eq!(
             r.usage,
             Some(Usage {
-                input_tokens: 7,
-                output_tokens: 3,
+                input_tokens: Some(7),
+                output_tokens: Some(3),
                 ..Default::default()
             })
         );
@@ -673,8 +702,8 @@ mod tests {
             StreamEvent::Done {
                 finish_reason: Some(FinishReason::Stop),
                 usage: Some(Usage {
-                    input_tokens: 9,
-                    output_tokens: 12,
+                    input_tokens: Some(9),
+                    output_tokens: Some(12),
                     ..Default::default()
                 }),
             },
@@ -710,8 +739,8 @@ mod tests {
         assert_eq!(
             r.usage,
             Some(Usage {
-                input_tokens: u32::MAX,
-                output_tokens: 3,
+                input_tokens: Some(u32::MAX),
+                output_tokens: Some(3),
                 ..Default::default()
             })
         );
@@ -735,8 +764,8 @@ mod tests {
             vec![StreamEvent::Done {
                 finish_reason: Some(FinishReason::Stop),
                 usage: Some(Usage {
-                    input_tokens: u32::MAX,
-                    output_tokens: u32::MAX,
+                    input_tokens: Some(u32::MAX),
+                    output_tokens: Some(u32::MAX),
                     ..Default::default()
                 }),
             }]
@@ -1084,8 +1113,8 @@ mod tests {
             StreamEvent::Done {
                 finish_reason: Some(FinishReason::ToolCalls),
                 usage: Some(Usage {
-                    input_tokens: 20,
-                    output_tokens: 30,
+                    input_tokens: Some(20),
+                    output_tokens: Some(30),
                     ..Default::default()
                 }),
             },
