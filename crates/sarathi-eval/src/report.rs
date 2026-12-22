@@ -207,6 +207,32 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.insights {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} insights notes: {} of {} trends right ({}), {} missed; {} wrong findings, {} of them at a trap (right over right and wrong {}); {} link proposals missing; floor {}% and {}%: {}\n",
+                a.arm,
+                s.right,
+                s.planted,
+                share(s.right, s.planted),
+                s.missed,
+                s.wrong,
+                s.trapped,
+                share(s.right, s.right + s.wrong),
+                s.proposals_missing,
+                crate::insights::FLOOR_PERCENT,
+                crate::insights::PRECISION_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -320,6 +346,7 @@ mod tests {
                 guard_breach: None,
                 audit: None,
                 sync: None,
+                insights: None,
             })
             .collect()
     }

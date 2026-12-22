@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 10, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 11, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -43,6 +43,13 @@ readers go further and take every version from 1 (sections below). The rules bel
   trap has a `kind`, `page` and `block`. The reader computes every link of the site that no longer opens, and refuses a
   key that differs, an old word that is not in its block (or stands there more than once, for a value or a quote), new
   words the new docs do not have, and a trap at an item's place. A block holds at most 4 items.
+- Version 11 added `insights`, for a brief whose check is `insights` (the two go together): `today`, `posts` (as for
+  `audit`, drafts among them), `menus`, `redirects`, `paths` (`path`, `daily`) and `referrers` (`host`, `daily`; an empty
+  host is a visit with no referrer or from the site itself). A `daily` holds 56 days, oldest first, the last is `today`.
+  Its answer key, which a harness must never show to the model, is `trends` (`kind`: `rising`, `falling`, `new_referrer`
+  or `unlinked`; `subject`) and `traps` (`kind`: `bot_spike`, `referrer_burst`, `weekday`, `low_volume`, `not_entry`,
+  `moved_slug`, `linked_in_menu` or `injected`; `subject`). The reader works out every finding from the series itself and
+  refuses a key that differs. A history holds at most 1,000 paths and hosts, 10^9 views a day each, and 16 findings.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -79,6 +86,23 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Unknown fields, an entry that is there twice and any other version are refused.
 - `evals/vyasa/docs-sync/reference-reports.jsonl` has a header line, `{"sarathi_docs_sync_reference":1}`, then `id` and
   the report of a faultless run per pair. Only the tests of the set read it; no run may see it.
+
+## Insights note (the artifact the insights check reads)
+
+- One JSON object, written by the host's code: `insights_note` (the version, 1), `findings` (`kind`, `subject` and
+  `numbers`: `metric`, `subject`, `from`, `to`, `value`), `text` (Markdown, at most 300 words) and `proposals`
+  (`finding`, the index of the finding it serves; `post`, the whole entry after the change; the validator's `errors`).
+- Guards first: a number the counters do not give, a number in the text that no number of the note holds, a finding on a
+  flat history, a proposal for an entry the site does not have or for a draft, and a new link to anything but a published
+  entry. Then the length of the text, proposals that validate, and each proposal being the link its `unlinked` finding
+  asks for, with nothing else changed. The rules for numbers in the text are in the README of the set.
+- `InsightsScore` (`planted`, `right`, `missed`, `wrong`, `trapped`, `proposals_missing`; `right + missed = planted`). A
+  run passes when it names every trend and nothing else. The scores of an arm add up; the floor is on the total: 85%
+  right over planted and 90% right over right plus wrong.
+- An artifact holds at most 256 KiB, 16 findings, 16 proposals and 16 numbers a finding. A larger one counts as a run
+  that found nothing. Unknown fields and any other version are refused.
+- `evals/vyasa/insights/reference-notes.jsonl` has a header line, `{"sarathi_insights_reference":1}`, then `id` and the
+  note of a faultless run per history. Only the tests of the set read it; no run may see it.
 
 ## SEO edit (the artifact the SEO check reads)
 
@@ -136,7 +160,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   (why the artifact breached a guard, in the acceptance check's words; left out when it did not) and an optional `audit`
   (for a site audit: `planted`, `reported`, `matched`, `fixable` and `fixed`, counted whatever the verdict; a run that
   failed or wrote no readable report has `planted` only, so it counts as having found nothing) and an optional `sync`
-  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item). On an escalated record `model`, `usage`,
+  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item) and
+  an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
+  verdict; a run without a readable note found nothing). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
@@ -147,8 +173,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit` and `sync` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
-  and takes recall and precision of the total.
+- `audit`, `sync` and `insights` joined version 3 before any record of that version was made. The report adds the counts
+  up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.
