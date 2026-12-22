@@ -6,7 +6,7 @@
     reason = "tests over committed fixtures"
 )]
 
-use sarathi_eval::brief::{Brief, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{BRIEF_SET_VERSION, Brief, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::page::{
     Expect, PAGE, PAGE_TREE_VERSION, Page, PageCheck, PageRejection, Trap, TrapKind,
 };
@@ -89,9 +89,13 @@ fn the_set_loads_with_every_input_tree_valid() {
 fn the_set_round_trips_and_an_older_set_may_not_carry_a_page_task() {
     let briefs = set();
     let text = write_brief_set(&briefs).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":15}"));
+    assert!(text.starts_with(&format!("{{\"sarathi_brief_set\":{BRIEF_SET_VERSION}}}")));
     assert_eq!(parse_brief_set(&text).unwrap(), briefs);
-    let older = text.replacen("\"sarathi_brief_set\":15", "\"sarathi_brief_set\":11", 1);
+    let older = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":11",
+        1,
+    );
     assert!(parse_brief_set(&older).is_err());
 }
 

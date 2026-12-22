@@ -318,6 +318,23 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.access {
+            o.push_str(&format!(
+                "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.faults,
+                if s.faults == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.faults as f64)
+                },
+                crate::access::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -435,6 +452,7 @@ mod tests {
                 ask: None,
                 social: None,
                 aeo: None,
+                access: None,
             })
             .collect()
     }

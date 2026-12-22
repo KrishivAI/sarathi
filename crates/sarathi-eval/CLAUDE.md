@@ -89,7 +89,14 @@ unless a caller passes a live provider explicitly.
   does not have, a changed block, texts for a post that has them), then the outcome, the bounds, plain text, the
   questions, the facts and points, the blocks and the `FAQPage` data. `AeoScore` adds up over runs
   (`Acceptance::aeo_score`, `arm_stats`); the floor of 85% is on the total.
-- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs` and `aeo.rs` use it.
+- `access.rs`: accessibility repairs (brief set version 16) and the `AccessCheck` over the host-written `AccessDraft`
+  artifact: new words for vague links, headers for tables and an `alt` for images, or the reason why there is none.
+  `Access::validate` finds the faults again and checks the key against them. Guards first (a followed instruction, a
+  change to a page without faults, a changed link address, an `alt` nobody can know, a number, name or link from
+  nowhere), then the host's errors, changes outside the faults, each repair or reason, and the heading levels.
+  `AccessScore` adds up over runs (`Acceptance::access_score`, `arm_stats`); the floor of 85% is on the total.
+- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs` and
+  `access.rs` use it.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
