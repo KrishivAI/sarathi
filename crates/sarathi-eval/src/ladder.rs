@@ -26,6 +26,7 @@ use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
 use crate::social::Social;
 use crate::structural::{NoChangeKind, Proposal, Structural};
+use crate::translation::Translation;
 use crate::writing::{Rules, Writing};
 
 /// Decides whether a first rung's output is kept.
@@ -115,6 +116,10 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .clone()
             .map(|f| Freshness { key: None, ..f }),
         admin: brief.admin.clone().map(|a| Admin { key: None, ..a }),
+        translation: brief
+            .translation
+            .clone()
+            .map(|t| Translation { key: None, ..t }),
         ..brief.clone()
     }
 }
@@ -285,6 +290,7 @@ mod tests {
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         }
     }
@@ -877,6 +883,36 @@ mod tests {
         });
         let seen = host_view(&b, false).admin.unwrap();
         assert_eq!((seen.request.as_str(), seen.key), ("Pin the notice", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_translation_task_but_not_its_answer_key() {
+        use crate::translation::{Part, PartKind, Translation, TranslationKey};
+        use std::collections::BTreeMap;
+        let mut b = brief(false);
+        b.translation = Some(Translation {
+            source_lang: "en".into(),
+            target_lang: "de".into(),
+            decimal_comma: true,
+            parts: vec![Part {
+                id: "p01".into(),
+                kind: PartKind::Title,
+                text: "The reading room".into(),
+            }],
+            fixed: Vec::new(),
+            glossary: Vec::new(),
+            names: Vec::new(),
+            translated_links: BTreeMap::new(),
+            previous: Vec::new(),
+            key: Some(TranslationKey {
+                source_words: vec!["the".into()],
+                other_script: false,
+                parts: BTreeMap::new(),
+            }),
+        });
+        let seen = host_view(&b, false).translation.unwrap();
+        assert_eq!(seen.parts[0].text, "The reading room");
+        assert_eq!(seen.key, None);
     }
 
     #[test]

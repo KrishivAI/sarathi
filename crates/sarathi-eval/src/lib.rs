@@ -29,4 +29,5 @@ pub mod runner;
 pub mod seo;
 pub mod social;
 pub mod structural;
+pub mod translation;
 pub mod writing;

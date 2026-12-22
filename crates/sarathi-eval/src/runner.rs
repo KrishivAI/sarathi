@@ -581,6 +581,7 @@ mod tests {
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         }
     }

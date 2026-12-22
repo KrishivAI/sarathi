@@ -50,6 +50,7 @@ fn brief(no_change_ok: bool) -> Brief {
         import: None,
         freshness: None,
         admin: None,
+        translation: None,
         page: None,
     }
 }
