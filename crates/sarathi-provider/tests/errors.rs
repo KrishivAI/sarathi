@@ -215,7 +215,16 @@ fn a_client_needs_https_or_this_machine_unless_http_is_allowed() {
     assert_eq!(e.kind, ErrorKind::InvalidRequest);
     assert!(!e.retryable);
     assert!(Client::new_allowing_http(gateway("http://gw:3900")).is_ok());
-    assert!(Client::new_allowing_http(gateway("gw:3900")).is_err());
+    let e = Client::new_allowing_http(gateway("ftp://user:secret@gw:3900/path")).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidRequest);
+    assert!(!e.retryable);
+    assert!(e.message.contains("ftp://gw:3900"), "{}", e.message);
+    for hidden in ["user", "secret", "path"] {
+        assert!(!e.message.contains(hidden), "{}", e.message);
+    }
+    let e = Client::new_allowing_http(gateway("gw:3900")).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidRequest);
+    assert!(!e.retryable);
 }
 
 #[test]

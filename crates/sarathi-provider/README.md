@@ -5,7 +5,8 @@ Provider wire clients and translation (layer S1).
 The crate has two parts. `wire` builds request bytes and parses response bytes and SSE streams, with no IO. `http` sends
 them over reqwest with rustls (aws-lc-rs), offering post-quantum key exchange (X25519MLKEM768) first. The client does
 not retry, route or cache. A base URL is `https`, or `http` to this machine; `Client::new_allowing_http` also takes
-`http` to other hosts, for a gateway on a trusted network. Every error says whether trying again could help
+`http` to other hosts, for a gateway on a trusted network. An `http` URL is reached directly; the environment's proxy
+settings apply to `https` only. Every error says whether trying again could help
 (`retryable`) and, when the provider said, how long to wait first (`retry_after`, otherwise `None`: the caller picks the
 wait). Retries, failover, the circuit breaker and the budget check live in `resilience` and are built on those two
 fields.

@@ -105,7 +105,8 @@ impl Target {
     }
 
     /// Refuses a base URL that is not `https`, or `http` to this machine; with `any_http`, `http` to any host passes.
-    pub(crate) fn check_url(&self, any_http: bool) -> Result<(), Error> {
+    /// Returns the parsed URL.
+    pub(crate) fn check_url(&self, any_http: bool) -> Result<reqwest::Url, Error> {
         let (Target::Gateway { base_url, .. } | Target::Provider { base_url, .. }) = self;
         let refused = |shown: &str| {
             let allowed = if any_http {
@@ -121,8 +122,8 @@ impl Target {
         };
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         match url.scheme() {
-            "https" => Ok(()),
-            "http" if any_http || local => Ok(()),
+            "https" => Ok(url),
+            "http" if any_http || local => Ok(url),
             _ => refused(&origin(&url)),
         }
     }

@@ -54,6 +54,9 @@ impl Client {
     /// The base URL must be `https`, or `http` to this machine (`localhost`, `127.0.0.1` or `[::1]`). For a gateway
     /// on a private network without TLS, see [`Client::new_allowing_http`].
     ///
+    /// An `http` URL is reached directly; the proxy settings of the environment apply to `https` only. To choose the
+    /// proxy yourself, use [`Client::with_http`].
+    ///
     /// # Errors
     /// - [`ErrorKind::InvalidRequest`]: the base URL is not one of those. The message names only its scheme, host and
     ///   port.
@@ -61,26 +64,27 @@ impl Client {
     ///
     /// Neither is retryable: building again fails the same way.
     pub fn new(target: Target) -> Result<Client, Error> {
-        target.check_url(false)?;
-        Client::build(target)
+        let url = target.check_url(false)?;
+        Client::build(target, &url)
     }
 
     /// [`Client::new`], but the base URL may be `http` to any host. The key and every message then cross the network
-    /// unencrypted, so use it only on a network you trust.
+    /// unencrypted, so use it only on a network you trust. As with [`Client::new`], an `http` URL is reached directly.
     ///
     /// # Errors
     /// As [`Client::new`]; a base URL that is neither `http` nor `https` is still refused.
     pub fn new_allowing_http(target: Target) -> Result<Client, Error> {
-        target.check_url(true)?;
-        Client::build(target)
+        let url = target.check_url(true)?;
+        Client::build(target, &url)
     }
 
-    fn build(target: Target) -> Result<Client, Error> {
+    fn build(target: Target, url: &reqwest::Url) -> Result<Client, Error> {
         // Redirects are not followed: a provider key header would go along.
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| build_error(&e))?;
+        let mut http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+        if url.scheme() == "http" {
+            http = http.no_proxy();
+        }
+        let http = http.build().map_err(|e| build_error(&e))?;
         Ok(Client {
             target,
             http,
