@@ -13,8 +13,9 @@
 //! sends the rewritten call through the policy again, where only an allow lets it run (the host agreed to the call
 //! the model made, not to the rewrite). The host's "allow always" is the core's, not the policy's, so it does not
 //! cover a rewrite either: a hook that rewrites a tool the policy would ask about refuses it on every call. The log
-//! keeps the model's input; the rewritten input that ran is not recorded. A toolbox has no stop signal: an
-//! interrupted side-effecting call runs until the driver's grace period ends and is then dropped.
+//! keeps the model's input; the rewritten input that ran is not recorded. An interrupt reaches the tool as the
+//! [`StopSignal`] of [`Toolbox::call_until`]; a tool that ignores it runs until the driver's grace period ends and is
+//! then dropped.
 
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 
@@ -258,7 +259,6 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
         input: RawJson,
         stop: StopSignal,
     ) -> BoxFuture<'_, ToolOutput> {
-        let _ = stop;
         Box::pin(async move {
             let refused = |text: String| ToolOutput {
                 content: RawJson::string(&text),
@@ -292,7 +292,7 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
             }
             let result = match &self.gate {
                 Some(gate) if planning => Self::plan(gate, &input),
-                _ => toolbox.call(&tool, &input).await,
+                _ => toolbox.call_until(&tool, &input, stop).await,
             };
             let (text, is_error) = match result {
                 Ok(t) => (t, false),

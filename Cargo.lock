@@ -1407,6 +1407,7 @@ dependencies = [
  "sarathi-protocol",
  "serde_json",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
