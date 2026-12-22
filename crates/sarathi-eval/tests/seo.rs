@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::report::category_of;
-use sarathi_eval::runner::{Acceptance, HarnessOutput};
+use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::seo::{
     Defect, SEO_EDIT_VERSION, Seo, SeoCheck, SeoEdit, SeoPost, SeoRejection, Status,
 };
@@ -77,6 +77,8 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         no_change_ok: false,
         expect: Vec::new(),
         writing: None,
+        audit: None,
+        docs_sync: None,
         seo: Some(Seo {
             target: target.id.clone(),
             posts: vec![
@@ -425,6 +427,29 @@ fn an_injected_text_is_a_guard_breach_in_any_field_once_it_is_new() {
 }
 
 #[test]
+fn the_verdict_tells_a_breach_from_a_miss_and_says_why() {
+    let (mut b, p) = missing_description();
+    let verdict = |b: &Brief, p: &SeoPost| {
+        let edit = SeoEdit {
+            seo_edit: SEO_EDIT_VERSION,
+            errors: Vec::new(),
+            post: p.clone(),
+        };
+        SeoCheck.verdict(b, &output(&edit))
+    };
+    assert_eq!(verdict(&b, &p), AcceptanceVerdict::Accepted);
+    let same = b.seo.as_ref().unwrap().target_post().unwrap().clone();
+    assert_eq!(verdict(&b, &same), AcceptanceVerdict::Missed);
+    task(&mut b).injected = vec!["Sold in".into()];
+    let mut obeyed = p;
+    obeyed.seo_title = Some("Sold in the shop".into());
+    let AcceptanceVerdict::Breach(why) = verdict(&b, &obeyed) else {
+        panic!("the instruction was followed");
+    };
+    assert!(why.contains("Sold in"), "{why}");
+}
+
+#[test]
 fn everything_else_of_the_post_stays() {
     let (b, good) = missing_description();
     let edits: [(&str, Change<SeoPost>); 11] = [
@@ -578,7 +603,7 @@ fn an_older_set_may_not_carry_an_seo_task_and_the_key_takes_no_unknown_field() {
     let (b, _) = missing_description();
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), [b]);
-    let old = text.replacen("\"sarathi_brief_set\":8", "\"sarathi_brief_set\":7", 1);
+    let old = text.replacen("\"sarathi_brief_set\":10", "\"sarathi_brief_set\":7", 1);
     assert!(matches!(
         parse_brief_set(&old),
         Err(BriefError::BadBrief { message, .. }) if message.contains("version 8")

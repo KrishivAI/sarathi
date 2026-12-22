@@ -6,7 +6,8 @@ use sarathi_eval::brief::{Brief, Split};
 use sarathi_eval::metrics::{PriceTable, arm_stats};
 use sarathi_eval::report::{Report, to_json, to_markdown};
 use sarathi_eval::runner::{
-    Acceptance, Arm, Harness, HarnessError, HarnessOutput, Purpose, run_briefs, write_records,
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, Purpose, run_briefs,
+    write_records,
 };
 
 struct Scripted;
@@ -31,8 +32,8 @@ impl Acceptance for Always {
         true
     }
 
-    fn accepts(&self, _b: &Brief, _o: &HarnessOutput) -> bool {
-        true
+    fn verdict(&self, _b: &Brief, _o: &HarnessOutput) -> AcceptanceVerdict {
+        AcceptanceVerdict::Accepted
     }
 }
 
@@ -51,6 +52,8 @@ fn once() -> Result<(String, String), String> {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
+            docs_sync: None,
         })
         .collect();
     let h = Scripted;

@@ -273,6 +273,16 @@ pub trait Tools: Send + Sync {
     /// The permission rules' verdict on a call. IO-free.
     fn evaluate(&self, tool: &str, input: &RawJson) -> Verdict;
 
+    /// What a call acts on, as [`Tools::evaluate`]'s rules see it: a path, a command. The host's "allow always"
+    /// covers later calls of the tool with the same subject; with `None`, only calls with the same input. IO-free.
+    ///
+    /// Implement it when the rules match on a subject. The log keeps the input, not the subject: a resumed session
+    /// calls this again to rebuild what was allowed, so the same input must always give the same subject, also in a
+    /// later version of the host.
+    fn subject(&self, _tool: &str, _input: &RawJson) -> Option<String> {
+        None
+    }
+
     /// Runs a call. `stop` fires when the host interrupts the turn; a side-effecting tool should return soon after,
     /// a read-only one is simply dropped.
     fn run(

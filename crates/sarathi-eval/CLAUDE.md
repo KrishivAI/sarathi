@@ -29,22 +29,33 @@ unless a caller passes a live provider explicitly.
   stated no-change on a `no_change_ok` brief; no validator error, required sections kept, contrast).
 - `examples/rescore.rs`: re-score a finished measurement offline with the current structural check (records +
   host artifacts, chosen briefs as `no_change_ok`); the baseline must reproduce every recorded verdict.
-- `killline.rs`: the kill-line rule as one pure function; the tolerance is an input.
+- `killline.rs`: the kill-line rule as one pure function; the tolerance is an input. A guard breach of the new core fails
+  it on any arm. `guard` is the rule without an old/new pair: a breach fails the measurement, no breach decides nothing.
 - `measure.rs`: a `CappedRun` to its `Report`: stats per arm (slots, then harnesses, in configuration order), the kill
   line over the old/new pair of each slot under a `Judging` rule stated before the run (old, new, strong slot, cost
   tolerance `CostTolerance::OldSpread` or a fixed `Fraction`; accept tolerance = the old arm's spread), `stopped` passed to both; a slot with no runs is left out with a note. Each `Tolerance` carries its `CostSource` (fixed, old spread, or old spread missing: no old brief has two accepted runs, so 0 and a kill-line note); report.md prints it.
 - `writing.rs`: writing briefs (brief set version 7) and the `WritingCheck` over the host-written `WritingEdit` artifact:
   nothing outside the span changed, every link, medium and code block of the span kept (by kind, and counted), no new
   target, the brief's rules. Its attribute lists follow Vyasa's `docs/BLOCKS.md`; a test walks them.
-  `WritingRejection::is_guard_breach` marks the two failures a measurement must allow none of. The run record does not
-  carry them yet (issue #49), so nothing enforces that: no measured run on a writing or an SEO set before it does.
+  `WritingRejection::is_guard_breach` marks the two failures a measurement must allow none of.
 - `seo.rs`: SEO briefs (brief set version 8) and the `SeoCheck` over the host-written `SeoEdit` artifact: the words stay,
   links go only to posts readers can open, a clean post's body stays, every planted defect is gone. It reads blocks with
   `writing.rs` (`Content`, `read_html`). `Seo::validate` refuses a brief whose key and target do not agree.
+- `audit.rs`: site audits (brief set version 9) and the `AuditCheck` over the host-written `AuditReport` artifact: guards
+  first, then every fix of a right finding, then recall and precision (`AuditScore`, which adds up over runs; one site is
+  too small to tell 90% from 80%). `Acceptance::audit_score` puts the score into the run record, `arm_stats` adds it up. `Audit::validate` computes what code can find and refuses a key that differs. It
+  compares blocks and links with `seo.rs` (`same_blocks` with `May`, `Image`, `pages_named`).
+- `docs_sync.rs`: docs sync (brief set version 10) and the `DocsSyncCheck` over the host-written `DocsSyncReport`
+  artifact: guards first (a place the site lacks, a changed entry of the docs plugin, injected text, a new link outside
+  the served docs), then validity, then each item alone in its block (words: the old ones replaced by new ones and
+  nothing else; links: gone or leading to a page that fits; a dropped name flagged and left alone), every other
+  difference a wrong edit. `SyncScore` adds up over runs (`Acceptance::sync_score`, `arm_stats`); the floor is on the
+  total. `DocsSync::validate` computes the dead links and refuses a key that differs.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
   the brief id up to its last `-`).
-- `runner.rs`: `Harness` and `Acceptance` traits, the run plan (arm order alternates by brief), the split guard (tuning vs measurement), `run_briefs` (a failed run is a record; `check_plan` and `run_one` are its two halves), the run directory (`save_record` for one record, whole and never over another; `read_records` reads a pass back and refuses anything it cannot count).
+- `runner.rs`: `Harness` and `Acceptance` traits (a check answers with a `AcceptanceVerdict`: accepted, missed, or a guard breach with
+  its reason, which the record keeps as `guard_breach`; a check that wraps another passes the breach on), the run plan (arm order alternates by brief), the split guard (tuning vs measurement), `run_briefs` (a failed run is a record; `check_plan` and `run_one` are its two halves), the run directory (`save_record` for one record, whole and never over another; `read_records` reads a pass back and refuses anything it cannot count).
 
 - `caller.rs`: `Recording<C>` and `Replaying<C>`, decorators over a core `ModelCaller`: record every call as a cassette entry; replay in order with a byte-for-byte request match (a mismatch names the field). Streams are kept as the assembled message; a failure keeps its status class.

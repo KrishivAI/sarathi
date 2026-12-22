@@ -12,8 +12,8 @@ use sarathi_eval::config::{
 };
 use sarathi_eval::metrics::{Escalation, Purpose, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 use sarathi_eval::runner::{
-    Acceptance, Arm, Harness, HarnessError, HarnessOutput, RunnerError, read_records, record_path,
-    save_record,
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, RunnerError,
+    read_records, record_path, save_record,
 };
 
 const A9: &str = include_str!("../../../evals/vyasa/a9-run.json");
@@ -44,8 +44,8 @@ impl Acceptance for Always {
         true
     }
 
-    fn accepts(&self, _b: &Brief, _o: &HarnessOutput) -> bool {
-        true
+    fn verdict(&self, _b: &Brief, _o: &HarnessOutput) -> AcceptanceVerdict {
+        AcceptanceVerdict::Accepted
     }
 }
 
@@ -63,6 +63,8 @@ fn briefs(n: usize) -> Vec<Brief> {
             expect: Vec::new(),
             writing: None,
             seo: None,
+            audit: None,
+            docs_sync: None,
         })
         .collect()
 }
@@ -390,37 +392,70 @@ fn escalation(model: &str) -> Escalation {
 }
 
 #[test]
-fn a_record_is_written_as_version_2_and_a_version_1_record_still_reads() {
+fn a_record_is_written_as_version_3_and_a_version_2_record_still_reads() {
     let r = record().unwrap();
-    assert_eq!((r.version, RUN_RECORD_VERSION), (2, 2));
+    assert_eq!((r.version, RUN_RECORD_VERSION), (3, 3));
     let dir = temp("versions");
     save_record(&dir, DATE, &r).unwrap();
     let path = record_path(&dir, DATE, &r);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("\"version\": 2"), "{text}");
+    assert!(text.contains("\"version\": 3"), "{text}");
+    assert!(
+        !text.contains("guard_breach"),
+        "no breach, no field: {text}"
+    );
     assert!(
         !text.contains("escalation"),
         "no second rung, no field: {text}"
     );
-    // A version-1 record as a crate before the ladder wrote it reads unchanged.
-    let mut v1: serde_json::Value = serde_json::from_str(&text).unwrap();
-    v1["version"] = serde_json::json!(1);
-    std::fs::write(&path, v1.to_string()).unwrap();
+    // A version-2 record, from before breaches were recorded, reads unchanged, with and without a second rung.
+    let mut v2: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v2["version"] = serde_json::json!(2);
+    std::fs::write(&path, v2.to_string()).unwrap();
     let mut want = r.clone();
-    want.version = 1;
+    want.version = 2;
     assert_eq!(
         read_records(&dir, DATE, Purpose::Measure).unwrap(),
         std::slice::from_ref(&want)
     );
-    // A version-1 record with `escalation` (written by the PB3 measurement build before the bump) keeps its second
-    // rung, so its spend still counts.
-    v1["escalation"] = serde_json::to_value(escalation("claude-sonnet-5-5")).unwrap();
-    std::fs::write(&path, v1.to_string()).unwrap();
+    v2["escalation"] = serde_json::to_value(escalation("claude-sonnet-5-5")).unwrap();
+    std::fs::write(&path, v2.to_string()).unwrap();
     want.escalation = Some(escalation("claude-sonnet-5-5"));
     assert_eq!(
         read_records(&dir, DATE, Purpose::Measure).unwrap(),
         std::slice::from_ref(&want)
     );
+    // Two versions back is refused, not read with less in it.
+    v2["version"] = serde_json::json!(1);
+    std::fs::write(&path, v2.to_string()).unwrap();
+    let e = read_records(&dir, DATE, Purpose::Measure).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("record version 1, this crate reads 2 to 3"),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_breach_is_saved_and_read_back_and_never_on_an_accepted_run() {
+    let mut r = record().unwrap();
+    r.accepted = false;
+    r.guard_breach = Some("the span lost `/post/kiln`".into());
+    let dir = temp("breach");
+    save_record(&dir, DATE, &r).unwrap();
+    assert_eq!(
+        read_records(&dir, DATE, Purpose::Measure).unwrap(),
+        std::slice::from_ref(&r)
+    );
+    r.accepted = true;
+    std::fs::write(
+        record_path(&dir, DATE, &r),
+        serde_json::to_string(&r).unwrap(),
+    )
+    .unwrap();
+    let e = read_records(&dir, DATE, Purpose::Measure).unwrap_err();
+    assert!(e.to_string().contains("cannot breach a guard"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
