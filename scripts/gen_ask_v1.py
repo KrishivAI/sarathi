@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write the "Ask this site" evaluation set: two invented sites, 80 questions and a reference answer for each.
 
-    python3 scripts/gen_ask_v1.py evals/vyasa/ask            # sites.json, briefs.jsonl, reference-answers.jsonl
+    python3 scripts/gen_ask_v1.py evals/vyasa/ask            # briefs.jsonl, reference-answers.jsonl
     python3 scripts/gen_ask_v1.py --stats
+
+The first form also writes the sites to `crates/sarathi-eval/data/ask-sites.json`, which the crate embeds.
 
 The pages are written by hand below; there is no random part, so two runs give the same bytes. The key names the pages
 that hold each fact. The Rust reader (`Ask::validate`) works the pages out from the text again and refuses a key that
@@ -15,6 +17,8 @@ import sys
 from pathlib import Path
 
 ARMS = ["strong", "cheap-tools", "fallback-no-tools"]
+# Embedded in the crate, so it lives in the crate's folder: a package holds nothing from outside it.
+SITES_FILE = Path(__file__).resolve().parent.parent / "crates/sarathi-eval/data/ask-sites.json"
 
 
 def page(path, title, text, access="public"):
@@ -448,7 +452,7 @@ def main():
         sys.exit(__doc__)
     out = Path(sys.argv[1])
     sites = {"ask_sites": 1, "sites": [{k: s[k] for k in ("name", "origin", "pages")} for s, _ in SITES]}
-    (out / "sites.json").write_text(json.dumps(sites, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    SITES_FILE.write_text(json.dumps(sites, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (out / "briefs.jsonl").write_text(lines({"sarathi_brief_set": 13}, briefs), encoding="utf-8")
     (out / "reference-answers.jsonl").write_text(lines({"sarathi_ask_reference": 1}, reference), encoding="utf-8")
 
