@@ -2,8 +2,8 @@
 //! Sarathi: an embeddable agent harness (layer S5, the facade).
 //!
 //! One dependency for a host: each layer crate is re-exported under a short name, and the run loop's main types sit
-//! at the root. The builder and the example agent come later; until then a host builds an
-//! [`agent::driver::Driver`] itself.
+//! at the root. [`AgentBuilder`] puts a model, a system prompt and tools together into an
+//! [`agent::driver::Driver`]; `examples/offline_agent.rs` is a whole agent that needs no network and no key.
 //!
 //! | Module | Crate | Layer |
 //! |---|---|---|
@@ -30,6 +30,8 @@
 //! let _: Option<Limits> = None;
 //! ```
 
+mod builder;
+
 pub use sarathi_context as context;
 pub use sarathi_core as agent;
 pub use sarathi_log as session_log;
@@ -37,4 +39,5 @@ pub use sarathi_protocol as protocol;
 pub use sarathi_provider as provider;
 pub use sarathi_tools as tools;
 
+pub use crate::builder::{Agent, AgentBuilder, BuildError};
 pub use sarathi_core::{Core, CoreConfig, Limits, StepProtocol};

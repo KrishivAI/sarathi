@@ -29,6 +29,21 @@ sarathi-log.workspace = true
 sarathi-protocol.workspace = true
 sarathi-provider.workspace = true
 sarathi-tools.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+# Both script a model in the Anthropic Messages format; the test resumes from the file store.
+[[example]]
+name = "offline_agent"
+required-features = ["anthropic"]
+
+[[test]]
+name = "builder"
+required-features = ["anthropic", "jsonl"]
 
 [lints]
 workspace = true
