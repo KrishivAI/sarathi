@@ -9,7 +9,7 @@
   answer and every page of the tool list into memory. Tool names are used as they are or the tool is
   skipped.
 - A child process does not inherit the environment beyond the listed variables.
-- `rmcp` is pinned exactly and has no `auth` feature. Run `cargo deny check` when changing it.
+- `Cargo.lock` holds the exact `rmcp` version and a bump is its own PR; no `auth` feature. Run `cargo deny check` when changing it.
 - Served tools are read-only unless named in `ServeOptions::writing_tools`; every call goes
   through the `ToolRunner`, never to a `Toolbox` directly.
 - This crate defines no tool of its own; a new public tool in a product needs an ADR.
