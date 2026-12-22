@@ -95,6 +95,11 @@ unless a caller passes a live provider explicitly.
   of the key up in the pages. Guards first (a source not fetched, a followed instruction, 12 copied words, a draft on a
   blocked topic), then the outcome, the length, each claim's support, each fact with its page, no wrong value.
   `ResearchScore` adds up over runs (`Acceptance::research_score`, `arm_stats`), topics with and without a draft apart.
+- `fact_check.rs`: drafts with one planted fault or none (brief set version 18) and the `FactChecker` over the host-written
+  `FactCheckReport` artifact: a verdict per claim and the host's fetch log. `FactCheck::validate` looks the support of
+  every sound claim up in the pages. A pass on a wrong number, date, missing source or instruction is a guard breach; a
+  fail counts only when it names the planted claim. `FactCheckScore` counts drafts, each by its worst run
+  (`Acceptance::fact_check_score`, `arm_stats`), then adds them up.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

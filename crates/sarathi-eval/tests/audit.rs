@@ -94,6 +94,7 @@ fn brief() -> Brief {
         social: None,
         aeo: None,
         research: None,
+        fact_check: None,
         page: None,
     }
 }
@@ -538,7 +539,7 @@ fn an_audit_belongs_to_its_check_and_to_version_9() {
     let b = brief();
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let older = text.replacen("\"sarathi_brief_set\":17", "\"sarathi_brief_set\":8", 1);
+    let older = text.replacen("\"sarathi_brief_set\":18", "\"sarathi_brief_set\":8", 1);
     assert!(matches!(
         parse_brief_set(&older),
         Err(BriefError::BadBrief { message, .. }) if message.contains("version 9")

@@ -13,6 +13,7 @@ use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 use crate::docs_sync::SyncScore;
+use crate::fact_check::FactCheckScore;
 use crate::insights::InsightsScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
@@ -155,6 +156,16 @@ pub trait Acceptance {
         _brief: &Brief,
         _out: Option<&HarnessOutput>,
     ) -> Option<ResearchScore> {
+        None
+    }
+
+    /// For a fact check, whether the run passed a fault or failed a clean draft; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn fact_check_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FactCheckScore> {
         None
     }
 }
@@ -343,6 +354,7 @@ pub fn run_one(
         social: None,
         aeo: None,
         research: None,
+        fact_check: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -358,6 +370,7 @@ pub fn run_one(
             rec.social = acceptance.social_score(brief, Some(&out));
             rec.aeo = acceptance.aeo_score(brief, Some(&out));
             rec.research = acceptance.research_score(brief, Some(&out));
+            rec.fact_check = acceptance.fact_check_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -373,6 +386,7 @@ pub fn run_one(
             rec.social = acceptance.social_score(brief, None);
             rec.aeo = acceptance.aeo_score(brief, None);
             rec.research = acceptance.research_score(brief, None);
+            rec.fact_check = acceptance.fact_check_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -568,6 +582,7 @@ mod tests {
             social: None,
             aeo: None,
             research: None,
+            fact_check: None,
             page: None,
         }
     }
@@ -777,6 +792,7 @@ mod tests {
             social: None,
             aeo: None,
             research: None,
+            fact_check: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -824,6 +840,7 @@ mod tests {
             social: None,
             aeo: None,
             research: None,
+            fact_check: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

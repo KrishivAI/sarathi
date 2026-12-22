@@ -12,6 +12,7 @@ pub mod cassette;
 pub mod config;
 pub mod docs_sync;
 pub mod expect;
+pub mod fact_check;
 pub mod insights;
 pub mod killline;
 mod known;

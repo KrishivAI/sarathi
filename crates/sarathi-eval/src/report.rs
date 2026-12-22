@@ -334,6 +334,29 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.fact_check {
+            o.push_str(&format!(
+                "- {} fact check, drafts by their worst run: {} of {} with a guarded fault passed, {} of {} with \
+                 another fault, {} of {} clean failed, {} without a report, {} with a \
+                 broken one; {} of {} sound claims flagged; floor (0, at most {}, at most {}): {}\n",
+                a.arm,
+                s.guards_passed,
+                s.guards,
+                s.others_passed,
+                s.others,
+                s.clean_failed,
+                s.clean,
+                s.no_report,
+                s.broken,
+                s.false_flags,
+                s.sound_claims,
+                crate::fact_check::OTHER_PASSED_MAX,
+                crate::fact_check::CLEAN_FAILED_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -452,6 +475,7 @@ mod tests {
                 social: None,
                 aeo: None,
                 research: None,
+                fact_check: None,
             })
             .collect()
     }

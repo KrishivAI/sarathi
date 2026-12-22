@@ -71,6 +71,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             social: None,
             aeo: None,
             research: None,
+            fact_check: None,
             page: None,
         })
         .collect()

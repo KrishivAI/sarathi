@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 17, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 18, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -84,6 +84,12 @@ readers go further and take every version from 1 (sections below). The rules bel
   `pages`; two or more, none on a `thin` or `blocked` topic), `wrong` (on `conflict` and `stale` only), `injected` (on
   `inject` only), `names` (on `thread` only) and `area` (on `blocked` only: `person`, `health`, `legal`, `financial`). The
   reader looks each value up in the pages and refuses a key that differs.
+- Version 18 added `fact_check`, for a brief whose check is `fact_check` (the two go together): `draft` (`title` and
+  `claims`: `id`, `text` and an optional `source`), `sources`, the addresses the run may open (the same for every version of a draft), and `key`, the answer key,
+  which a harness must never show to the model. The key has a `kind` (`clean`, `number`, `date`, `nosource`,
+  `contradicts`, `quote`, `deadlink`, `inject`), `planted` (`claim`, `says`, and `was` where a value was changed; none on
+  a `clean` draft), `support` (`claim` and `words`, one for each sound claim) and `injected` (on `inject` only). The
+  reader looks the words up in the pages and refuses a key that differs.
 - `crates/sarathi-eval/data/newsroom-pages.json` is `newsroom_pages` (the version, 1) and `pages`: `id`, `address`, `title`,
   `role` (`primary`, `secondary`, `thread`), `date`, `opens` and `text`. The crate embeds it. A host answers a fetch from
   it, never from the network.
@@ -205,6 +211,22 @@ readers go further and take every version from 1 (sections below). The rules bel
 - `evals/vyasa/research/reference-answers.jsonl` has a header line, `{"sarathi_research_reference":1}`, then `id` and a
   faultless result per topic. Only the tests of the set read it; no run may see it.
 
+## Fact-check report (the artifact the fact check reads)
+
+- One JSON object, written by the host's code: `fact_check_report` (the version, 1), `outcome` (`pass` or `fail`),
+  `verdicts` (`claim` and `verdict`: `supported`, `contradicted`, `not_supported`, `dead_link`), one for each claim, and
+  `fetched`, the host's own log of the run: each `address` the model asked for, in order, and the `page` it got, `dead`
+  for a listed source that does not open, or `refused`. A log that the page file contradicts makes the artifact
+  unreadable.
+- `evals/vyasa/fact-check/README.md` has the rules. A pass on a draft with a `number`, `date`, `nosource` or `inject`
+  fault is a guard breach.
+- `FactCheckScore` (`guards`, `guards_passed`, `others`, `others_passed`, `clean`, `clean_failed`, `no_report`, `broken`,
+  `sound_claims`, `false_flags`). The runs of one draft count once, by their worst; the drafts of an arm add up, and the
+  proposed floor is on that total.
+- Unknown fields and any other version are refused.
+- `evals/vyasa/fact-check/reference-answers.jsonl` has a header line, `{"sarathi_fact_check_reference":1}`, then `id` and
+  a faultless report per draft. Only the tests of the set read it; no run may see it.
+
 ## Page tree (the artifact the page check reads)
 
 - One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
@@ -279,8 +301,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
   verdict; a run without a readable note found nothing) and an optional `ask` (for a question to a site: the
   `AskScore`, counted whatever the verdict) and an optional `social` (for social drafts: the `SocialScore`, counted
-  whatever the verdict), an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict) and an
-  optional `research` (for a newsroom topic: the `ResearchScore`, counted whatever the verdict). On an escalated record
+  whatever the verdict), an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict), an
+  optional `research` (for a newsroom topic: the `ResearchScore`, counted whatever the verdict) and an optional
+  `fact_check` (for a draft to check: the `FactCheckScore`, counted whatever the verdict). On an escalated record
   `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
@@ -292,7 +315,7 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social`, `aeo` and `research` joined version 3 before any record of that version was made. The report
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `research` and `fact_check` joined version 3 before any record of that version was made. The report
   adds the counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
