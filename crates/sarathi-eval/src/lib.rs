@@ -20,3 +20,8 @@ pub mod runner;
 pub mod seo;
 pub mod structural;
 pub mod writing;
+
+/// Compiles and runs the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

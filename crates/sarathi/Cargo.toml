@@ -1,11 +1,14 @@
 [package]
 name = "sarathi"
-description = "Facade: builder and re-exports"
+description = "An embeddable agent harness: run loop, tools and permissions, session log and context management"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "llm", "harness", "ai", "tool-use"]
+categories = ["artificial-intelligence", "asynchronous"]
 # Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
 exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
@@ -29,6 +32,10 @@ sarathi-log.workspace = true
 sarathi-protocol.workspace = true
 sarathi-provider.workspace = true
 sarathi-tools.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true

@@ -8,7 +8,7 @@ The other workspace crates are not part of a release.
 Before 1.0 a minor version (0.x) may change the public API; a patch version does not. The on-disk session log has its
 own format version: a release reads its own format and the one before it.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-28)
 
 The first version. The API is unstable.
 

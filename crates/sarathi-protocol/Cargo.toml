@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "llm", "protocol", "events", "session-log"]
+categories = ["artificial-intelligence", "data-structures"]
 # Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
 exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
@@ -16,6 +19,10 @@ serde.workspace = true
 # `raw_value`: provider bytes are held as they arrived (never re-serialised).
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true

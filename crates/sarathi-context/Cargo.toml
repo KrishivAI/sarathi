@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "llm", "context", "compaction", "tokens"]
+categories = ["artificial-intelligence"]
 # Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
 exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
@@ -29,6 +32,10 @@ tokio = { workspace = true, optional = true, features = ["rt"] }
 sarathi-log = { workspace = true, features = ["jsonl"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
