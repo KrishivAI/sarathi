@@ -66,7 +66,9 @@ Store surface: `LogStore` has `create(created, forked_from)`, `append(session, e
 `load(session)` (whole session); `fork` is a function over any store. The JSONL store's `load` and `append` open the
 session for writing (lock, torn-tail repair, kept until `release` or drop); `JsonlStore::read` takes no lock and
 changes nothing. On Unix the store creates a session's directory with mode 0700 and its files with 0600, and
-`FsSpill` does the same under it; the root and existing sessions keep their modes.
+`FsSpill` does the same under it; existing sessions and an existing root keep their modes. Hosts
+create the root themselves, with mode 0700: a root the store creates gets the process's default mode, which may let
+others list the session ids.
 
 ### Changes before the freeze
 - `created` changed from integer milliseconds to RFC 3339 text; `forked_from.sha256` is a typed digest (same text).

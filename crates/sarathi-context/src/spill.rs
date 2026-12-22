@@ -391,7 +391,8 @@ mod fs {
     /// Tokio's blocking pool, so they need a Tokio runtime.
     ///
     /// On Unix the directories under the root are created with mode 0700 and the files with 0600, as the session logs
-    /// are.
+    /// are. Directories that already exist keep their modes. The host creates the root, with mode 0700: a root this
+    /// store creates gets the process's default mode.
     ///
     /// For a fork, call [`SpillStore::copy_session`] before the child's log is written, so a child log never names
     /// output its session does not have.
@@ -481,6 +482,9 @@ mod fs {
         let tmp = dir.join(format!(".{name}.tmp"));
         let mut f =
             private(OpenOptions::new().write(true).create(true).truncate(true)).open(&tmp)?;
+        // A temporary file a crash left behind keeps the mode it was created with.
+        #[cfg(unix)]
+        f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         f.write_all(bytes)?;
         f.sync_data()?;
         fs::rename(&tmp, dir.join(name))?;

@@ -210,6 +210,15 @@ async fn the_key_is_in_no_error_no_debug_and_no_message() {
 }
 
 #[test]
+fn a_client_needs_https_or_this_machine_unless_http_is_allowed() {
+    let e = Client::new(gateway("http://gw:3900")).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidRequest);
+    assert!(!e.retryable);
+    assert!(Client::new_allowing_http(gateway("http://gw:3900")).is_ok());
+    assert!(Client::new_allowing_http(gateway("gw:3900")).is_err());
+}
+
+#[test]
 fn error_displays_kind_and_message() {
     let e = Error::new(ErrorKind::Auth, "bad key");
     assert_eq!(e.to_string(), "auth: bad key");

@@ -277,7 +277,10 @@ pub enum ResponseFormat {
 
 /// `input_tokens` is the uncached input (Anthropic's meaning); tokens read
 /// from or written to a prompt cache are counted apart.
+///
+/// More counts may be added, so other crates start from `Usage::default()` and set fields.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Usage {
     /// Input tokens not read from or written to a cache.
     pub input_tokens: u32,

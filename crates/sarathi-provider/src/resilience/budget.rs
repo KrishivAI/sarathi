@@ -22,7 +22,8 @@ pub struct BudgetCaps {
     pub per_purpose_micros: BTreeMap<String, u64>,
 }
 
-/// The verdict of [`evaluate`].
+/// The verdict of [`evaluate`]. Only [`BudgetDecision::Allowed`] permits the call: treat every other value, also one
+/// this version does not have, as a refusal, or use [`BudgetDecision::check`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BudgetDecision {

@@ -51,10 +51,31 @@ fn build_error(e: &dyn std::fmt::Display) -> Error {
 impl Client {
     /// A client for `target`, with the default timeout and response cap. Redirects are never followed.
     ///
+    /// The base URL must be `https`, or `http` to this machine (`localhost`, `127.0.0.1` or `[::1]`). For a gateway
+    /// on a private network without TLS, see [`Client::new_allowing_http`].
+    ///
     /// # Errors
-    /// The HTTP client cannot be built (the TLS backend failed to initialise). Not retryable: building again fails
-    /// the same way.
+    /// - [`ErrorKind::InvalidRequest`]: the base URL is not one of those. The message names only its scheme, host and
+    ///   port.
+    /// - [`ErrorKind::Network`]: the HTTP client cannot be built (the TLS backend failed to initialise).
+    ///
+    /// Neither is retryable: building again fails the same way.
     pub fn new(target: Target) -> Result<Client, Error> {
+        target.check_url(false)?;
+        Client::build(target)
+    }
+
+    /// [`Client::new`], but the base URL may be `http` to any host. The key and every message then cross the network
+    /// unencrypted, so use it only on a network you trust.
+    ///
+    /// # Errors
+    /// As [`Client::new`]; a base URL that is neither `http` nor `https` is still refused.
+    pub fn new_allowing_http(target: Target) -> Result<Client, Error> {
+        target.check_url(true)?;
+        Client::build(target)
+    }
+
+    fn build(target: Target) -> Result<Client, Error> {
         // Redirects are not followed: a provider key header would go along.
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())

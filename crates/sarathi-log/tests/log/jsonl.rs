@@ -429,3 +429,33 @@ async fn a_session_is_readable_by_its_owner_only() {
     }
     assert_eq!(files, 2, "the log and its lock");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_root_and_an_existing_session_keep_their_modes() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let root = tmp.path().join("root");
+    let (id, mut s) = written(&root).await;
+    assert_eq!(
+        mode(&root),
+        mode(&plain),
+        "a new root gets the default mode"
+    );
+
+    let log = JsonlStore::new(&root).log_path(id);
+    let dir = log.parent().unwrap();
+    std::fs::set_permissions(dir, PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&log, PermissionsExt::from_mode(0o644)).unwrap();
+    let next = s.log.next_seq();
+    let turn = s.tool_turn("y", "toolu_02");
+    JsonlStore::new(&root)
+        .append(id, next, turn, Durability::Durable)
+        .await
+        .unwrap();
+    assert_eq!(mode(dir), 0o755);
+    assert_eq!(mode(&log), 0o644);
+}

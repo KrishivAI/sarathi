@@ -32,7 +32,9 @@ const LOCK_FILE: &str = "log.lock";
 /// delays other sessions' first use and appends in the same store.
 ///
 /// On Unix a session's directory is created with mode 0700 and its files with 0600, because a log holds everything
-/// the model and the tools said. The root directory, and sessions that already exist, keep the modes they have.
+/// the model and the tools said. Sessions that already exist keep the modes they have, and so does the root
+/// directory. The host creates the root, with mode 0700, before it opens the store: a root the store creates gets the
+/// process's default mode, which may let others list the session ids.
 ///
 /// File IO runs on the blocking pool, so the futures never block an async runtime's worker.
 #[derive(Debug, Clone)]
