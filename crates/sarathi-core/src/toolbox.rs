@@ -6,7 +6,8 @@
 //! splits a call instead, so an ask can be logged and answered through ops and a restart can resume it: the verdict
 //! comes first and without IO ([`Tools::evaluate`]: the policy on the call's subject), an ask goes to the host as an
 //! event, and [`Tools::run`] runs the pre-tool hooks, the tool and the post-tool hooks. The host's "allow always" is
-//! kept by the core (it survives a restart in the log), not by a session rule.
+//! kept by the core (it survives a restart in the log), not by a session rule; it covers later calls of the tool on the
+//! same subject ([`Tools::subject`]), or with the same input when the toolbox reports none.
 //!
 //! Two consequences of the split: a pre-tool hook runs after the permission check, and a hook that rewrites the input
 //! sends the rewritten call through the policy again, where only an allow lets it run (the host agreed to the call
@@ -243,6 +244,11 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
         };
         let subject = toolbox.subject(tool, &input);
         self.policy.evaluate(spec, subject.as_deref())
+    }
+
+    fn subject(&self, tool: &str, input: &RawJson) -> Option<String> {
+        let input = serde_json::from_str::<Value>(input.as_str()).ok()?;
+        self.toolbox.try_lock().ok()?.subject(tool, &input)
     }
 
     fn run(

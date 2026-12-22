@@ -97,8 +97,8 @@ pub struct CoreConfig {
     pub history: Vec<Seq>,
     /// The seq the next appended entry gets.
     pub next_seq: Seq,
-    /// Tools the host allowed for the rest of the session (`allow_always` decisions read back from the log).
-    pub allowed_always: Vec<Box<str>>,
+    /// What the host allowed for the rest of the session (`allow_always` decisions read back from the log).
+    pub allowed_always: Vec<Approval>,
     /// The host's check on a finish, if it has one.
     pub completion: Option<Arc<dyn Completion>>,
 }
@@ -122,6 +122,32 @@ impl CoreConfig {
 /// A permission verdict on one call, as the rules give it: the tools crate's ([`sarathi_tools::Verdict`]); an ask is
 /// sent to the host as [`Event::PermissionAsked`] and answered by [`Op::ToolDecision`].
 pub use sarathi_tools::Verdict;
+
+/// What an `allow_always` decision covers for the rest of the session: later calls of the same tool on the same
+/// subject. A tool that reports no subject is covered for the same input, byte for byte.
+///
+/// It answers the rules' asks only; a deny still denies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    tool: Box<str>,
+    scope: Scope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Scope {
+    Subject(Box<str>),
+    Input(RawJson),
+}
+
+impl Approval {
+    /// The approval of a call: `subject` is what the call acts on, as the permission rules see it.
+    pub fn new(tool: impl Into<Box<str>>, subject: Option<Box<str>>, input: RawJson) -> Self {
+        Approval {
+            tool: tool.into(),
+            scope: subject.map_or(Scope::Input(input), Scope::Subject),
+        }
+    }
+}
 
 /// A model answer as the core reads it.
 #[non_exhaustive]
@@ -208,6 +234,8 @@ pub enum Input {
         call: CallId,
         /// The verdict.
         verdict: Verdict,
+        /// What the call acts on, as the rules see it, if the tool reports it: the scope of an `allow_always`.
+        subject: Option<Box<str>>,
     },
     /// A tool returned.
     ToolDone {
@@ -506,6 +534,14 @@ struct Call {
     tool: Box<str>,
     input: RawJson,
     kind: CallKind,
+    /// What the call acts on; known once its verdict is in.
+    subject: Option<Box<str>>,
+}
+
+impl Call {
+    fn approval(&self) -> Approval {
+        Approval::new(self.tool.clone(), self.subject.clone(), self.input.clone())
+    }
 }
 
 /// An answer's step, read once.
@@ -618,7 +654,7 @@ pub struct Core {
     next_seq: Seq,
     failures: u32,
     recent: VecDeque<(Box<str>, RawJson)>,
-    allowed_always: HashSet<Box<str>>,
+    allowed_always: Vec<Approval>,
     turn: Option<Turn>,
     broken: bool,
     completion: Option<Arc<dyn Completion>>,
@@ -640,7 +676,7 @@ impl Core {
             next_seq: config.next_seq,
             failures: 0,
             recent: VecDeque::new(),
-            allowed_always: config.allowed_always.into_iter().collect(),
+            allowed_always: config.allowed_always,
             turn: None,
             broken: false,
             completion: config.completion,
@@ -808,7 +844,11 @@ impl Core {
                 detail,
                 next_seq,
             } => self.on_aborted(&mut out, kind, detail, next_seq),
-            Input::Verdict { call, verdict } => self.on_verdict(&mut out, &call, verdict),
+            Input::Verdict {
+                call,
+                verdict,
+                subject,
+            } => self.on_verdict(&mut out, &call, verdict, subject),
             Input::ToolDone { call, output } => self.on_tool_done(&mut out, &call, &output),
             Input::ToolAbandoned { call } => self.on_tool_abandoned(&mut out, &call),
         }
@@ -973,6 +1013,7 @@ impl Core {
                             tool,
                             input,
                             kind,
+                            subject: None,
                         })
                     }
                 }))
@@ -1046,6 +1087,7 @@ impl Core {
                     tool: name.into(),
                     input: input.unwrap_or_else(RawJson::null),
                     kind,
+                    subject: None,
                 }
             })
             .collect()
@@ -1255,13 +1297,23 @@ impl Core {
         true
     }
 
-    fn on_verdict(&mut self, out: &mut Vec<Action>, id: &CallId, verdict: Verdict) {
-        let Some(call) = self.current(id, |s| s == CallState::Evaluating) else {
+    fn on_verdict(
+        &mut self,
+        out: &mut Vec<Action>,
+        id: &CallId,
+        verdict: Verdict,
+        subject: Option<Box<str>>,
+    ) {
+        let Some(mut call) = self.current(id, |s| s == CallState::Evaluating) else {
             return refuse(out, &format!("no call {id} is being evaluated"));
         };
+        call.subject.clone_from(&subject);
+        self.set_subject(subject);
         match verdict {
             Verdict::Allow => self.start_tool(out, call),
-            Verdict::Ask if self.allowed_always.contains(&call.tool) => self.start_tool(out, call),
+            Verdict::Ask if self.allowed_always.contains(&call.approval()) => {
+                self.start_tool(out, call)
+            }
             // A host that is shutting down may never answer an ask.
             Verdict::Ask if self.turn.as_ref().is_some_and(|t| t.shutdown) => {
                 self.set_state(CallState::Asking);
@@ -1303,7 +1355,10 @@ impl Core {
         match decision {
             Decision::AllowOnce => self.start_tool(out, call),
             Decision::AllowAlways => {
-                self.allowed_always.insert(call.tool.clone());
+                let approval = call.approval();
+                if !self.allowed_always.contains(&approval) {
+                    self.allowed_always.push(approval);
+                }
                 self.start_tool(out, call);
             }
             Decision::Deny { reason } => self.deny(out, &call, &reason),
@@ -1644,6 +1699,20 @@ impl Core {
         }) = &mut self.turn
         {
             *state = new;
+        }
+    }
+
+    fn set_subject(&mut self, new: Option<Box<str>>) {
+        if let Some(Turn {
+            stage:
+                Stage::Tools {
+                    current: Some((call, _)),
+                    ..
+                },
+            ..
+        }) = &mut self.turn
+        {
+            call.subject = new;
         }
     }
 
