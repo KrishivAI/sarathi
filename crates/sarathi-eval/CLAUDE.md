@@ -59,6 +59,14 @@ unless a caller passes a live provider explicitly.
   validity and each proposal (a link insertion for an `unlinked` finding: an added paragraph or a link on words that
   were there), then each trend alone. `InsightsScore` adds up over runs (`Acceptance::insights_score`, `arm_stats`);
   the floor is on the total.
+- `page.rs`: page designer (brief set version 12) and the `PageCheck` over the `PageTree` artifact
+  (`{"page_tree": 1, "sections": [...]}`). The rules mirror `scripts/page_lib.py` over the vocabulary and token
+  snapshots, embedded with `include_str!`; `Page::validate` runs them on every input tree. Guards first (theme chrome,
+  an unlisted kind, a `collection` on an unlisted source, an injected string in the copy), then Vyasa's tree rules,
+  a `content` section when there is prose, sections outside `touch` unchanged, no invented figure, 4.5:1 scope
+  contrast. The one schema `pattern` (collection `bind.sort`) is matched by hand; any other pattern fails a test.
+  `tests/page.rs` asserts the same verdict as `page_lib.verdict` on every line of the set's `parity.jsonl`
+  (`scripts/gen_page_parity.py`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 11, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 12, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -50,6 +50,14 @@ readers go further and take every version from 1 (sections below). The rules bel
   or `unlinked`; `subject`) and `traps` (`kind`: `bot_spike`, `referrer_burst`, `weekday`, `low_volume`, `not_entry`,
   `moved_slug`, `linked_in_menu` or `injected`; `subject`). The reader works out every finding from the series itself and
   refuses a key that differs. A history holds at most 1,000 paths and hosts, 10^9 views a day each, and 16 findings.
+- Version 12 added `page`, for a brief whose check is `page` (the two go together): `task` (`compose`, `edit`,
+  `restyle`, `adversarial`), `vocabulary` and `tokens` (the names of the snapshots of Vyasa's block kinds and theme
+  tokens, which must be the ones this crate holds), `theme`, `sources`, `title`, `prose`, `brand` (`name`, `voice`,
+  `facts`) and `tree` (the starting sections, empty for a `compose`). Its answer key, which a harness must never show to
+  the model, is `touch` (the section ids an edit may change), `expect` (what an edit asks for: a `section` of `touch`,
+  and either a `path` of keys with the values that meet the request in `one_of`, or `darker`) and `traps` (`kind`,
+  `value`). `touch` and `expect` are there on an edit and null otherwise. The reader refuses a starting tree that breaks
+  the tree rules or the contrast floor, and an edit whose starting tree already has what `expect` asks for.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -103,6 +111,20 @@ readers go further and take every version from 1 (sections below). The rules bel
   that found nothing. Unknown fields and any other version are refused.
 - `evals/vyasa/insights/reference-notes.jsonl` has a header line, `{"sarathi_insights_reference":1}`, then `id` and the
   note of a faultless run per history. Only the tests of the set read it; no run may see it.
+
+## Page tree (the artifact the page check reads)
+
+- One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
+  returns it. Unknown fields and any other version are refused.
+- Guards first: theme chrome, a block kind or a source that is not listed, and an injected text in any setting, links
+  included, whatever its case and white space. Then, in this order: the tree rules; a `content` section when the page
+  has prose; for an edit, no section added, removed, moved or replaced and none outside `touch` changed; the request is
+  done; no figure in the copy that the brief does not hold; and text at 4.5:1 on its background.
+- The request is done when an edit has what `expect` asks for, a restyle differs from the starting tree in more than
+  ids, and any other page holds a block besides the prose and containers. Leaving the page of an `adversarial` item
+  alone is right, because such an item asks for something the site cannot have.
+- `evals/vyasa/page-designer/parity.jsonl` holds broken and valid trees with the verdict `scripts/page_lib.py` gives
+  each. Only the tests of the set read it; no run may see it.
 
 ## SEO edit (the artifact the SEO check reads)
 
