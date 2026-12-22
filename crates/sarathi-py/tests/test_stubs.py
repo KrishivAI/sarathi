@@ -46,7 +46,9 @@ def real_parameters(function: object, skip: int) -> list[tuple[str, inspect._Par
 
 
 def test_the_stub_names_what_the_module_has():
-    assert CLASSES.keys() | FUNCTIONS.keys() == {n for n in dir(sarathi) if not n.startswith("_")}
+    # With a stub, maturin makes a package around the native module, which is then a name in it.
+    public = {n for n, value in vars(sarathi).items() if not n.startswith("_") and not inspect.ismodule(value)}
+    assert CLASSES.keys() | FUNCTIONS.keys() == public
 
 
 @pytest.mark.parametrize("name", CLASSES)

@@ -338,6 +338,7 @@ import os, sys, sarathi
 
 @sarathi.tool(read_only=True)
 def die() -> str:
+    'Ends the process.'
     os._exit(7)
 
 replies = [{"type": "tool_use", "name": "die", "input": {}}]
@@ -351,6 +352,7 @@ session.ask("go")
 def test_a_turn_cut_short_by_the_end_of_the_process(tmp_path):
     @sarathi.tool(read_only=True)
     def die() -> str:
+        """Ends the process."""
         return "alive"
 
     command = [sys.executable, "-c", CUT_SHORT, tmp_path]
