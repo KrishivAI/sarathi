@@ -179,6 +179,8 @@ pub struct Tally {
 pub struct TestTools {
     pub tally: Arc<Tally>,
     pub verdicts: HashMap<String, Verdict>,
+    /// The input field that holds a call's subject.
+    pub subject_field: Option<&'static str>,
     /// `edit` refuses with a readable error.
     pub edit_refuses: bool,
     /// `edit` takes this long; with `edit_stops`, it returns early when asked to stop.
@@ -202,6 +204,11 @@ pub fn defs() -> Vec<ToolDef> {
 impl Tools for TestTools {
     fn evaluate(&self, tool: &str, _input: &RawJson) -> Verdict {
         self.verdicts.get(tool).cloned().unwrap_or(Verdict::Allow)
+    }
+
+    fn subject(&self, _tool: &str, input: &RawJson) -> Option<String> {
+        let input: serde_json::Value = serde_json::from_str(input.as_str()).ok()?;
+        Some(input.get(self.subject_field?)?.as_str()?.to_owned())
     }
 
     fn run(

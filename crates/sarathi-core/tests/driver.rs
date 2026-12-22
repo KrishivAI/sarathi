@@ -717,14 +717,17 @@ async fn a_second_interrupt_during_the_grace_drops_the_write_at_once() {
     check_log(d.log());
 }
 
-/// A session where the host allows an `edit` with `{}` for good, resumed with no one to answer; the model then calls
-/// `edit` with `second`. The outcome of that turn, whether it asked, and the writes of both.
-async fn allow_always_then_resume(second: &str) -> (Outcome, bool, u32) {
+/// A session where the host allows an `edit` with `first` for good, resumed with no one to answer; the model then calls
+/// `edit` with `second`. A call's subject is its `path`. The outcome of that turn, whether it asked, and the writes of both.
+async fn allow_always_then_resume(first: &str, second: &str) -> (Outcome, bool, u32) {
     let p = ModelProfile::native();
-    let mut tools = TestTools::default();
+    let mut tools = TestTools {
+        subject_field: Some("path"),
+        ..TestTools::default()
+    };
     tools.verdicts.insert("edit".into(), Verdict::Ask);
     let model = Scripted::new(vec![
-        call(&p, 1, "edit", "{}"),
+        call(&p, 1, "edit", first),
         done(&p, "One."),
         call(&p, 2, "edit", second),
         done(&p, "Two."),
@@ -763,13 +766,25 @@ async fn allow_always_then_resume(second: &str) -> (Outcome, bool, u32) {
 
 #[tokio::test]
 async fn allow_always_holds_after_a_resume() {
-    let (outcome, asked, writes) = allow_always_then_resume("{}").await;
+    let (outcome, asked, writes) = allow_always_then_resume("{}", "{}").await;
     assert_eq!((outcome, asked, writes), (Outcome::Finished, false, 2));
 }
 
 #[tokio::test]
 async fn allow_always_does_not_cover_another_call_after_a_resume() {
-    let (outcome, asked, writes) = allow_always_then_resume(r#"{"again":true}"#).await;
+    let (outcome, asked, writes) = allow_always_then_resume("{}", r#"{"again":true}"#).await;
+    assert_ne!(outcome, Outcome::Finished);
+    assert_eq!((asked, writes), (true, 1));
+}
+
+#[tokio::test]
+async fn allow_always_keeps_to_its_subject_after_a_resume() {
+    let first = r#"{"path":"a","text":"1"}"#;
+    let (outcome, asked, writes) =
+        allow_always_then_resume(first, r#"{"path":"a","text":"2"}"#).await;
+    assert_eq!((outcome, asked, writes), (Outcome::Finished, false, 2));
+    let (outcome, asked, writes) =
+        allow_always_then_resume(first, r#"{"path":"b","text":"1"}"#).await;
     assert_ne!(outcome, Outcome::Finished);
     assert_eq!((asked, writes), (true, 1));
 }

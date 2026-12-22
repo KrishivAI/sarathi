@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use crate::gate::{Access, Gate};
 use crate::hook::Hooks;
-use crate::rule::Rule;
 use crate::tool::{ToolSpec, Toolbox};
 
 /// What became of a call.
@@ -129,13 +128,12 @@ impl<T: Toolbox> ToolRunner<T> {
             Access::Denied { reason, asked } => {
                 Prepared::Refused(Executed::refused(Disposition::Denied, reason, input, asked))
             }
-            Access::Allowed { asked, added_rule } => Prepared::Ready(Ready {
+            Access::Allowed { asked } => Prepared::Ready(Ready {
                 name: name.to_owned(),
                 spec,
                 input,
                 subject,
                 asked,
-                added_rule,
             }),
         }
     }
@@ -188,11 +186,9 @@ pub struct Ready {
     pub input: Value,
     /// What a rule pattern matched against, for the log.
     pub subject: Option<String>,
-    /// The host's answer, when it was asked: log it before the start mark.
+    /// The host's answer, when it was asked: log it before the start mark. A resumed session repeats an "allow always"
+    /// with [`Gate::allow_always`] from the logged `name`, `subject` and `input`.
     pub asked: Option<Decision>,
-    /// The session rule an "allow always" added. A resumed session adds it again with [`Rule::exact`] from the logged
-    /// `name` and `subject`, not from the rule's text.
-    pub added_rule: Option<Rule>,
 }
 
 /// The first half of a call.

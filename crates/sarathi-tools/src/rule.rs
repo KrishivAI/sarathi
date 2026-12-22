@@ -80,7 +80,8 @@ impl Rule {
     }
 
     /// A rule for exactly one tool and, when given, exactly one subject (no glob characters are special in either).
-    /// Used for an "allow always" answer. Without a subject it covers every call of the tool.
+    /// Without a subject it covers every call of the tool; for an "allow always" answer use
+    /// [`Gate::allow_always`](crate::Gate::allow_always), which then keeps to the same input.
     pub fn exact(effect: Effect, tool: &str, subject: Option<&str>) -> Rule {
         Rule {
             effect,

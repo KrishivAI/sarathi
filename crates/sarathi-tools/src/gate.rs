@@ -36,10 +36,8 @@ pub enum Access {
     /// Run it. `asked` is the host's answer when the host was asked (the caller logs it, source included).
     Allowed {
         /// The answer, or `None` when a rule or the mode allowed the call without asking.
+        /// A resumed session repeats an "allow always" with [`Gate::allow_always`].
         asked: Option<Decision>,
-        /// The session rule an "allow always" added. A resumed session adds it again with [`Rule::exact`] from the
-        /// logged tool and subject; the rule's text is for display and does not parse back to the same rule.
-        added_rule: Option<Rule>,
     },
     /// Do not run it; the model is told this.
     Denied {
@@ -52,10 +50,7 @@ pub enum Access {
 
 impl Access {
     fn allowed() -> Self {
-        Access::Allowed {
-            asked: None,
-            added_rule: None,
-        }
+        Access::Allowed { asked: None }
     }
     fn denied(reason: impl Into<String>) -> Self {
         Access::Denied {
@@ -70,12 +65,18 @@ impl Access {
 pub struct Gate {
     policy: Policy,
     host: Option<Arc<dyn PermissionHost>>,
+    /// The tool and input of each "allow always" on a call without a subject.
+    same_input: Vec<(String, Value)>,
 }
 
 impl Gate {
     /// A gate over `policy`, asking `host` (if any).
     pub fn new(policy: Policy, host: Option<Arc<dyn PermissionHost>>) -> Self {
-        Gate { policy, host }
+        Gate {
+            policy,
+            host,
+            same_input: Vec::new(),
+        }
     }
 
     /// The policy.
@@ -88,9 +89,26 @@ impl Gate {
         &mut self.policy
     }
 
-    /// Decides one call. An "allow always" answer adds a session-scope allow for this tool and subject only (deny
-    /// rules still win next time). With no subject the rule covers every later call of the tool, subject or not; a tool
-    /// that can report one should.
+    /// Allows later calls of `tool` on the same `subject` for the session; with no subject, only calls without one and
+    /// with the same `input`. Deny rules and plan mode still win. [`check`](Self::check) does this for an "allow
+    /// always" answer; a resumed session does it again from the logged tool, subject and input.
+    pub fn allow_always(&mut self, tool: &str, subject: Option<&str>, input: &Value) {
+        match subject {
+            Some(s) => self
+                .policy
+                .add(Scope::Session, Rule::exact(Effect::Allow, tool, Some(s))),
+            None if !self.allows_input(tool, input) => {
+                self.same_input.push((tool.to_owned(), input.clone()));
+            }
+            None => {}
+        }
+    }
+
+    fn allows_input(&self, tool: &str, input: &Value) -> bool {
+        self.same_input.iter().any(|(t, i)| t == tool && i == input)
+    }
+
+    /// Decides one call. An "allow always" answer is kept as [`allow_always`](Self::allow_always) says.
     pub async fn check(
         &mut self,
         call: &CallId,
@@ -101,6 +119,9 @@ impl Gate {
         match self.policy.evaluate(spec, subject.as_deref()) {
             Verdict::Allow => Access::allowed(),
             Verdict::Deny(why) => Access::denied(why),
+            Verdict::Ask if subject.is_none() && self.allows_input(&spec.name, input) => {
+                Access::allowed()
+            }
             Verdict::Ask => {
                 let Some(host) = self.host.clone() else {
                     return Access::denied(format!(
@@ -118,15 +139,11 @@ impl Gate {
                 match &answer {
                     Decision::AllowOnce => Access::Allowed {
                         asked: Some(answer),
-                        added_rule: None,
                     },
                     Decision::AllowAlways => {
-                        let rule = Rule::exact(Effect::Allow, &spec.name, subject.as_deref());
-                        let added_rule = Some(rule.clone());
-                        self.policy.add(Scope::Session, rule);
+                        self.allow_always(&spec.name, subject.as_deref(), input);
                         Access::Allowed {
                             asked: Some(answer),
-                            added_rule,
                         }
                     }
                     Decision::Deny { reason } => Access::Denied {
@@ -204,7 +221,9 @@ mod tests {
         let first = block_on(g.check(&id(), &spec(), &json!({}), Some("ls".into())));
         assert!(matches!(
             &first,
-            Access::Allowed { added_rule: Some(r), .. } if r.as_str() == "bash(ls)"
+            Access::Allowed {
+                asked: Some(Decision::AllowAlways)
+            }
         ));
         assert!(matches!(
             block_on(g.check(&id(), &spec(), &json!({}), Some("ls".into()))),
@@ -232,20 +251,58 @@ mod tests {
     }
 
     #[test]
-    fn an_added_rule_covers_its_subject_literally() {
-        let mut g = Gate::new(Policy::default(), Some(host(Decision::AllowAlways)));
-        let access = block_on(g.check(&id(), &spec(), &json!({}), Some("ls *.r?".into())));
-        let Access::Allowed {
-            added_rule: Some(rule),
-            ..
-        } = access
-        else {
-            panic!("allowed with a rule: {access:?}");
+    fn allow_always_covers_its_subject_literally() {
+        let h = host(Decision::AllowAlways);
+        let mut g = Gate::new(Policy::default(), Some(h.clone()));
+        for subject in ["ls *.r?", "ls *.r?", "ls main.rs"] {
+            block_on(g.check(&id(), &spec(), &json!({}), Some(subject.into())));
+        }
+        let seen = h.seen.lock().unwrap();
+        let asked: Vec<_> = seen.iter().map(|r| r.subject.as_deref()).collect();
+        assert_eq!(asked, [Some("ls *.r?"), Some("ls main.rs")]);
+    }
+
+    #[test]
+    fn allow_always_without_a_subject_covers_the_same_input_only() {
+        let h = host(Decision::AllowAlways);
+        let mut g = Gate::new(Policy::default(), Some(h.clone()));
+        let (one, two) = (json!({"n": 1}), json!({"n": 2}));
+        let asks = |g: &mut Gate, spec: &ToolSpec, input: &Value, subject: Option<&str>| {
+            let before = h.seen.lock().unwrap().len();
+            block_on(g.check(&id(), spec, input, subject.map(Into::into)));
+            h.seen.lock().unwrap().len() > before
         };
-        // A resumed session builds the same rule from the logged tool and subject.
-        assert_eq!(rule, Rule::exact(Effect::Allow, "bash", Some("ls *.r?")));
-        assert!(rule.matches("bash", Some("ls *.r?")));
-        assert!(!rule.matches("bash", Some("ls main.rs")));
+        assert!(asks(&mut g, &spec(), &one, None));
+        assert!(!asks(&mut g, &spec(), &one, None), "the same call");
+        assert!(asks(&mut g, &spec(), &two, None), "another input");
+        assert!(asks(&mut g, &spec(), &one, Some("ls")), "now on a subject");
+        let other = ToolSpec::new("edit", "d", json!({}));
+        assert!(asks(&mut g, &other, &one, None), "another tool");
+        g.policy_mut().add(
+            Scope::Organisation,
+            Rule::parse(Effect::Deny, "bash").unwrap(),
+        );
+        assert!(matches!(
+            block_on(g.check(&id(), &spec(), &one, None)),
+            Access::Denied { .. }
+        ));
+    }
+
+    #[test]
+    fn a_resumed_gate_repeats_an_allow_always() {
+        let mut g = Gate::new(Policy::default(), None);
+        g.allow_always("bash", Some("ls"), &json!({}));
+        g.allow_always("bash", None, &json!({"n": 1}));
+        let mut allowed = |input: Value, subject: Option<&str>| {
+            matches!(
+                block_on(g.check(&id(), &spec(), &input, subject.map(Into::into))),
+                Access::Allowed { asked: None }
+            )
+        };
+        assert!(allowed(json!({"any": 0}), Some("ls")));
+        assert!(allowed(json!({"n": 1}), None));
+        assert!(!allowed(json!({"n": 1}), Some("rm x")));
+        assert!(!allowed(json!({"n": 2}), None));
     }
 
     #[test]
