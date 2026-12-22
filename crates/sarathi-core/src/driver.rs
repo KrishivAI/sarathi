@@ -254,7 +254,7 @@ where
     ) -> Result<(Self, Handle), DriverError> {
         check_context(&config, &caller)?;
         let log = store.load(session).await?.log;
-        let (log, core, pending) = Self::start(&config, &store, &caller, log).await?;
+        let (log, core, pending) = Self::start(&config, &store, &caller, &tools, log).await?;
         Ok(Self::make(
             config,
             store,
@@ -311,10 +311,11 @@ where
         config: &DriverConfig,
         store: &S,
         caller: &C,
+        tools: &T,
         mut log: Log,
     ) -> Result<(Log, Core, Vec<Action>), DriverError> {
         loop {
-            match entries::start(config, &log, caller).map_err(DriverError::Session)? {
+            match entries::start(config, &log, caller, tools).map_err(DriverError::Session)? {
                 Start::Rest(core) => return Ok((log, core, Vec::new())),
                 Start::Open(core, actions) => return Ok((log, core, actions)),
                 Start::Close(outcome) => {
@@ -539,7 +540,7 @@ where
 
     async fn rebuild(&mut self, log: Log) -> Result<(), DriverError> {
         let (log, core, pending) =
-            Self::start(&self.config, &self.store, &self.caller, log).await?;
+            Self::start(&self.config, &self.store, &self.caller, &self.tools, log).await?;
         self.log = log;
         self.core = core;
         self.pending = pending;
@@ -753,7 +754,12 @@ where
                     }
                     Action::Evaluate { call, tool, input } => {
                         let verdict = tools.evaluate(&tool, &input);
-                        queue.extend(core.step(Input::Verdict { call, verdict }));
+                        let subject = tools.subject(&tool, &input).map(Into::into);
+                        queue.extend(core.step(Input::Verdict {
+                            call,
+                            verdict,
+                            subject,
+                        }));
                     }
                     Action::RunTool {
                         call, tool, input, ..
