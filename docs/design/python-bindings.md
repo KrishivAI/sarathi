@@ -41,7 +41,11 @@ for event in session.run("How many orders do we have?"):
 - `mode` is `"default"`, `"accept_edits"`, `"plan"` or `"bypass"`, as in the permission engine. `"bypass"` runs every
   tool without asking.
 - `session.steer(text)` and `session.interrupt()` may be called from any thread. `agent.resume(session_id)` continues
-  a stored session.
+  a stored session; it needs the `store`, prompt, tools and model the session was started with, and fails while another
+  process has the session open.
+- A resumed session whose last turn was cut short has `session.unfinished` true. `session.finish()` (or
+  `finish_async()`) runs that turn to its end and gives its events like `run`; until then `run` raises `SarathiError`.
+  Nothing is finished silently, because a continued turn calls the model and may run tools.
 - One turn at a time per session. A second `run`, or a `run` from inside a tool of the same session, raises
   `SessionBusy`.
 - An API key comes from the argument or the provider's environment variable. It is never in a `repr`, an event or an

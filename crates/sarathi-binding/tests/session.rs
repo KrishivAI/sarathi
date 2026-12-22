@@ -10,7 +10,7 @@ use sarathi::agent::TurnEnd;
 use sarathi::protocol::{Decision, Event, Outcome, RawJson};
 use sarathi::tools::{BoxFuture, Mode, StopSignal, Tool, ToolSpec};
 use sarathi_binding::{
-    Approver, Busy, Model, Next, NoTurn, Session, SessionConfig, Turn, TurnError,
+    Approver, Model, Next, NoTurn, Refused, Session, SessionConfig, Turn, TurnError,
 };
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -112,7 +112,7 @@ async fn a_second_turn_waits_for_the_first() {
     assert_eq!(session.steer("early"), Err(NoTurn));
     let turn = session.run("go").unwrap();
     gate.entered().await;
-    assert_eq!(session.run("too soon").unwrap_err(), Busy);
+    assert_eq!(session.run("too soon").unwrap_err(), Refused::Busy);
     assert_eq!(session.steer("and this"), Ok(()));
     gate.open.add_permits(1);
     assert_eq!(drain(&turn).await.1.unwrap().outcome, Outcome::Finished);
@@ -214,6 +214,119 @@ async fn a_store_keeps_the_log_in_files() {
     let session = Session::start(config, vec![], None).await.unwrap();
     drain(&session.run("go").unwrap()).await.1.unwrap();
     assert!(std::fs::read_dir(dir.path()).unwrap().next().is_some());
+}
+
+#[tokio::test]
+async fn a_stored_session_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = config(vec![json!("one")]);
+    first.store = Some(dir.path().to_owned());
+    let mut second = config(vec![json!("two")]);
+    second.store.clone_from(&first.store);
+    let session = Session::start(first, vec![], None).await.unwrap();
+    let id = session.id();
+    drain(&session.run("go").unwrap()).await.1.unwrap();
+    drop(session);
+    let session = resumed(&second, id, &[]).await;
+    assert_eq!(session.id(), id);
+    assert!(!session.unfinished());
+    assert_eq!(session.finish().unwrap_err(), Refused::NothingToFinish);
+    let (_, end) = drain(&session.run("again").unwrap()).await;
+    assert_eq!(end.unwrap().reply.as_deref(), Some("two"));
+}
+
+/// Resumes once the task of the session that had the log has let go of it.
+async fn resumed(
+    config: &SessionConfig,
+    id: sarathi::protocol::SessionId,
+    tools: &[Gate],
+) -> Session {
+    let mut tries = 0;
+    loop {
+        let tools = tools.iter().map(|t| Box::new(t.clone()) as Box<dyn Tool>);
+        match Session::resume(config.clone(), id, tools.collect(), None).await {
+            Ok(session) => return session,
+            Err(e) => {
+                tries += 1;
+                assert!(tries < 200, "{e}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
+}
+
+/// Runs a turn on a runtime of its own and drops the runtime while the turn's tool runs, as a killed process would.
+fn cut_short(config: SessionConfig) -> sarathi::protocol::SessionId {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let gate = Gate::new();
+    let (id, session) = runtime.block_on(async {
+        let session = Session::start(config, vec![Box::new(gate.clone())], None)
+            .await
+            .unwrap();
+        session.run("go").unwrap();
+        gate.entered().await;
+        (session.id(), session)
+    });
+    drop(runtime);
+    drop(session);
+    id
+}
+
+#[test]
+fn a_turn_cut_short_is_finished_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = config(vec![call_gate()]);
+    first.store = Some(dir.path().to_owned());
+    let mut second = config(vec![json!("done now"), json!("next")]);
+    second.store.clone_from(&first.store);
+    let id = cut_short(first);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let gate = Gate::new();
+        gate.open.add_permits(1);
+        let session = resumed(&second, id, &[gate]).await;
+        assert!(session.unfinished());
+        assert_eq!(session.run("too soon").unwrap_err(), Refused::Unfinished);
+        let turn = session.finish().unwrap();
+        assert!(!session.unfinished());
+        let (events, end) = drain(&turn).await;
+        assert!(matches!(events.first(), Some(Event::TurnStarted { .. })));
+        assert_eq!(end.unwrap().reply.as_deref(), Some("done now"));
+        assert!(!session.unfinished());
+        let (_, end) = drain(&session.run("again").unwrap()).await;
+        assert_eq!(end.unwrap().reply.as_deref(), Some("next"));
+    });
+}
+
+#[test]
+fn an_abandoned_finish_closes_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = config(vec![call_gate()]);
+    first.store = Some(dir.path().to_owned());
+    let mut second = config(vec![json!("a"), json!("b")]);
+    second.store.clone_from(&first.store);
+    let id = cut_short(first);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let session = resumed(&second, id, &[Gate::new()]).await;
+        let turn = session.finish().unwrap();
+        session.abandon(&turn);
+        let (_, end) = drain(&session.run("go on").unwrap()).await;
+        assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    });
+}
+
+#[tokio::test]
+async fn resuming_needs_a_store_that_has_the_session() {
+    let mut config = config(vec![]);
+    let session = Session::start(config.clone(), vec![], None).await.unwrap();
+    let id = session.id();
+    let error = Session::resume(config.clone(), id, vec![], None).await;
+    assert!(matches!(error, Err(sarathi_binding::StartError::NoStore)));
+    let dir = tempfile::tempdir().unwrap();
+    config.store = Some(dir.path().to_owned());
+    let error = Session::resume(config, id, vec![], None).await;
+    assert!(matches!(error, Err(sarathi_binding::StartError::Build(_))));
 }
 
 #[test]

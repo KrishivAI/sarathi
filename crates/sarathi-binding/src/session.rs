@@ -2,6 +2,7 @@
 //! A session as an actor: a task owns the driver, the binding holds a [`Session`].
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sarathi::agent::driver::{AskByOp, DenyAsks, Handle, ModelCaller, PermissionHost};
@@ -40,12 +41,25 @@ pub enum StartError {
     /// The parts do not fit together, or the store refused the new log.
     #[error(transparent)]
     Build(#[from] BuildError),
+    /// A session can only be resumed from files.
+    #[error("resuming a session needs the `store` folder it was logged in")]
+    NoStore,
 }
 
-/// A turn of the session is running already.
+/// Why a turn was not started.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a turn of this session is still running")]
-pub struct Busy;
+pub enum Refused {
+    /// A turn of the session is running already.
+    #[error("a turn of this session is still running")]
+    Busy,
+    /// The session has a turn that was cut short, which has to be finished before a new one.
+    #[error("this session has an unfinished turn: finish it first")]
+    Unfinished,
+    /// There is no cut-short turn to finish.
+    #[error("this session has no unfinished turn")]
+    NothingToFinish,
+}
 
 /// There is no running turn to join.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -53,7 +67,8 @@ pub struct Busy;
 pub struct NoTurn;
 
 struct Command {
-    op: Op,
+    /// The op that starts the turn; none to finish the open one.
+    op: Option<Op>,
     turn: Running,
 }
 
@@ -64,6 +79,8 @@ pub struct Session {
     commands: mpsc::UnboundedSender<Command>,
     handle: Handle,
     current: Mutex<Option<Arc<Turn>>>,
+    /// Whether the log has an open turn that no command finishes yet.
+    unfinished: Arc<AtomicBool>,
 }
 
 impl Session {
@@ -75,6 +92,32 @@ impl Session {
     /// [`StartError`].
     pub async fn start(
         config: SessionConfig,
+        tools: Vec<Box<dyn Tool>>,
+        approver: Option<Arc<dyn Approver>>,
+    ) -> Result<Self, StartError> {
+        Self::open(config, None, tools, approver).await
+    }
+
+    /// Goes on with the session `id` from the store. `config` and `tools` must be those it was started with. A turn
+    /// that was cut short is [`unfinished`](Self::unfinished).
+    ///
+    /// # Errors
+    /// [`StartError`], also when the session is unknown or still open elsewhere.
+    pub async fn resume(
+        config: SessionConfig,
+        id: SessionId,
+        tools: Vec<Box<dyn Tool>>,
+        approver: Option<Arc<dyn Approver>>,
+    ) -> Result<Self, StartError> {
+        if config.store.is_none() {
+            return Err(StartError::NoStore);
+        }
+        Self::open(config, Some(id), tools, approver).await
+    }
+
+    async fn open(
+        config: SessionConfig,
+        stored: Option<SessionId>,
         tools: Vec<Box<dyn Tool>>,
         approver: Option<Arc<dyn Approver>>,
     ) -> Result<Self, StartError> {
@@ -95,8 +138,8 @@ impl Session {
             builder = builder.tool(Boxed(tool));
         }
         match config.store {
-            Some(root) => begin(builder.store(JsonlStore::new(root)), approver).await,
-            None => begin(builder, approver).await,
+            Some(root) => begin(builder.store(JsonlStore::new(root)), stored, approver).await,
+            None => begin(builder, stored, approver).await,
         }
     }
 
@@ -110,29 +153,61 @@ impl Session {
     /// After [`abandon`](Self::abandon) the next turn may be started at once: it waits for the abandoned one to end.
     ///
     /// # Errors
-    /// [`Busy`] while another turn runs.
-    pub fn run(&self, text: &str) -> Result<Arc<Turn>, Busy> {
+    /// [`Refused`] while another turn runs, or while one is [`unfinished`](Self::unfinished).
+    pub fn run(&self, text: &str) -> Result<Arc<Turn>, Refused> {
+        self.command(Some(Op::UserMessage {
+            content: RawJson::string(text),
+        }))
+    }
+
+    /// Finishes the turn that was cut short: its events go on from where the log stops, after a new `turn_started`.
+    ///
+    /// # Errors
+    /// [`Refused`] while another turn runs, or when no turn is unfinished.
+    pub fn finish(&self) -> Result<Arc<Turn>, Refused> {
+        self.command(None)
+    }
+
+    /// Whether [`run`](Self::run) (or, with `finish`, [`finish`](Self::finish)) would be refused now, and why.
+    #[must_use]
+    pub fn refusal(&self, finish: bool) -> Option<Refused> {
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        self.refused(current.as_deref(), finish)
+    }
+
+    /// Whether the session has a turn that was cut short and that [`finish`](Self::finish) has not taken up.
+    #[must_use]
+    pub fn unfinished(&self) -> bool {
+        self.unfinished.load(Ordering::Acquire)
+    }
+
+    fn refused(&self, current: Option<&Turn>, finish: bool) -> Option<Refused> {
+        if current.is_some_and(runs) {
+            return Some(Refused::Busy);
+        }
+        match (self.unfinished(), finish) {
+            (true, false) => Some(Refused::Unfinished),
+            (false, true) => Some(Refused::NothingToFinish),
+            _ => None,
+        }
+    }
+
+    fn command(&self, op: Option<Op>) -> Result<Arc<Turn>, Refused> {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if current.as_deref().is_some_and(runs) {
-            return Err(Busy);
+        if let Some(refused) = self.refused(current.as_deref(), op.is_none()) {
+            return Err(refused);
+        }
+        if op.is_none() {
+            self.unfinished.store(false, Ordering::Release);
         }
         let turn = Arc::new(Turn::default());
         *current = Some(Arc::clone(&turn));
         // If the task is gone the command comes back and its drop ends the turn with an error.
         drop(self.commands.send(Command {
-            op: Op::UserMessage {
-                content: RawJson::string(text),
-            },
+            op,
             turn: Running(Arc::clone(&turn)),
         }));
         Ok(turn)
-    }
-
-    /// Whether a turn runs, so that [`run`](Self::run) would refuse another.
-    #[must_use]
-    pub fn busy(&self) -> bool {
-        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        current.as_deref().is_some_and(runs)
     }
 
     /// Adds the user's `text` to the running turn, at its next model call.
@@ -186,17 +261,23 @@ impl Drop for Session {
 
 async fn begin<S: LogStore + 'static>(
     builder: AgentBuilder<Caller, ToolSet, S, Host>,
+    stored: Option<SessionId>,
     approver: Option<Arc<dyn Approver>>,
 ) -> Result<Session, StartError> {
-    let (agent, handle) = builder.build().await?;
+    let (agent, handle) = match stored {
+        Some(id) => builder.resume(id).await?,
+        None => builder.build().await?,
+    };
+    let unfinished = Arc::new(AtomicBool::new(agent.in_turn()));
     let (commands, inbox) = mpsc::unbounded_channel();
     let session = Session {
         id: agent.session(),
         commands,
         handle: handle.clone(),
         current: Mutex::new(None),
+        unfinished: Arc::clone(&unfinished),
     };
-    tokio::spawn(serve(agent, handle, inbox, approver));
+    tokio::spawn(serve(agent, handle, inbox, approver, unfinished));
     Ok(session)
 }
 
@@ -206,6 +287,7 @@ async fn serve<C, T, S, P>(
     handle: Handle,
     mut inbox: mpsc::UnboundedReceiver<Command>,
     approver: Option<Arc<dyn Approver>>,
+    unfinished: Arc<AtomicBool>,
 ) where
     C: ModelCaller,
     T: Toolbox,
@@ -213,7 +295,8 @@ async fn serve<C, T, S, P>(
     P: PermissionHost,
 {
     while let Some(Command { op, turn }) = inbox.recv().await {
-        if turn.0.abandoned() {
+        // An abandoned finish still runs: its turn is open in the log, and the interrupt closes it there.
+        if op.is_some() && turn.0.abandoned() {
             turn.end(Err(TurnError("abandoned before it started".to_owned())));
             continue;
         }
@@ -221,22 +304,32 @@ async fn serve<C, T, S, P>(
         let asks = approver
             .as_ref()
             .map(|a| Asks::start(Arc::clone(a), handle.clone(), Arc::clone(&shared)));
-        let end = agent
-            .run_turn(op, &mut |event| {
-                // The driver drops an interrupt that came before the turn, so it is sent again once the turn is open.
-                if matches!(event, Event::TurnStarted { .. }) {
-                    shared.if_interrupted(|| {
-                        handle.send(Op::Interrupt);
-                    });
-                }
-                if let (Some(asks), Event::PermissionAsked { call, tool, input }) = (&asks, &event)
-                {
-                    asks.ask(call.clone(), tool.clone(), input.clone());
-                }
-                shared.push(event);
-            })
-            .await;
-        turn.end(end.map_err(|e| TurnError(e.to_string())));
+        let mut on_event = |event| {
+            // The driver drops an interrupt that came before the turn, so it is sent again once the turn is open.
+            if matches!(event, Event::TurnStarted { .. }) {
+                shared.if_interrupted(|| {
+                    handle.send(Op::Interrupt);
+                });
+            }
+            if let (Some(asks), Event::PermissionAsked { call, tool, input }) = (&asks, &event) {
+                asks.ask(call.clone(), tool.clone(), input.clone());
+            }
+            shared.push(event);
+        };
+        let end = match op {
+            Some(op) => agent
+                .run_turn(op, &mut on_event)
+                .await
+                .map_err(|e| TurnError(e.to_string())),
+            None => match agent.continue_turn(&mut on_event).await {
+                Ok(Some(end)) => Ok(end),
+                Ok(None) => Err(TurnError(Refused::NothingToFinish.to_string())),
+                Err(e) => Err(TurnError(e.to_string())),
+            },
+        };
+        // Before the end is seen: whoever sees it may start the next turn at once.
+        unfinished.store(agent.in_turn(), Ordering::Release);
+        turn.end(end);
     }
 }
 

@@ -10,7 +10,8 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 ## Files
 - `src/lib.rs` the module and `register`. `src/agent.rs` `Agent`, `Session`, `Turn`. `src/async_turn.rs` `AsyncTurn`.
   `src/call.rs` calls of Python functions, plain and `async`, their context and their cancellation. `src/tool.rs`
-  `tool`, `Tool`. `src/permit.rs` the permission callback. `src/infer.rs` description and schema from a function. `src/models.rs` the model classes.
+  `tool`, `Tool`. `src/permit.rs` the permission callback. `src/infer.rs` description and schema from a function,
+  `src/shape.rs` the schema of its parameters' types. `src/models.rs` the model classes.
   `src/runtime.rs` the one tokio runtime. `src/errors.rs` the exceptions.
 
 ## Rules
@@ -22,5 +23,5 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 
 ## Tests
 `cargo test` has none (the code needs a running Python). They are `tests/*.py`:
-`cd crates/sarathi-py && uv venv && uv pip install pytest && uvx maturin develop --uv && .venv/bin/pytest`. No test uses
+`cd crates/sarathi-py && uv venv && uv pip install pytest pydantic && uvx maturin develop --uv && .venv/bin/pytest`. No test uses
 a network or a key.
