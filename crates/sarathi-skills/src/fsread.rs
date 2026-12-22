@@ -26,13 +26,25 @@ pub(crate) fn read_inside(root: &Path, path: &Path) -> Result<String, LoadError>
     Ok(text)
 }
 
-/// Opens `path` and, on Unix, refuses a file other than the one `checked` describes (swapped between the two calls).
+/// Opens `path` and refuses what was swapped in after `checked` was taken: a link anywhere, and on Unix any other
+/// file.
 fn open_checked(path: &Path, checked: &fs::Metadata) -> Result<fs::File, LoadError> {
-    let file = fs::File::open(path)?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // FILE_FLAG_OPEN_REPARSE_POINT: open a link itself, not its target.
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options.open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() {
+        return Err(LoadError::OutsideRoot);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
-        let opened = file.metadata()?;
         if (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
             return Err(LoadError::OutsideRoot);
         }

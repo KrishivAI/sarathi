@@ -160,6 +160,11 @@ fn opens_nested(text: &str) -> bool {
     text.starts_with(['[', '{', '&', '*', '!']) || is_item(text)
 }
 
+/// Whether a list member is not a string: a nested collection, or an unquoted `key: value` pair.
+fn is_collection(item: &str) -> bool {
+    opens_nested(item) || (split_key(item).is_some() && !item.starts_with(['"', '\'']))
+}
+
 /// The rest of a `[a, b]` list. A member that is not a string makes the whole value [`Value::Other`].
 fn flow_list(number: usize, inner: &str) -> Result<Value, LoadError> {
     let inner = strip_comment(inner)
@@ -168,7 +173,7 @@ fn flow_list(number: usize, inner: &str) -> Result<Value, LoadError> {
         .ok_or_else(|| bad(number, "the list is not closed"))?;
     let members = split_outside(inner, |c| c == ',')
         .ok_or_else(|| bad(number, "a quote or a parenthesis is not closed"))?;
-    if members.iter().any(|m| opens_nested(m)) {
+    if members.iter().any(|m| is_collection(m)) {
         return Ok(Value::Other);
     }
     let items = members
@@ -221,7 +226,7 @@ fn list(content: &[Line<'_>]) -> Result<Value, LoadError> {
             return Ok(Value::Other);
         };
         let item = item.trim();
-        if opens_nested(item) || (split_key(item).is_some() && !item.starts_with(['"', '\''])) {
+        if is_collection(item) {
             return Ok(Value::Other);
         }
         items.push(scalar(number, item)?);
@@ -491,6 +496,10 @@ mod tests {
         assert_eq!(one("it's a test # note"), s("it's a test"));
         assert_eq!(one("\n  [Bash]"), list(&["Bash"]));
         assert_eq!(one("[\"[Bash]\"]"), list(&["[Bash]"]));
+        assert_eq!(
+            one("[\"Bash: x\", Bash(a:*)]"),
+            list(&["Bash: x", "Bash(a:*)"])
+        );
     }
 
     #[test]
@@ -498,6 +507,8 @@ mod tests {
         for block in [
             "[[Bash]]",
             "[{a: 1}]",
+            "[Bash: denied]",
+            "[Read, Bash:]",
             "\n  - [Bash]",
             "\n  - - Bash",
             "\n  version: [1]",
