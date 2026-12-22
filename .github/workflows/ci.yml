@@ -133,6 +133,18 @@ jobs:
       - run: python3 scripts/layering.py
       - run: scripts/license-copies.sh
 
+  # A package holds only the files in its crate's folder, so a crate can build here and still fail from crates.io.
+  package:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: python3 scripts/release.py
+
   # Report only for now: a threshold is set once the crates have tests. llvm-cov exits 1 with
   # "no coverage data found" while no crate has a test, hence continue-on-error; remove it with the first tests.
   coverage:

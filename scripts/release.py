@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check a release and, for the owner only, upload it to crates.io.
 
+    python3 scripts/release.py                  # metadata and a packaged build, for any commit (CI runs this)
     python3 scripts/release.py 0.1.0            # every check and a packaged build; uploads nothing
     python3 scripts/release.py 0.1.0 --upload   # the same, then uploads after you type the version
 
@@ -60,9 +61,9 @@ def publish_order(crates: dict[str, dict], workspace: set[str]) -> list[str]:
     return order
 
 
-def check_metadata(crates: dict[str, dict], version: str) -> None:
+def check_metadata(crates: dict[str, dict], version: str | None) -> None:
     for name, package in crates.items():
-        if package["version"] != version:
+        if version and package["version"] != version:
             fail(f"{name} is version {package['version']}, not {version}")
         missing = [f for f in REQUIRED if not package.get(f)]
         if missing:
@@ -137,16 +138,19 @@ def upload(name: str, version: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Check a release; with --upload, publish it to crates.io.")
-    parser.add_argument("version")
+    parser.add_argument("version", nargs="?", help="the version to release; without it, only the packages are checked")
     parser.add_argument("--upload", action="store_true", help="owner only: upload to crates.io, which can't be undone")
     args = parser.parse_args()
+    if args.upload and not args.version:
+        parser.error("--upload needs the version")
 
     metadata = json.loads(output("cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"))
     crates = release_set(metadata)
     order = publish_order(crates, {p["name"] for p in metadata["packages"]})
     print("release: order:", " -> ".join(order), flush=True)
     check_metadata(crates, args.version)
-    check_changelog(args.version)
+    if args.version:
+        check_changelog(args.version)
     output("bash", "scripts/license-copies.sh")
     if args.upload:
         check_checkout()
