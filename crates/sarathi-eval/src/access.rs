@@ -26,7 +26,8 @@ use crate::brief::Brief;
 use crate::known::{Invented, Known, markup};
 use crate::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use crate::seo::{
-    Image, are_word_groups, heading_levels, in_order, kind_of, page_of, same_line, without_links,
+    Image, are_word_groups, children, heading_levels, in_order, kind_of, page_of, same_line,
+    without_links,
 };
 use crate::writing::{INLINE, Place, Tag, is_block, occurrences, read_html, words};
 
@@ -173,6 +174,10 @@ impl Access {
         if found != self.faults {
             return Err(format!("the faults of the page are {found:?}"));
         }
+        // No mend raises these, and a page that has one never passes.
+        if heading_levels(&page.blocks).iter().any(|l| *l < 2) {
+            return Err("the page has a heading above level 2 or without a level".to_owned());
+        }
         let blocks: BTreeSet<&[usize]> = found.iter().map(|f| f.block.as_slice()).collect();
         if blocks.len() != found.len() {
             return Err("a block has two faults".to_owned());
@@ -217,6 +222,10 @@ impl Access {
         let Some(b) = block_at(&self.page.blocks, &f.block) else {
             return Err("there is no such block".to_owned());
         };
+        // A repair inside it would count as one of the block itself.
+        if !children(b).is_empty() {
+            return Err("it has a fault and blocks inside it".to_owned());
+        }
         match f.rule {
             AccessRule::VagueLink => {
                 let link = vague_link(b).ok_or("it has no vague link")?;

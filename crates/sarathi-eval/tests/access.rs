@@ -444,6 +444,29 @@ fn a_task_that_cannot_be_judged_is_refused() {
         "a block without a kind",
     );
     refused(id, |t| drop(t.faults.pop()), "the faults of the page are");
+    for attrs in [
+        json!({"text": "Hours", "level": 1}),
+        json!({"text": "Hours"}),
+    ] {
+        refused(
+            id,
+            |t| {
+                t.page
+                    .blocks
+                    .push(json!({"kind": "heading", "attrs": attrs}))
+            },
+            "a heading above level 2 or without a level",
+        );
+    }
+    refused(
+        id,
+        |t| {
+            let at = t.faults[0].block[0];
+            t.page.blocks[at]["children"] =
+                json!([{"kind": "paragraph", "attrs": {"text": "Open daily."}}]);
+        },
+        "a fault and blocks inside it",
+    );
     refused(id, |t| t.targets.clear(), "is no target");
     refused(id, |t| t.images.clear(), "`images` has it 0 times");
     refused(
