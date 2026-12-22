@@ -84,6 +84,8 @@ more than five notes does not pass its brief, but its right parts still count to
 - Two numbers of a part that changed places: the guard compares which numbers are there, not where.
 - A version written with a comma (`2,1` for `2.1`) in a language that uses decimal commas, unless `exact_numbers` has it.
 - Digits of another script. They count as a lost number, so the brief must ask for the digits of the source.
+- A translated `title` inside a tag, or a tag written in other letter case (`<B>` for `<b>`): the tags must be the same
+  as in the source, so both count as wrong.
 - An address that is not in a link: a plain address in the text is not compared. A link without quotes around its
   address is judged as a tag.
 - Part of a text left in the source language when it is short, has none of `source_words`, or is in a third language.

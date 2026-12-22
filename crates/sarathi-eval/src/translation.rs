@@ -704,10 +704,15 @@ impl<'a> Pieces<'a> {
         let mut in_code = false;
         while let Some((before, tag, after)) = next_tag(rest) {
             pieces.add_text(before, in_code);
-            let name = tag.split(char::is_whitespace).next().unwrap_or_default();
+            let name = tag
+                .split(|c: char| c.is_whitespace() || (c == '/' && !tag.starts_with('/')))
+                .next()
+                .unwrap_or_default();
             match name.to_ascii_lowercase().as_str() {
                 "code" => in_code = true,
                 "/code" => in_code = false,
+                // A line break stands between two words; other inline tags can be inside one.
+                "br" => pieces.words.push(' '),
                 _ => {}
             }
             pieces.add_tag(tag);

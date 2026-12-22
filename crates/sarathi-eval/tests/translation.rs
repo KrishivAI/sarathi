@@ -347,6 +347,16 @@ fn a_character_written_as_a_number_is_no_number() {
 }
 
 #[test]
+fn a_line_break_stands_between_two_words() {
+    for tag in ["<br>", "<br/>", "<br />"] {
+        let mut b = brief();
+        task_mut(&mut b).parts[4].text = format!("The booking{tag}is free for the members.");
+        let right = format!("Die Buchung{tag}ist für Mitglieder kostenlos.");
+        judge(&b, &with("p05", &right)).unwrap();
+    }
+}
+
+#[test]
 fn terms_and_mistakes_are_looked_for_in_the_words_only() {
     let mut b = brief();
     let source = r#"The <a href="/Buchung-umsonst">booking</a> is free for the members."#;
