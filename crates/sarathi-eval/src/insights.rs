@@ -398,7 +398,7 @@ impl Insights {
                     names_a_window(before.copied(), token, after)
                         || shown.iter().all(|v| values.contains(&Shown::of(*v)))
                 }
-                None => token.chars().any(|c| c.is_alphabetic() || c == '/'),
+                None => is_name(token),
             };
             if !held {
                 return Err(InsightsRejection::TextNumber((*token).to_owned()));
@@ -995,10 +995,21 @@ fn names_a_window(before: Option<&str>, token: &str, after: &[&str]) -> bool {
             || is(after.get(1).copied(), &["before", "earlier"]))
 }
 
-/// The numbers a token shows, if it shows only numbers: one, or the two ends of a range (`40-50`).
+/// Whether a word with a digit is a name: it has a letter or a `/`, and its digits are ASCII ones. Another digit is one
+/// `number` cannot read, so no such word passes as a name.
+fn is_name(token: &str) -> bool {
+    token.chars().any(|c| c.is_alphabetic() || c == '/')
+        && token.chars().all(|c| c.is_ascii_digit() || !c.is_numeric())
+}
+
+/// The numbers a token shows, if it shows only numbers: one, the two ends of a range (`40-50`), or the parts of a
+/// fraction (`80/100`).
 fn numbers(token: &str) -> Option<Vec<f64>> {
     if let Some(v) = scaled(token) {
         return Some(vec![v]);
+    }
+    if token.contains('/') {
+        return token.split('/').map(scaled).collect();
     }
     // The first character may be a sign, so the range's `-` is a later one.
     let (at, _) = token.char_indices().skip(1).find(|(_, c)| *c == '-')?;
@@ -1006,16 +1017,21 @@ fn numbers(token: &str) -> Option<Vec<f64>> {
     Some(vec![scaled(from)?, scaled(to.strip_prefix('-')?)?])
 }
 
-/// The number a token shows, with a short unit read as its factor: `3x`, `10k`, `2m`.
+/// The number a token shows, with a short unit read as its factor (`3x`, `10k`, `2m`) and any other word written against
+/// it left out (`50views`). An ordinal (`2nd`) is a name.
 fn scaled(token: &str) -> Option<f64> {
-    let factor = match token.chars().next_back()? {
-        'x' | 'X' => 1.0,
-        'k' | 'K' => 1e3,
-        'm' | 'M' => 1e6,
-        _ => return number(token),
+    let end = token.find(char::is_alphabetic).unwrap_or(token.len());
+    let (digits, unit) = token.split_at_checked(end)?;
+    if !unit.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    let factor = match unit.to_ascii_lowercase().as_str() {
+        "k" => 1e3,
+        "m" => 1e6,
+        "st" | "nd" | "rd" | "th" => return None,
+        _ => 1.0,
     };
-    // The unit is one ASCII letter.
-    Some(number(token.get(..token.len() - 1)?)? * factor)
+    Some(number(digits)? * factor)
 }
 
 /// The number a token shows, if it is one: digits with an optional sign, `.5`-style decimals and `,` between groups of
@@ -1112,10 +1128,36 @@ mod tests {
         assert_eq!(numbers("-5-10"), Some(vec![-5.0, 10.0]));
         assert_eq!(numbers("10k-1.5m"), Some(vec![1e4, 1.5e6]));
         assert_eq!(numbers("3x"), Some(vec![3.0]));
+        assert_eq!(numbers("50views"), Some(vec![50.0]));
+        assert_eq!(numbers("40-50views"), Some(vec![40.0, 50.0]));
+        assert_eq!(numbers("80/100"), Some(vec![80.0, 100.0]));
+        assert_eq!(numbers("10k/2m"), Some(vec![1e4, 2e6]));
         for none in [
-            "1-2-3", "12,34", "x", "50views", "80/100", "top-10", "4\u{d7}",
+            "1-2-3", "12,34", "x", "top-10", "7-day", "2nd", "/80", "/post/7", "4\u{d7}",
         ] {
             assert_eq!(numbers(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_name_has_a_letter_or_a_slash_and_ascii_digits_only() {
+        for name in [
+            "/post/top-10-loaves",
+            "seed-2.example",
+            "7-day",
+            "2nd",
+            "/80",
+        ] {
+            assert!(is_name(name), "{name}");
+        }
+        for not in [
+            "1-2-3",
+            "12,34",
+            "\u{ff15}\u{ff10}views",
+            "/\u{0665}",
+            "m\u{b2}",
+        ] {
+            assert!(!is_name(not), "{not}");
         }
     }
 

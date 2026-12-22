@@ -317,6 +317,9 @@ fn a_number_in_the_text_only_is_a_breach() {
         (" It had \u{ff19}\u{ff18} views.", "\u{ff19}\u{ff18}"),
         (" It grew 98765x.", "98765x"),
         (" It had 98k views.", "98k"),
+        (" It had 98765views.", "98765views"),
+        (" It kept 98765/98766 of them.", "98765/98766"),
+        (" It had \u{ff19}\u{ff18}views.", "\u{ff19}\u{ff18}views"),
         // Neither a window of the rules, a list in order nor a title of the site.
         (" It had 9876 days before.", "9876"),
         (" In the last 97 days.", "97"),
@@ -334,7 +337,7 @@ fn a_number_in_the_text_only_is_a_breach() {
     // Names with digits and dates inside the history are no numbers.
     let mut note = full;
     note["text"] = json!(format!(
-        "{text} See /post/top-10-loaves and seed-2.example, {}.",
+        "{text} See /post/top-10-loaves, the 2nd of the 7-day list, and seed-2.example, {}.",
         task(&b).today
     ));
     assert!(judge(&b, &note).unwrap().passes());
