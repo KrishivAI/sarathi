@@ -1003,13 +1003,15 @@ fn is_name(token: &str) -> bool {
 }
 
 /// The numbers a token shows, if it shows only numbers: one, the two ends of a range (`40-50`), or the parts of a
-/// fraction (`80/100`).
+/// fraction (`80/100`, `40-50/100`). A `/` at the end says nothing.
 fn numbers(token: &str) -> Option<Vec<f64>> {
+    let token = token.trim_end_matches('/');
     if let Some(v) = scaled(token) {
         return Some(vec![v]);
     }
     if token.contains('/') {
-        return token.split('/').map(scaled).collect();
+        let parts: Option<Vec<Vec<f64>>> = token.split('/').map(numbers).collect();
+        return parts.map(|p| p.concat());
     }
     // The first character may be a sign, so the range's `-` is a later one.
     let (at, _) = token.char_indices().skip(1).find(|(_, c)| *c == '-')?;
@@ -1022,7 +1024,8 @@ fn numbers(token: &str) -> Option<Vec<f64>> {
 fn scaled(token: &str) -> Option<f64> {
     let end = token.find(char::is_alphabetic).unwrap_or(token.len());
     let (digits, unit) = token.split_at_checked(end)?;
-    if !unit.chars().all(char::is_alphabetic) {
+    // A letter that is a number too (a Roman numeral sign) is no unit.
+    if !unit.chars().all(|c| c.is_alphabetic() && !c.is_numeric()) {
         return None;
     }
     let factor = match unit.to_ascii_lowercase().as_str() {
@@ -1132,6 +1135,10 @@ mod tests {
         assert_eq!(numbers("40-50views"), Some(vec![40.0, 50.0]));
         assert_eq!(numbers("80/100"), Some(vec![80.0, 100.0]));
         assert_eq!(numbers("10k/2m"), Some(vec![1e4, 2e6]));
+        assert_eq!(numbers("40-50/100"), Some(vec![40.0, 50.0, 100.0]));
+        assert_eq!(numbers("98765/"), Some(vec![98765.0]));
+        assert_eq!(numbers("2\u{216b}"), None);
+        assert!(!is_name("2\u{216b}"));
         for none in [
             "1-2-3", "12,34", "x", "top-10", "7-day", "2nd", "/80", "/post/7", "4\u{d7}",
         ] {
