@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The tools crate's toolbox, policy and hooks through the driver: a read runs without an ask, a write is asked, a
 //! deny rule on the call's subject and plan mode refuse without running, hooks block, rewrite (checked again) and
-//! replace output, and a toolbox's `Err` is an observation.
+//! replace output, a toolbox's `Err` is an observation, and an interrupt reaches the tool that is running.
 
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
@@ -13,10 +13,10 @@ use common::*;
 use sarathi_core::driver::{Driver, DriverConfig};
 use sarathi_core::toolbox::ToolboxTools;
 use sarathi_core::{Effect, ModelProfile};
-use sarathi_protocol::{Decision, Outcome};
+use sarathi_protocol::{Decision, Event, Op, Outcome};
 use sarathi_tools::{
     BoxFuture, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool, Rule, Scope,
-    ToolSpec, Toolbox,
+    StopSignal, ToolSpec, Toolbox,
 };
 use serde_json::{Value, json};
 
@@ -258,4 +258,73 @@ async fn a_rewrite_the_policy_would_ask_about_is_refused_though_the_host_allowed
     let r = result_texts(&log);
     assert!(r[0].1 && r[0].0.contains("needs permission"), "{r:?}");
     assert_eq!(*page.edits.lock().unwrap(), 0);
+}
+
+/// One write that runs until it is told to stop, and says so.
+#[derive(Debug, Clone, Default)]
+struct Endless {
+    stopped: Arc<Mutex<u32>>,
+}
+
+impl Toolbox for Endless {
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec::new("build", "builds", json!({"type":"object"})).edits()]
+    }
+
+    fn call<'a>(&'a mut self, _: &str, _: &Value) -> BoxFuture<'a, Result<String, String>> {
+        panic!("the driver runs a call with its stop signal")
+    }
+
+    fn call_until<'a>(
+        &'a mut self,
+        _: &str,
+        _: &Value,
+        stop: StopSignal,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            stop.stopped().await;
+            *self.stopped.lock().unwrap() += 1;
+            Err("stopped, nothing was built".to_owned())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_turn_reaches_the_tool_that_is_running() {
+    let tool = Endless::default();
+    let tools = ToolboxTools::new(tool.clone(), Policy::new(Mode::AcceptEdits), Hooks::new());
+    let config = DriverConfig::new(
+        ModelProfile::native(),
+        tools.defs().unwrap(),
+        "You are a test.",
+    )
+    .with_limits(limits(10));
+    let model = Scripted::new(vec![native(
+        None,
+        &[("toolu_1", "build", "{}")],
+        "tool_use",
+    )]);
+    let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
+        .await
+        .unwrap();
+    let handle = d.handle();
+    let started = tokio::time::Instant::now();
+    let end = d
+        .run_turn(user("Build."), &mut |e| {
+            if let Event::ToolStarted { .. } = e {
+                handle.send(Op::Interrupt);
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert_eq!(*tool.stopped.lock().unwrap(), 1, "the tool saw the stop");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the turn did not wait out the write's grace"
+    );
+    let results = result_texts(d.log());
+    assert_eq!(results.len(), 1);
+    assert!(results[0].0.contains("nothing was built"), "{results:?}");
+    check_log(d.log());
 }

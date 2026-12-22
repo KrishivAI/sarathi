@@ -7,6 +7,8 @@ use std::pin::Pin;
 
 use serde_json::Value;
 
+use crate::stop::StopSignal;
+
 /// A boxed, sendable future, the shape every async method here returns (no macro, no extra dependency).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -102,6 +104,20 @@ pub trait Toolbox: Send {
     /// Runs one tool. `Err` is an observation, not a run failure.
     fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>>;
 
+    /// Runs one tool that can be asked to stop; the core runs every call through this. `stop` fires when the host
+    /// interrupts the turn. The result of a call that writes is still read for a short time after that, so it should
+    /// return soon and say what it did; a read-only call is dropped at once. The default ignores `stop` and runs
+    /// [`call`](Self::call); a toolbox that wraps another one must forward both.
+    fn call_until<'a>(
+        &'a mut self,
+        name: &str,
+        input: &Value,
+        stop: StopSignal,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let _ = stop;
+        self.call(name, input)
+    }
+
     /// What a rule pattern is matched against for this call: the command, path or URL. `None` when the call has no
     /// such thing (then only a pattern-less rule matches it).
     fn subject(&self, name: &str, input: &Value) -> Option<String> {
@@ -123,6 +139,17 @@ pub trait Tool: Send + Sync {
 
     /// Runs the tool. `Err` is an observation.
     fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>>;
+
+    /// Runs the tool until it ends or `stop` asks it to (see [`Toolbox::call_until`]). A tool that writes and can
+    /// take long implements this one too. The default ignores `stop` and runs [`call`](Self::call).
+    fn call_until<'a>(
+        &'a self,
+        input: &'a Value,
+        stop: StopSignal,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let _ = stop;
+        self.call(input)
+    }
 }
 
 /// Two tools share a name.
@@ -166,6 +193,11 @@ impl ToolSet {
     }
 }
 
+fn unknown<'a>(name: &str) -> BoxFuture<'a, Result<String, String>> {
+    let msg = format!("unknown tool `{name}`");
+    Box::pin(std::future::ready(Err(msg)))
+}
+
 impl Toolbox for ToolSet {
     fn tools(&self) -> Vec<ToolSpec> {
         self.tools.iter().map(|t| t.spec()).collect()
@@ -173,11 +205,23 @@ impl Toolbox for ToolSet {
 
     fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
         let Some(tool) = self.find(name) else {
-            let msg = format!("unknown tool `{name}`");
-            return Box::pin(std::future::ready(Err(msg)));
+            return unknown(name);
         };
         let input = input.clone();
         Box::pin(async move { tool.call(&input).await })
+    }
+
+    fn call_until<'a>(
+        &'a mut self,
+        name: &str,
+        input: &Value,
+        stop: StopSignal,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let Some(tool) = self.find(name) else {
+            return unknown(name);
+        };
+        let input = input.clone();
+        Box::pin(async move { tool.call_until(&input, stop).await })
     }
 
     fn subject(&self, name: &str, input: &Value) -> Option<String> {
@@ -233,6 +277,38 @@ mod tests {
             Some("x")
         );
         assert_eq!(set.subject("nope", &json!({})), None);
+    }
+
+    /// Says whether it was asked to stop.
+    struct Stoppable;
+    impl Tool for Stoppable {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec::new("wait", "waits", json!({"type":"object"}))
+        }
+        fn call<'a>(&'a self, _input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(std::future::ready(Ok("ran to the end".into())))
+        }
+        fn call_until<'a>(
+            &'a self,
+            _input: &'a Value,
+            stop: StopSignal,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                stop.stopped().await;
+                Ok("stopped".into())
+            })
+        }
+    }
+
+    #[test]
+    fn a_set_hands_the_stop_signal_to_a_tool_that_takes_it_and_runs_the_others_as_before() {
+        let mut set = ToolSet::new();
+        set.add(Echo).unwrap().add(Stoppable).unwrap();
+        let mut until =
+            |name: &str| block_on(set.call_until(name, &json!({"text":"hi"}), StopSignal::fired()));
+        assert_eq!(until("wait"), Ok("stopped".into()));
+        assert_eq!(until("echo"), Ok("hi".into()));
+        assert_eq!(until("nope"), Err("unknown tool `nope`".into()));
     }
 
     #[test]

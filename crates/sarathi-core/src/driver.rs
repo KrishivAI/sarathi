@@ -26,13 +26,14 @@ use tokio::time::Instant;
 use self::entries::{Held, Start};
 pub use self::seams::{
     AskByOp, AskReply, BoxFuture, CallFailure, DenyAsks, ModelCaller, PermissionHost, Received,
-    Spill, StopSignal, Tools,
+    Spill, Tools,
 };
 use crate::core::{
     Action, Completion, Core, CoreConfig, Durability, Input, Limits, Running, TurnEnd,
 };
 use crate::profile::{ModelProfile, ToolDef};
 pub use sarathi_context::{Compactor, ContextProfile, SpillLimits};
+pub use sarathi_tools::StopSignal;
 
 /// What a session runs with: the model profile, the tools, the limits and the system prompt.
 #[non_exhaustive]
