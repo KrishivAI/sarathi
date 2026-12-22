@@ -20,7 +20,7 @@ pyo3 = { workspace = true }
 sarathi = { workspace = true }
 sarathi-binding = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [lints]
 workspace = true

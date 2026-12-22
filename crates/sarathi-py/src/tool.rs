@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Python functions as tools.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::Arc;
 
+use pyo3::exceptions::asyncio::CancelledError;
 use pyo3::exceptions::{PyKeyboardInterrupt, PySystemExit, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyString, PyTuple};
-use sarathi::tools::{BoxFuture, ToolSpec};
-use sarathi_binding::Session;
+use sarathi::tools::{BoxFuture, StopSignal, ToolSpec};
 use sarathi_binding::schema::Params;
 use serde_json::Value;
 
+use crate::call::{self, Args, Callable, Job, Link, Release};
 use crate::errors::{SchemaError, ToolError};
 use crate::infer;
 
@@ -22,7 +23,7 @@ const MAX_ERROR: usize = 2000;
 pub(crate) struct Tool(Arc<Function>);
 
 struct Function {
-    call: Py<PyAny>,
+    callable: Callable,
     spec: ToolSpec,
     /// Absent when the author gave the schema: then the function checks its own arguments.
     params: Option<Params>,
@@ -38,7 +39,7 @@ impl Tool {
         args: &Bound<'_, PyTuple>,
         kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
-        self.0.call.call(py, args, kwargs)
+        self.0.callable.function.call(py, args, kwargs)
     }
 
     /// The name the model calls it by.
@@ -62,7 +63,7 @@ impl Tool {
     /// The function.
     #[getter]
     fn __wrapped__(&self, py: Python<'_>) -> Py<PyAny> {
-        self.0.call.clone_ref(py)
+        self.0.callable.function.clone_ref(py)
     }
 
     fn __repr__(&self) -> String {
@@ -168,7 +169,11 @@ impl Options {
                 "`{name}` cannot be a tool's name: use 1 to 64 letters, digits, `_` or `-` (pass `name=`)"
             )));
         }
-        infer::refuse_async(function, &name)?;
+        let is_async = infer::is_async(function)?.ok_or_else(|| {
+            SchemaError::new_err(format!(
+                "tool `{name}`: generator functions are not supported"
+            ))
+        })?;
         let description = match &self.description {
             Some(text) => text.clone(),
             None => infer::description(function)?.ok_or_else(|| {
@@ -203,46 +208,14 @@ impl Options {
             spec = spec.evidence(kind.clone());
         }
         Ok(Tool(Arc::new(Function {
-            call: function.clone().unbind(),
+            callable: Callable {
+                function: function.clone().unbind(),
+                is_async,
+            },
             spec,
             params,
             subject: self.subject.clone(),
         })))
-    }
-}
-
-/// What a session's tools share with it.
-#[derive(Default)]
-pub(crate) struct Link {
-    /// Set once the session has started; weak, because the session holds its tools.
-    pub(crate) session: OnceLock<Weak<Session>>,
-    /// The `contextvars` context of the last `run`.
-    context: Mutex<Option<Py<PyAny>>>,
-}
-
-impl Link {
-    /// Keeps the caller's context for the tools of the turn it is about to start.
-    pub(crate) fn capture(&self, py: Python<'_>) -> PyResult<()> {
-        let context = py.import("contextvars")?.call_method0("copy_context")?;
-        let old = self
-            .context
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(context.unbind());
-        // Dropped after the lock: dropping a context can run Python code.
-        drop(old);
-        Ok(())
-    }
-
-    fn context(&self, py: Python<'_>) -> Option<Py<PyAny>> {
-        let context = self.context.lock().unwrap_or_else(PoisonError::into_inner);
-        context.as_ref().map(|c| c.clone_ref(py))
-    }
-
-    fn interrupt(&self) {
-        if let Some(session) = self.session.get().and_then(Weak::upgrade) {
-            session.interrupt();
-        }
     }
 }
 
@@ -251,19 +224,6 @@ struct Bridge {
     link: Arc<Link>,
     /// Last, so that it is dropped after the Python objects.
     _release: Release,
-}
-
-/// Lets go of the Python objects dropped just before it. PyO3 keeps a reference dropped by a thread that is not
-/// attached until some thread attaches, and after the end of a session that may never happen.
-struct Release;
-
-impl Drop for Release {
-    fn drop(&mut self) {
-        // Not on an async thread: attaching can wait long for the GIL.
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn_blocking(|| Python::try_attach(|_| ()));
-        }
-    }
 }
 
 impl sarathi::tools::Tool for Bridge {
@@ -281,38 +241,51 @@ impl sarathi::tools::Tool for Bridge {
     }
 
     fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        self.call_until(input, StopSignal::new())
+    }
+
+    fn call_until<'a>(
+        &'a self,
+        input: &'a Value,
+        stop: StopSignal,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             if let Some(params) = &self.function.params {
                 params.check(input)?;
             }
-            let (function, link) = (Arc::clone(&self.function), Arc::clone(&self.link));
-            let input = input.to_string();
-            let gone = || Err("the tool stopped without a result".to_owned());
-            // Not on an async thread: the function may run for long.
-            tokio::task::spawn_blocking(move || {
-                Python::try_attach(|py| function.run(py, &input, &link)).unwrap_or_else(gone)
-            })
-            .await
-            .unwrap_or_else(|_| gone())
+            let job = Run {
+                function: Arc::clone(&self.function),
+                link: Arc::clone(&self.link),
+                input: input.to_string(),
+            };
+            call::call(job, Arc::clone(&self.link), stop)
+                .await
+                .unwrap_or_else(|| Err("the tool stopped without a result".to_owned()))
         })
     }
 }
 
-impl Function {
-    /// Calls the function with the JSON object `input` as keyword arguments, in a copy of the caller's context.
-    fn run(&self, py: Python<'_>, input: &str, link: &Link) -> Result<String, String> {
-        let call = || -> PyResult<Bound<'_, PyAny>> {
-            let kwargs = from_json(py, input)?;
-            let kwargs = kwargs.cast::<PyDict>()?;
-            match link.context(py) {
-                Some(context) => {
-                    let own = context.bind(py).call_method0("copy")?;
-                    own.call_method("run", (self.call.bind(py),), Some(kwargs))
-                }
-                None => self.call.bind(py).call((), Some(kwargs)),
-            }
-        };
-        let value = call().map_err(|e| self.failed(py, &e, link))?;
+/// One call of a tool, with the JSON object `input` as keyword arguments.
+struct Run {
+    function: Arc<Function>,
+    link: Arc<Link>,
+    input: String,
+}
+
+impl Job for Run {
+    type Out = Result<String, String>;
+
+    fn callable(&self) -> &Callable {
+        &self.function.callable
+    }
+
+    fn args<'py>(&self, py: Python<'py>) -> PyResult<Args<'py>> {
+        let kwargs = from_json(py, &self.input)?;
+        Ok((Vec::new(), Some(kwargs.cast_into::<PyDict>()?)))
+    }
+
+    fn done(&self, py: Python<'_>, result: PyResult<Bound<'_, PyAny>>) -> Self::Out {
+        let value = result.map_err(|e| self.failed(py, &e))?;
         if let Ok(text) = value.cast::<PyString>() {
             return Ok(text.to_string_lossy().into_owned());
         }
@@ -321,21 +294,23 @@ impl Function {
             .map(|text| text.to_string_lossy().into_owned())
             .map_err(|e| format!("the tool's result is not JSON: {}", e.value(py)))
     }
+}
 
+impl Run {
     /// What the model reads about an exception; the traceback goes to the `sarathi` logger.
-    fn failed(&self, py: Python<'_>, error: &PyErr, link: &Link) -> String {
+    fn failed(&self, py: Python<'_>, error: &PyErr) -> String {
         if error.is_instance_of::<ToolError>(py) {
             return error.value(py).to_string();
+        }
+        if error.is_instance_of::<CancelledError>(py) {
+            return "the tool was cancelled".to_owned();
         }
         if error.is_instance_of::<PyKeyboardInterrupt>(py)
             || error.is_instance_of::<PySystemExit>(py)
         {
-            link.interrupt();
+            self.link.interrupt();
         }
-        // The model still gets its answer if the author's logging fails.
-        if let Err(logging) = self.log(py, error) {
-            logging.write_unraisable(py, None);
-        }
+        call::log(py, "tool %s failed", &self.function.spec.name, error);
         let class = error.get_type(py);
         let class = class
             .name()
@@ -346,20 +321,6 @@ impl Function {
             text.push_str("...");
         }
         text
-    }
-
-    fn log(&self, py: Python<'_>, error: &PyErr) -> PyResult<()> {
-        let logger = py
-            .import("logging")?
-            .call_method1("getLogger", ("sarathi",))?;
-        let options = PyDict::new(py);
-        options.set_item("exc_info", error.value(py))?;
-        logger.call_method(
-            "error",
-            ("tool %s failed", self.spec.name.as_str()),
-            Some(&options),
-        )?;
-        Ok(())
     }
 }
 

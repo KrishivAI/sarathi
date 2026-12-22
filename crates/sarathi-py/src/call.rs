@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Calls of Python functions from the runtime.
+//!
+//! A plain function runs on the runtime's blocking pool. An `async` one runs as a task of the event loop that
+//! `run_async` was called on, or of a loop of its own when the turn was started with `run`.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+
+use pyo3::exceptions::asyncio::CancelledError;
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyCFunction, PyDict, PyTuple};
+use sarathi::tools::StopSignal;
+use sarathi_binding::Session;
+use tokio::sync::oneshot;
+
+/// The calls that hold a thread of the blocking pool, for the wait at exit.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn any_running() -> bool {
+    RUNNING.load(Ordering::Acquire) > 0
+}
+
+/// Counts one call while it lives.
+struct Counted;
+
+impl Counted {
+    fn new() -> Self {
+        RUNNING.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// What a session's callbacks share with it.
+#[derive(Default)]
+pub(crate) struct Link {
+    /// Set once the session has started; weak, because the session holds its tools.
+    pub(crate) session: OnceLock<Weak<Session>>,
+    origin: Mutex<Option<Origin>>,
+}
+
+/// Where the last turn was started.
+struct Origin {
+    /// The caller's `contextvars` context.
+    context: Py<PyAny>,
+    /// The caller's event loop, if it goes on while the turn runs.
+    event_loop: Option<Py<PyAny>>,
+}
+
+impl Link {
+    /// Keeps the caller's context, and its loop for `run_async`, for the callbacks of the turn it is about to start.
+    pub(crate) fn capture(
+        &self,
+        py: Python<'_>,
+        event_loop: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let context = copy_context(py)?.unbind();
+        let event_loop = event_loop.map(|l| l.clone().unbind());
+        let old = lock(&self.origin).replace(Origin {
+            context,
+            event_loop,
+        });
+        // Dropped after the lock: dropping a context can run Python code.
+        drop(old);
+        Ok(())
+    }
+
+    /// A copy of the caller's context in which `cancelled()` reads `stop`, and the caller's loop.
+    fn origin<'py>(
+        &self,
+        py: Python<'py>,
+        stop: &StopSignal,
+    ) -> PyResult<(Bound<'py, PyAny>, Option<Bound<'py, PyAny>>)> {
+        let origin = lock(&self.origin).as_ref().map(|o| {
+            let event_loop = o.event_loop.as_ref().map(|l| l.clone_ref(py));
+            (o.context.clone_ref(py), event_loop)
+        });
+        let (context, event_loop) = match origin {
+            Some((context, event_loop)) => (context.bind(py).call_method0("copy")?, event_loop),
+            None => (copy_context(py)?, None),
+        };
+        let set = stop_var(py)?.getattr("set")?;
+        context.call_method1("run", (set, Stop(stop.clone())))?;
+        Ok((context, event_loop.map(|l| l.into_bound(py))))
+    }
+
+    pub(crate) fn interrupt(&self) {
+        if let Some(session) = self.session.get().and_then(Weak::upgrade) {
+            session.interrupt();
+        }
+    }
+}
+
+fn copy_context(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    py.import("contextvars")?.call_method0("copy_context")
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The value of the context variable behind `cancelled()`.
+#[pyclass(frozen, module = "sarathi", name = "_Stop")]
+struct Stop(StopSignal);
+
+fn stop_var(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
+    static VAR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    let new = || -> PyResult<_> {
+        let class = py.import("contextvars")?.getattr("ContextVar")?;
+        Ok(class.call1(("sarathi_stop",))?.unbind())
+    };
+    VAR.get_or_try_init(py, new).map(|v| v.bind(py))
+}
+
+/// Whether the turn that called this tool was interrupted: a long tool that is not `async` asks now and then, and
+/// returns early. `False` outside a tool.
+#[pyfunction]
+pub(crate) fn cancelled(py: Python<'_>) -> PyResult<bool> {
+    let stop = stop_var(py)?.call_method1("get", (py.None(),))?;
+    Ok(stop
+        .cast::<Stop>()
+        .is_ok_and(|stop| stop.get().0.is_stopped()))
+}
+
+/// A function of the author's.
+pub(crate) struct Callable {
+    pub(crate) function: Py<PyAny>,
+    pub(crate) is_async: bool,
+}
+
+/// The positional and keyword arguments of a call.
+pub(crate) type Args<'py> = (Vec<Bound<'py, PyAny>>, Option<Bound<'py, PyDict>>);
+
+/// One call: its function, its arguments and what becomes of its result.
+pub(crate) trait Job: Send + Sync + 'static {
+    type Out: Send + 'static;
+
+    fn callable(&self) -> &Callable;
+
+    fn args<'py>(&self, py: Python<'py>) -> PyResult<Args<'py>>;
+
+    /// Turns the function's result into Rust's. The exception is `CancelledError` after a cancel.
+    fn done(&self, py: Python<'_>, result: PyResult<Bound<'_, PyAny>>) -> Self::Out;
+}
+
+/// Calls the function in a copy of the caller's context. `None` if it went away without a result.
+///
+/// When `stop` fires, or the future is dropped, an `async` function's task is cancelled; a plain one can only look
+/// at `cancelled()`.
+pub(crate) async fn call<J: Job>(job: J, link: Arc<Link>, stop: StopSignal) -> Option<J::Out> {
+    let (send, mut receive) = oneshot::channel();
+    let task = Arc::new(TaskSlot::default());
+    let guard = CancelOnDrop(Arc::clone(&task));
+    let work = Arc::new(Work {
+        job,
+        send: Mutex::new(Some(send)),
+        task,
+        stop: stop.clone(),
+    });
+    let counted = Counted::new();
+    // Not on an async thread: attaching can wait long for the GIL, and a plain function may run for long.
+    tokio::task::spawn_blocking(move || {
+        Python::try_attach(|py| work.begin(py, &link));
+        drop((link, counted));
+    });
+    tokio::select! {
+        biased;
+        out = &mut receive => return out.ok(),
+        () = stop.stopped() => guard.0.cancel(),
+    }
+    receive.await.ok()
+}
+
+/// The asyncio task of a call, once it has one.
+#[derive(Default)]
+struct TaskSlot {
+    cancelled: AtomicBool,
+    task: Mutex<Option<(Py<PyAny>, Py<PyAny>)>>,
+}
+
+impl TaskSlot {
+    /// Keeps the task for [`cancel`](Self::cancel), or cancels it if that came first. Runs on the loop's thread.
+    fn hold(&self, event_loop: &Bound<'_, PyAny>, task: &Bound<'_, PyAny>) -> PyResult<()> {
+        let held = (event_loop.clone().unbind(), task.clone().unbind());
+        *lock(&self.task) = Some(held);
+        if self.cancelled.load(Ordering::SeqCst) {
+            task.call_method0("cancel")?;
+        }
+        Ok(())
+    }
+
+    /// Forgets the task: it has ended.
+    fn clear(&self) {
+        let held = lock(&self.task).take();
+        drop(held);
+    }
+
+    /// Cancels the task from any thread, without waiting for the GIL.
+    fn cancel(self: &Arc<Self>) {
+        if self.cancelled.swap(true, Ordering::SeqCst) || lock(&self.task).is_none() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let this = Arc::clone(self);
+        runtime.spawn_blocking(move || {
+            Python::try_attach(|py| {
+                let held = lock(&this.task).take();
+                if let Some((event_loop, task)) = held
+                    && let Ok(cancel) = task.bind(py).getattr("cancel")
+                {
+                    // Fails if the loop is closed, and then the task is gone too.
+                    let _ = event_loop.call_method1(py, "call_soon_threadsafe", (cancel,));
+                }
+            })
+        });
+    }
+}
+
+struct CancelOnDrop(Arc<TaskSlot>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        // Nothing to do after the end: the slot is empty then.
+        self.0.cancel();
+    }
+}
+
+/// The Python side of a call. Held by the thread or the loop callbacks that carry it out, so that the receiver sees
+/// it if they go away.
+struct Work<J: Job> {
+    job: J,
+    send: Mutex<Option<oneshot::Sender<J::Out>>>,
+    task: Arc<TaskSlot>,
+    stop: StopSignal,
+}
+
+impl<J: Job> Work<J> {
+    fn begin(self: &Arc<Self>, py: Python<'_>, link: &Link) {
+        if !self.job.callable().is_async {
+            let value = link
+                .origin(py, &self.stop)
+                .and_then(|(context, _)| self.enter(&context));
+            return self.finish(py, value);
+        }
+        match link.origin(py, &self.stop) {
+            Ok((context, Some(event_loop))) => {
+                if let Err(error) = self.send_to(&context, &event_loop) {
+                    self.finish(py, Err(error));
+                }
+            }
+            Ok((context, None)) => {
+                let value = self.run_alone(&context);
+                self.finish(py, value);
+            }
+            Err(error) => self.finish(py, Err(error)),
+        }
+    }
+
+    /// Calls the function in `context`.
+    fn enter<'py>(&self, context: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let py = context.py();
+        let (mut args, kwargs) = self.job.args(py)?;
+        args.insert(0, self.job.callable().function.bind(py).clone());
+        context.call_method("run", PyTuple::new(py, args)?, kwargs.as_ref())
+    }
+
+    /// Starts the coroutine as a task of `event_loop`. Runs on the loop's thread.
+    fn start<'py>(
+        &self,
+        context: &Bound<'py, PyAny>,
+        event_loop: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if self.task.cancelled.load(Ordering::SeqCst) {
+            return Err(CancelledError::new_err(()));
+        }
+        let coroutine = self.enter(context)?;
+        let options = PyDict::new(context.py());
+        options.set_item("context", context)?;
+        let task = event_loop.call_method("create_task", (coroutine,), Some(&options))?;
+        self.task.hold(event_loop, &task)?;
+        Ok(task)
+    }
+
+    /// Runs the coroutine on the caller's loop, from this thread.
+    fn send_to(
+        self: &Arc<Self>,
+        context: &Bound<'_, PyAny>,
+        event_loop: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let py = context.py();
+        let work = Arc::clone(self);
+        let (context, own) = (context.clone().unbind(), event_loop.clone().unbind());
+        let start = move |args: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| {
+            let py = args.py();
+            let started = work.start(context.bind(py), own.bind(py)).and_then(|task| {
+                let work = Arc::clone(&work);
+                let ended = move |args: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| {
+                    work.task.clear();
+                    let value = args.get_item(0).and_then(|t| t.call_method0("result"));
+                    work.finish(args.py(), value);
+                };
+                let ended = PyCFunction::new_closure(py, None, None, ended)?;
+                task.call_method1("add_done_callback", (ended,)).map(drop)
+            });
+            if let Err(error) = started {
+                work.finish(py, Err(error));
+            }
+        };
+        let start = PyCFunction::new_closure(py, None, None, start)?;
+        event_loop
+            .call_method1("call_soon_threadsafe", (start,))
+            .map(drop)
+    }
+
+    /// Runs the coroutine to its end on a loop of its own, as `asyncio.run` does.
+    fn run_alone<'py>(&self, context: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let runner = context.py().import("asyncio")?.call_method0("Runner")?;
+        let run = || {
+            let event_loop = runner.call_method0("get_loop")?;
+            let task = self.start(context, &event_loop)?;
+            event_loop.call_method1("run_until_complete", (task,))
+        };
+        let value = run();
+        self.task.clear();
+        let closed = runner.call_method0("close");
+        value.and_then(|value| closed.map(|_| value))
+    }
+
+    fn finish(&self, py: Python<'_>, value: PyResult<Bound<'_, PyAny>>) {
+        let send = lock(&self.send).take();
+        if let Some(send) = send {
+            // Nobody waits for it after an interrupt.
+            let _ = send.send(self.job.done(py, value));
+        }
+    }
+}
+
+/// Lets go of the Python objects dropped just before it. PyO3 keeps a reference dropped by a thread that is not
+/// attached until some thread attaches, and after the end of a session that may never happen.
+pub(crate) struct Release;
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        // Not on an async thread: attaching can wait long for the GIL.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(|| Python::try_attach(|_| ()));
+        }
+    }
+}
+
+/// Writes an exception with its traceback to the `sarathi` logger; `message` has one `%s`, for `name`.
+pub(crate) fn log(py: Python<'_>, message: &str, name: &str, error: &PyErr) {
+    let write = || -> PyResult<()> {
+        let logger = py
+            .import("logging")?
+            .call_method1("getLogger", ("sarathi",))?;
+        let options = PyDict::new(py);
+        options.set_item("exc_info", error.value(py))?;
+        logger.call_method("error", (message, name), Some(&options))?;
+        Ok(())
+    };
+    // The turn goes on if the author's logging fails.
+    if let Err(logging) = write() {
+        logging.write_unraisable(py, None);
+    }
+}
