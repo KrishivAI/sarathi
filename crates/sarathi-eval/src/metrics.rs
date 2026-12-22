@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditScore;
+use crate::docs_sync::SyncScore;
 
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +119,10 @@ pub struct RunRecord {
     /// verdict: a run without a readable report missed every defect. Absent for a brief that is no audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<AuditScore>,
+    /// How the report of a docs sync compares with the key ([`crate::runner::Acceptance::sync_score`]), whatever the
+    /// verdict: a run without a readable report mended nothing. Absent for a brief that is no docs sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncScore>,
 }
 
 impl RunRecord {
@@ -275,6 +280,10 @@ pub struct ArmStats {
     /// too few defects for them. Left out of a report without an audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<AuditScore>,
+    /// The scores of the arm's docs syncs, added up: the floor holds for the total, because one pair has too few items
+    /// for a share. Left out of a report without a docs sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -437,6 +446,10 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.audit)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        sync: own
+            .iter()
+            .filter_map(|r| r.sync)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -487,6 +500,7 @@ mod tests {
             escalation: None,
             guard_breach: None,
             audit: None,
+            sync: None,
         }
     }
 

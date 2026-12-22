@@ -41,6 +41,7 @@ fn brief(no_change_ok: bool) -> Brief {
         writing: None,
         seo: None,
         audit: None,
+        docs_sync: None,
     }
 }
 

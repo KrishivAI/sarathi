@@ -182,6 +182,31 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.sync {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} docs syncs: {} of {} items right ({}), {} missed, {} mended wrongly; {} wrong edits, {} of them at a trap (right over right and wrong {}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.planted,
+                share(s.right, s.planted),
+                s.missed,
+                s.lost,
+                s.wrong,
+                s.trapped,
+                share(s.right, s.right + s.wrong),
+                crate::docs_sync::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -294,6 +319,7 @@ mod tests {
                 escalation: None,
                 guard_breach: None,
                 audit: None,
+                sync: None,
             })
             .collect()
     }

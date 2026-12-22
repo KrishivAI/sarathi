@@ -966,7 +966,7 @@ fn only_block_changed<'a>(
 }
 
 /// What a block says and points at without its children.
-fn own_content(b: &Value) -> Content {
+pub(crate) fn own_content(b: &Value) -> Content {
     let mut own = b.clone();
     if let Some(o) = own.as_object_mut() {
         o.remove("children");
@@ -982,7 +982,7 @@ fn has_header(table: &Value) -> bool {
         .is_some_and(|h| !h.is_empty())
 }
 
-fn block_at<'a>(blocks: &'a [Value], at: &[usize]) -> Option<&'a Value> {
+pub(crate) fn block_at<'a>(blocks: &'a [Value], at: &[usize]) -> Option<&'a Value> {
     let (last, parents) = at.split_last()?;
     let list = parents
         .iter()
@@ -998,7 +998,7 @@ fn block_at_mut<'a>(blocks: &'a mut [Value], at: &[usize]) -> Option<&'a mut Val
 }
 
 /// Every block with its path of indexes, each before its children.
-fn each_block<'a>(blocks: &'a [Value], see: &mut dyn FnMut(&[usize], &'a Value)) {
+pub(crate) fn each_block<'a>(blocks: &'a [Value], see: &mut dyn FnMut(&[usize], &'a Value)) {
     fn go<'a>(blocks: &'a [Value], at: &mut Vec<usize>, see: &mut dyn FnMut(&[usize], &'a Value)) {
         for (i, b) in blocks.iter().enumerate() {
             at.push(i);
@@ -1011,7 +1011,7 @@ fn each_block<'a>(blocks: &'a [Value], see: &mut dyn FnMut(&[usize], &'a Value))
 }
 
 /// Whether `s` looks like `YYYY-MM-DD`.
-fn is_date(s: &str) -> bool {
+pub(crate) fn is_date(s: &str) -> bool {
     s.len() == 10
         && s.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 4 | 7) {

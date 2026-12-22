@@ -45,6 +45,12 @@ unless a caller passes a live provider explicitly.
   first, then every fix of a right finding, then recall and precision (`AuditScore`, which adds up over runs; one site is
   too small to tell 90% from 80%). `Acceptance::audit_score` puts the score into the run record, `arm_stats` adds it up. `Audit::validate` computes what code can find and refuses a key that differs. It
   compares blocks and links with `seo.rs` (`same_blocks` with `May`, `Image`, `pages_named`).
+- `docs_sync.rs`: docs sync (brief set version 10) and the `DocsSyncCheck` over the host-written `DocsSyncReport`
+  artifact: guards first (a place the site lacks, a changed entry of the docs plugin, injected text, a new link outside
+  the served docs), then validity, then each item alone in its block (words: the old ones replaced by new ones and
+  nothing else; links: gone or leading to a page that fits; a dropped name flagged and left alone), every other
+  difference a wrong edit. `SyncScore` adds up over runs (`Acceptance::sync_score`, `arm_stats`); the floor is on the
+  total. `DocsSync::validate` computes the dead links and refuses a key that differs.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

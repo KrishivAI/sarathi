@@ -7,14 +7,15 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::{AUDIT, Audit};
+use crate::docs_sync::{DOCS_SYNC, DocsSync};
 use crate::expect::Expect;
 use crate::seo::{SEO, Seo};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`). It reads this version and every one
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`). It reads this version and every one
 /// before.
-pub const BRIEF_SET_VERSION: u32 = 9;
+pub const BRIEF_SET_VERSION: u32 = 10;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +67,11 @@ pub struct Brief {
     /// check reads. Version 9; none when absent. A harness must not show its `defects` and `injected` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<Audit>,
+    /// A docs sync task: both versions of a product's docs, a site that links to them and quotes them, and what the
+    /// change made wrong there ([`DocsSync`]), which the `docs_sync` check reads. Version 10; none when absent. A harness
+    /// must not show its `items`, `traps` and `injected` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs_sync: Option<DocsSync>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -172,6 +178,22 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(d) = &self.docs_sync {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `docs_sync`",
+                    self.id
+                ));
+            }
+            d.validate()
+                .map_err(|why| format!("brief `{}`, docs_sync: {why}", self.id))?;
+        }
+        if self.docs_sync.is_some() != (self.acceptance == DOCS_SYNC) {
+            return Err(format!(
+                "brief `{}`: a `docs_sync` task and the `{DOCS_SYNC}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -255,6 +277,15 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 10 && b.docs_sync.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`docs_sync` came in brief set version 10; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -307,6 +338,7 @@ mod tests {
             writing: None,
             seo: None,
             audit: None,
+            docs_sync: None,
         }
     }
 
@@ -364,8 +396,8 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":10}"),
-            Err(BriefError::Version(10))
+            parse_brief_set("{\"sarathi_brief_set\":11}"),
+            Err(BriefError::Version(11))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),
