@@ -81,8 +81,8 @@ def check_changelog(version: str) -> None:
         fail(f"CHANGELOG.md has no '## {version} (YYYY-MM-DD)' heading")
 
 
-def check_checkout() -> None:
-    """An upload comes from a clean checkout of a commit on main."""
+def check_checkout() -> str:
+    """An upload comes from a clean checkout of a commit on main. Returns that commit."""
     if output("git", "status", "--porcelain"):
         fail("the checkout has changes; release from a clean one")
     output("git", "fetch", "--quiet", "origin", "main")
@@ -90,14 +90,22 @@ def check_checkout() -> None:
     behind = int(output("git", "rev-list", "--count", "HEAD..origin/main"))
     if int(output("git", "rev-list", "--count", "origin/main..HEAD")):
         fail("HEAD has commits that are not on origin/main")
-    commit = output("git", "rev-parse", "--short", "HEAD").strip()
+    commit = output("git", "rev-parse", "HEAD").strip()
     print(f"release: from commit {commit}, {behind} commits behind origin/main", flush=True)
+    return commit
 
 
-def on_crates_io(name: str, version: str) -> bool:
+def check_commit(commit: str) -> None:
+    """A first release waits between uploads; the checkout must not move meanwhile."""
+    if output("git", "rev-parse", "HEAD").strip() != commit:
+        fail(f"the checkout is no longer at {commit}. Go back to it and run the same command again.")
+
+
+def on_crates_io(name: str, version: str | None = None) -> bool:
+    """Whether crates.io has this version of the crate, or without a version, any crate of this name."""
     # Outside the workspace: inside it, cargo would describe the local crate.
     with tempfile.TemporaryDirectory() as empty:
-        cmd = ("cargo", "info", "--registry", "crates-io", f"{name}@{version}")
+        cmd = ("cargo", "info", "--registry", "crates-io", f"{name}@{version}" if version else name)
         done = subprocess.run(cmd, cwd=empty, capture_output=True, text=True, check=False)
     if done.returncode == 0:
         return True
@@ -120,8 +128,9 @@ def package(order: list[str], allow_dirty: bool) -> None:
         fail("a package does not build")
 
 
-def upload(name: str, version: str) -> None:
+def upload(name: str, version: str, commit: str) -> None:
     for attempt in range(1, LIMIT_TRIES + 1):
+        check_commit(commit)
         done = subprocess.run(
             ["cargo", "publish", "--locked", "-p", name], cwd=ROOT, stderr=subprocess.PIPE, text=True, check=False
         )
@@ -152,8 +161,7 @@ def main() -> None:
     if args.version:
         check_changelog(args.version)
     output("bash", "scripts/license-copies.sh")
-    if args.upload:
-        check_checkout()
+    commit = check_checkout() if args.upload else ""
     package(order, allow_dirty=not args.upload)
     if not args.upload:
         print("release: every check passed; nothing was uploaded")
@@ -161,11 +169,15 @@ def main() -> None:
 
     left = [name for name in order if not on_crates_io(name, args.version)]
     if left:
+        taken = [name for name in left if on_crates_io(name)]
+        if taken:
+            print(f"release: crates.io already has a crate named {', '.join(taken)}. In a first release that crate is")
+            print("release: somebody else's: stop here. In a later one, check on crates.io that it is yours.")
         print(f"release: this uploads {len(left)} crates at {args.version}, for good: {', '.join(left)}")
         if input(f"Type {args.version} to go on: ").strip() != args.version:
             fail("stopped; nothing was uploaded")
     for name in left:
-        upload(name, args.version)
+        upload(name, args.version, commit)
     print(f"release: {args.version} is on crates.io. Next: the tag (RELEASING.md, step 4).")
 
 
