@@ -293,6 +293,7 @@ pub enum ResponseFormat {
 /// from or written to a prompt cache are counted apart.
 ///
 /// `None` means the provider did not report the count; `Some(0)` means it reported zero.
+/// Serialized, a count that was not reported is `null`.
 /// A provider that does not report cache counts has them in `input_tokens`.
 ///
 /// More counts may be added, so other crates start from `Usage::default()` and set fields.

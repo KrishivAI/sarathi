@@ -577,6 +577,44 @@ mod tests {
     }
 
     #[test]
+    fn stream_usage_keeps_unreported_apart_from_zero() {
+        let zero = Usage {
+            output_tokens: Some(0),
+            cache_read_input_tokens: Some(0),
+            ..Default::default()
+        };
+        for (start, delta, want) in [
+            ("null", "null", None),
+            ("{}", "{}", None),
+            (
+                r#"{"cache_read_input_tokens":0,"cache_creation_input_tokens":null}"#,
+                r#"{"output_tokens":0}"#,
+                Some(zero),
+            ),
+        ] {
+            let mut d = StreamDecoder::new(ProviderKind::Anthropic);
+            let events = d
+                .feed(
+                    format!(
+                        "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"m1\",\"model\":\"m\",\"usage\":{start}}}}}\n\n\
+                         event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{delta}}}\n\n\
+                         event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            assert_eq!(
+                events,
+                [StreamEvent::Done {
+                    finish_reason: Some(FinishReason::Stop),
+                    usage: want
+                }],
+                "{start} {delta}"
+            );
+        }
+    }
+
+    #[test]
     fn builds_request_with_system_field_and_default_max_tokens() {
         let req = request(vec![
             msg(Role::System, "be brief"),
