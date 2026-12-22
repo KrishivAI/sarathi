@@ -293,12 +293,12 @@ POSTS = [
                  "or let the program ask again before the page counts as timed out."),
          faq=[
              ("How do I raise the time limit?",
-              "Use the flag `--timeout`, which takes seconds. Values above 300 are refused.", 5),
+              "Use the flag --timeout, which takes seconds. Values above 300 are refused.", 5),
              ("What do the other exit codes mean?",
               ("Exit code 0 means all pages passed, exit code 1 means a fault, and exit code 2 means unreadable "
                "settings."), 7),
              ("Can the check ask a slow server again?",
-              "Yes. With `--retries` it asks again up to 5 times before the page counts as timed out.", 8),
+              "Yes. With --retries it asks again up to 5 times before the page counts as timed out.", 8),
          ],
          line="What exit code 3 of pellin-check means, how to raise the time limit, and what the other codes say."),
     post("ask", "library", "how-do-i-print-at-the-library", "How do I print at the library?",
@@ -510,7 +510,7 @@ POSTS = [
              ("How do I check a larger site?",
               "Split the site by folder and start one run for each. The reports can be joined afterwards.", 6),
              ("Can I check only a few pages?",
-              "Yes. With `--max-pages 200` the run stops after 200 pages and says so in the report.", 8),
+              "Yes. With --max-pages 200 the run stops after 200 pages and says so in the report.", 8),
          ],
          line="The page limit of one pellin-check run, how long a run takes, and how to split a site that is larger."),
     post("ask", "library", "can-i-bring-food", "Can I eat and drink in the library?",

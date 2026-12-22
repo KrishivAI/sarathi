@@ -554,7 +554,7 @@ mod tests {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
             parse_brief_set("{\"sarathi_brief_set\":16}"),
-            Err(BriefError::Version(15))
+            Err(BriefError::Version(16))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

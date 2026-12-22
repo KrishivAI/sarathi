@@ -625,7 +625,7 @@ fn the_task_and_the_check_come_together() {
         l.as_object_mut().unwrap().remove("aeo");
     });
     assert!(err.contains("`aeo`"), "{err}");
-    let err = without(&|l| l["acceptance"] = json!("social"));
+    let err = without(&|l| l["acceptance"] = json!("other"));
     assert!(err.contains("`aeo`"), "{err}");
 }
 
