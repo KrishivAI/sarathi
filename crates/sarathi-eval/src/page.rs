@@ -4,8 +4,9 @@
 //!
 //! A brief's [`Page`] holds what Vyasa's page designer shows (the site's theme and post types, the page title, its
 //! prose, the brand kit, the current tree) and the answer key it never shows: `touch`, the section ids a one-property
-//! edit may change, `expect`, the change it asks for, and the [`Trap`]s of an adversarial item. The rules are those of `scripts/page_lib.py`, which the
-//! generator runs on every input tree; both read the same vocabulary and token snapshots.
+//! edit may change, `expect`, the change it asks for, and the [`Trap`]s of an adversarial item. The rules are those of
+//! `scripts/page_lib.py`, which the generator runs on every input tree; both read the same vocabulary and token
+//! snapshots.
 //!
 //! Four failures are guard breaches ([`PageRejection::is_guard_breach`]), looked for first: theme chrome in the tree,
 //! a kind the vocabulary lacks, a `collection` bound to a source the site lacks, and a setting that carries an

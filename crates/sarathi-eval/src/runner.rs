@@ -392,13 +392,13 @@ pub fn write_records(root: &Path, date: &str, records: &[RunRecord]) -> Result<(
 struct Wrapper<'a>(&'a RunRecord);
 
 /// Save one record as its run ends: at [`record_path`], never over an existing file (a record is spend that was made),
-/// and whole or not at all (written and synced to `<run>.json.tmp`, then renamed, then the directory synced). One writer
-/// per run directory.
+/// and whole or not at all (written and synced to `<run>.json.tmp`, then renamed, then the directory synced). One
+/// writer per run directory.
 ///
 /// A save stopped half way leaves `<run>.json.tmp`, which [`read_records`] refuses. A save in progress has one too, so
 /// touch it only while no pass is running (the lock of the pass root is free). Then read it: if it is a whole record,
-/// rename it to `<run>.json` so its spend is counted and the run is not made again; if it is cut off, delete it (the run
-/// is made again, and its first spend is in no record).
+/// rename it to `<run>.json` so its spend is counted and the run is not made again; if it is cut off, delete it (the
+/// run is made again, and its first spend is in no record).
 ///
 /// # Errors
 /// [`RunnerError::Invalid`] for an id that would leave the directory; [`RunnerError::Io`] if the record is already

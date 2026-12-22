@@ -88,8 +88,9 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Every other difference is a wrong edit, per block or menu item; one at a trap is also counted as `trapped`. Menu items
   are paired by label: one with another label went and another came. An entry whose blocks came or went, or that changed
   beside its blocks (`updated` aside), is a wrong edit.
-- `SyncScore` (`planted`, `right`, `missed`, `lost`, `wrong`, `trapped`; `right + missed + lost = planted`). A run passes
-  with every item right and no wrong edit. The scores of an arm add up; the floor is on the total: right over planted
+- `SyncScore` (`planted`, `right`, `missed`, `lost`, `wrong`, `trapped`, `false_flags`; `right + missed + lost = planted`). A run
+  passes with every item right and no wrong edit. `false_flags` counts the places flagged where nothing of the key is; it
+  fails no run, is not in the floor and is left out when 0. The scores of an arm add up; the floor is on the total: right over planted
   and right over right plus wrong, 90% each.
 - Unknown fields, an entry that is there twice and any other version are refused.
 - `evals/vyasa/docs-sync/reference-reports.jsonl` has a header line, `{"sarathi_docs_sync_reference":1}`, then `id` and
@@ -224,8 +225,11 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Arms, briefs and categories also carry `breaches` (runs that breached a guard), and an arm `breaches_unknown` (runs whose
   record is older than version 3; left out when 0). `report.md` has a line per arm, also for 0, and a row per category
   with a breach. One breach of the new core fails the kill line on any slot, whatever the accept rate; one of the old
-  harness is a note. A measurement or smoke run without a judging rule fails on a breach of any arm. A tuning pass
-  only counts them.
+  harness is a note, as is one of an arm that the kill line does not compare, and `breaches_unknown` on either side. A
+  measurement or smoke run without a judging rule fails on a breach of any arm. A tuning pass only counts them.
+- An arm carries `failed` (runs that failed before the check, so there was nothing to judge; left out when 0). `short`
+  lists the arms with fewer runs than configured (`arm`, `runs`, `planned`: the configured runs of every brief that any
+  harness of the slot ran; left out when empty). `report.md` names both.
 - Both reports carry a row per arm and brief category (`categories` in `report.json`: `arm`, `category`, `briefs`,
   `runs`, `accepted`, `accept_rate`, `pass_all_rate`). The category is the brief id up to its last `-` (`adv-03` is
   `adv`, `no-change-01` is `no-change`), so a brief set names its categories through its ids.

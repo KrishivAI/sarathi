@@ -717,6 +717,7 @@ fn the_report_adds_up_the_scores_of_every_run_of_the_arm() {
         prices,
         kill_line: None,
         stopped: Vec::new(),
+        short: Vec::new(),
         deviations: 0,
     };
     let text = to_markdown(&report);
