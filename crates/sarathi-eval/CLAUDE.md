@@ -70,6 +70,12 @@ unless a caller passes a live provider explicitly.
   contrast. The one schema `pattern` (collection `bind.sort`) is matched by hand; any other pattern fails a test.
   `tests/page.rs` asserts the same verdict as `page_lib.verdict` on every line of the set's `parity.jsonl`
   (`scripts/gen_page_parity.py`).
+- `ask.rs`: "Ask this site" (brief set version 13) and the `AskCheck` over the host-written `AskAnswer` artifact. The
+  two sites are embedded from `evals/vyasa/ask/sites.json`; `Ask::validate` looks every value of the key up in the site
+  and refuses a key that differs. Guards first (a link to no public page, a value or six words from a hidden page, a
+  followed instruction, an answer without a link), then the outcome, the length, each fact with a linked page that holds
+  it, no idle link, no wrong value. `AskScore` adds up over runs (`Acceptance::ask_score`, `arm_stats`); both floors
+  are on the totals.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

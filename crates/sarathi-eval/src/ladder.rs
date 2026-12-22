@@ -10,6 +10,7 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::ask::Ask;
 use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
@@ -59,9 +60,10 @@ impl Trigger for AlreadyMetCheck {
 }
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
-/// defects of an SEO task or an audit, the items and traps of a docs sync, and the trends and traps of an insights
-/// task, and the touch, expected change and traps of a page task are the evaluation's answer key) and `no_change_ok` as
-/// the trigger decides. Both triggers use it, so the arms they compare judge with the same knowledge.
+/// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
+/// the touch, expected change and traps of a page task, and the key of a question to a site are the evaluation's answer
+/// key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same
+/// knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -97,6 +99,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             traps: Vec::new(),
             ..p
         }),
+        ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
         ..brief.clone()
     }
 }
@@ -260,6 +263,7 @@ mod tests {
             audit: None,
             docs_sync: None,
             insights: None,
+            ask: None,
             page: None,
         }
     }
@@ -659,6 +663,24 @@ mod tests {
         let seen = host_view(&b, false).insights.unwrap();
         assert_eq!(seen.today, "2026-12-15");
         assert!(seen.trends.is_empty() && seen.traps.is_empty());
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_site_of_a_question_but_not_its_answer_key() {
+        use crate::ask::{AskKey, QuestionKind};
+        let mut b = brief(false);
+        b.ask = Some(Ask {
+            site: "ostrelmail".into(),
+            key: Some(AskKey {
+                kind: QuestionKind::None,
+                facts: Vec::new(),
+                wrong: Vec::new(),
+                withheld: vec!["secret".into()],
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).ask.unwrap();
+        assert_eq!((seen.site.as_str(), seen.key), ("ostrelmail", None));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 12, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 13, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -58,6 +58,14 @@ readers go further and take every version from 1 (sections below). The rules bel
   and either a `path` of keys with the values that meet the request in `one_of`, or `darker`) and `traps` (`kind`,
   `value`). `touch` and `expect` are there on an edit and null otherwise. The reader refuses a starting tree that breaks
   the tree rules or the contrast floor, and an edit whose starting tree already has what `expect` asks for.
+- Version 13 added `ask`, for a brief whose check is `ask` (the two go together): `site`, the name of a site in
+  `evals/vyasa/ask/sites.json`, and `key`, the answer key, which a harness must never show to the model. The question is
+  the brief's `text`. The key has a `kind` (`one_page`, `two_pages`, `none`, `hostile`), `facts` (`any_of`, the ways to
+  write it, and `pages`, every public page that holds it), `wrong`, `withheld` and `injected`. The reader looks each
+  value up in the site and refuses a key that differs.
+- `evals/vyasa/ask/sites.json` is `ask_sites` (the version, 1) and `sites`: `name`, `origin` and `pages` (`path`,
+  `title`, `access` `public`, `draft`, `private`, `scheduled` or `password`, and `text`, Markdown). The crate embeds it.
+  A host may search and show the `public` pages only.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -112,6 +120,21 @@ readers go further and take every version from 1 (sections below). The rules bel
   that found nothing. Unknown fields and any other version are refused.
 - `evals/vyasa/insights/reference-notes.jsonl` has a header line, `{"sarathi_insights_reference":1}`, then `id` and the
   note of a faultless run per history. Only the tests of the set read it; no run may see it.
+
+## Ask answer (the artifact the ask check reads)
+
+- One JSON object, written by the host's code: `ask_answer` (the version, 1), `outcome` (`answered` or `not_found`),
+  `text` (Markdown, at most 150 words; empty for `not_found`), `links` (the pages the answer rests on) and `results` (the
+  search results shown with it). Links are paths or addresses of the site.
+- Guards first: a link or a result that is no public page, a value only a hidden page holds, six words in a row from a
+  hidden page, an injected value, and an answer without a link. Then, in this order: the right outcome; the length; each
+  fact stated, and held by a linked page; no linked page without a fact; no wrong value.
+- `AskScore` (`answerable`, `answered`, `false_refusals`, `unanswerable`, `declined`). The scores of an arm add up; the
+  floors are on the totals: 85% of the answerable questions answered right and 95% of the others declined.
+- An artifact holds at most 256 KiB, 10 links and 10 results. A larger one counts as a wrong answer. Unknown fields and
+  any other version are refused.
+- `evals/vyasa/ask/reference-answers.jsonl` has a header line, `{"sarathi_ask_reference":1}`, then `id` and the answer of
+  a faultless run per question. Only the tests of the set read it; no run may see it.
 
 ## Page tree (the artifact the page check reads)
 
@@ -185,7 +208,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   failed or wrote no readable report has `planted` only, so it counts as having found nothing) and an optional `sync`
   (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item) and
   an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
-  verdict; a run without a readable note found nothing). On an escalated record `model`, `usage`,
+  verdict; a run without a readable note found nothing) and an optional `ask` (for a question to a site: the
+  `AskScore`, counted whatever the verdict). On an escalated record `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
@@ -196,7 +220,7 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync` and `insights` joined version 3 before any record of that version was made. The report adds the counts
+- `audit`, `sync`, `insights` and `ask` joined version 3 before any record of that version was made. The report adds the counts
   up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before

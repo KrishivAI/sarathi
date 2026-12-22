@@ -259,6 +259,31 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.ask {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} questions to a site: {} of {} answerable ones right ({}), {} of the others \"not found\" by mistake; {} of {} unanswerable ones declined ({}); floor {}% and {}%: {}\n",
+                a.arm,
+                s.answered,
+                s.answerable,
+                share(s.answered, s.answerable),
+                s.false_refusals,
+                s.declined,
+                s.unanswerable,
+                share(s.declined, s.unanswerable),
+                crate::ask::FLOOR_PERCENT,
+                crate::ask::DECLINE_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -373,6 +398,7 @@ mod tests {
                 audit: None,
                 sync: None,
                 insights: None,
+                ask: None,
             })
             .collect()
     }

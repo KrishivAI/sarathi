@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 use crate::docs_sync::SyncScore;
@@ -123,6 +124,12 @@ pub trait Acceptance {
         _brief: &Brief,
         _out: Option<&HarnessOutput>,
     ) -> Option<InsightsScore> {
+        None
+    }
+
+    /// For a question to a site, which of the two shares it counts in and whether it is right, whatever the verdict;
+    /// `out` is `None` when the run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn ask_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AskScore> {
         None
     }
 }
@@ -307,6 +314,7 @@ pub fn run_one(
         audit: None,
         sync: None,
         insights: None,
+        ask: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -318,6 +326,7 @@ pub fn run_one(
             rec.audit = acceptance.audit_score(brief, Some(&out));
             rec.sync = acceptance.sync_score(brief, Some(&out));
             rec.insights = acceptance.insights_score(brief, Some(&out));
+            rec.ask = acceptance.ask_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -329,6 +338,7 @@ pub fn run_one(
             rec.audit = acceptance.audit_score(brief, None);
             rec.sync = acceptance.sync_score(brief, None);
             rec.insights = acceptance.insights_score(brief, None);
+            rec.ask = acceptance.ask_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -520,6 +530,7 @@ mod tests {
             audit: None,
             docs_sync: None,
             insights: None,
+            ask: None,
             page: None,
         }
     }
@@ -725,6 +736,7 @@ mod tests {
             audit: None,
             sync: None,
             insights: None,
+            ask: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -768,6 +780,7 @@ mod tests {
             audit: None,
             sync: None,
             insights: None,
+            ask: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),
