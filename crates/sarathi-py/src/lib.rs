@@ -12,6 +12,7 @@ mod infer;
 mod models;
 mod permit;
 mod runtime;
+mod shape;
 mod tool;
 
 use pyo3::prelude::*;

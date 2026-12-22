@@ -95,7 +95,7 @@ for event in session.run("How many orders do we have?"):
 | The function | The model sees |
 |---|---|
 | returns a `str` | the text |
-| returns anything else | its JSON; a value that is not JSON is an error result naming the type |
+| returns anything else | its JSON, also for the types a parameter can have; a value that is not JSON is an error result naming the type |
 | returns text with a lone surrogate, as in some file names | U+FFFD in its place, also inside JSON |
 | raises `sarathi.ToolError("...")` | an error result with exactly that text |
 | raises another exception | an error result, `ValueError: ...`, cut to a fixed length |
@@ -106,11 +106,17 @@ Tracebacks go to the `sarathi` logger, not to the model: they can hold paths and
 send. A panic or a failed task in the binding also becomes an error result.
 
 ### Input schema
-The decorator reads the signature once, when the tool is defined. Step 1 has the types up to `Literal`, and `Annotated`.
+The decorator reads the signature once, when the tool is defined.
 
 - Supported: `str`, `int`, `float`, `bool`, `None`, `list[T]`, `dict[str, T]`, `Union` and `Optional`, `Literal`,
   `Enum`, `TypedDict`, dataclasses, `date`, `datetime`, and Pydantic models (by their own schema method, without
   importing Pydantic). `Annotated[T, "text"]` gives a parameter its description.
+- The function gets values of the types it names: an `Enum` member, a `date`, an instance of the dataclass or model.
+  Of a `Union` it gets the first type that can be made from the value. What a class refuses (`2026-02-31`, an error in
+  `__post_init__`, a Pydantic validation error) is an error result naming the argument, such as `points[1]`.
+- A model's `$defs` move to the root of the tool's schema, numbered, so that its references hold and two models with a
+  type of the same name stay apart.
+- A dataclass or `TypedDict` that contains itself is refused; a Pydantic model may.
 - The first paragraph of the docstring is the tool's description. A tool without one is refused.
 - A missing or unsupported hint, `*args`, `**kwargs` or a positional-only parameter raises `SchemaError` at the
   decorator, naming the parameter. `schema={...}` replaces inference.
