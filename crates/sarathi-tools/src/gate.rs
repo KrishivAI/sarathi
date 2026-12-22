@@ -37,8 +37,9 @@ pub enum Access {
     Allowed {
         /// The answer, or `None` when a rule or the mode allowed the call without asking.
         asked: Option<Decision>,
-        /// The session rule an "allow always" added, as text, so a resumed session can add it again.
-        added_rule: Option<String>,
+        /// The session rule an "allow always" added. A resumed session adds it again with [`Rule::exact`] from the
+        /// logged tool and subject; the rule's text is for display and does not parse back to the same rule.
+        added_rule: Option<Rule>,
     },
     /// Do not run it; the model is told this.
     Denied {
@@ -121,7 +122,7 @@ impl Gate {
                     },
                     Decision::AllowAlways => {
                         let rule = Rule::exact(Effect::Allow, &spec.name, subject.as_deref());
-                        let added_rule = Some(rule.as_str().to_owned());
+                        let added_rule = Some(rule.clone());
                         self.policy.add(Scope::Session, rule);
                         Access::Allowed {
                             asked: Some(answer),
@@ -203,7 +204,7 @@ mod tests {
         let first = block_on(g.check(&id(), &spec(), &json!({}), Some("ls".into())));
         assert!(matches!(
             &first,
-            Access::Allowed { added_rule: Some(r), .. } if r == "bash(ls)"
+            Access::Allowed { added_rule: Some(r), .. } if r.as_str() == "bash(ls)"
         ));
         assert!(matches!(
             block_on(g.check(&id(), &spec(), &json!({}), Some("ls".into()))),
@@ -228,6 +229,23 @@ mod tests {
             block_on(g.check(&id(), &spec(), &json!({}), Some("ls".into()))),
             Access::Denied { .. }
         ));
+    }
+
+    #[test]
+    fn an_added_rule_covers_its_subject_literally() {
+        let mut g = Gate::new(Policy::default(), Some(host(Decision::AllowAlways)));
+        let access = block_on(g.check(&id(), &spec(), &json!({}), Some("ls *.r?".into())));
+        let Access::Allowed {
+            added_rule: Some(rule),
+            ..
+        } = access
+        else {
+            panic!("allowed with a rule: {access:?}");
+        };
+        // A resumed session builds the same rule from the logged tool and subject.
+        assert_eq!(rule, Rule::exact(Effect::Allow, "bash", Some("ls *.r?")));
+        assert!(rule.matches("bash", Some("ls *.r?")));
+        assert!(!rule.matches("bash", Some("ls main.rs")));
     }
 
     #[test]

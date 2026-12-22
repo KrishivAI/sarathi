@@ -79,8 +79,8 @@ impl Rule {
         })
     }
 
-    /// A rule for exactly one tool and, when given, exactly one subject (no glob characters are special in it). Used
-    /// for an "allow always" answer, which covers what was asked and nothing wider.
+    /// A rule for exactly one tool and, when given, exactly one subject (no glob characters are special in either).
+    /// Used for an "allow always" answer. Without a subject it covers every call of the tool.
     pub fn exact(effect: Effect, tool: &str, subject: Option<&str>) -> Rule {
         Rule {
             effect,
@@ -99,14 +99,20 @@ impl Rule {
         self.effect
     }
 
-    /// The rule as written.
+    /// The rule as written. For a rule from [`Rule::exact`] this is for display: parsed, its `*` and `?` would be
+    /// globs.
     pub fn as_str(&self) -> &str {
         &self.source
     }
 
     /// Whether the rule covers a call of `tool` with `subject`.
     pub fn matches(&self, tool: &str, subject: Option<&str>) -> bool {
-        if !glob(&self.tool, tool) {
+        let same_tool = if self.literal {
+            *self.tool == *tool
+        } else {
+            glob(&self.tool, tool)
+        };
+        if !same_tool {
             return false;
         }
         match (&self.pattern, subject) {
@@ -117,17 +123,11 @@ impl Rule {
     }
 
     fn matches_subject(&self, pattern: &str, subject: &str) -> bool {
-        let one = |t: &str| {
-            if self.literal {
-                pattern == t
-            } else {
-                glob(pattern, t)
-            }
-        };
         if self.literal {
             // The person approved this exact string.
             return pattern == subject;
         }
+        let one = |t: &str| glob(pattern, t);
         let norm = normalise(subject);
         let raw = one(subject);
         match self.effect {
@@ -277,6 +277,7 @@ mod tests {
             "a non-normal subject is matched as approved"
         );
         assert!(Rule::exact(Effect::Allow, "bash", None).matches("bash", Some("x")));
+        assert!(!Rule::exact(Effect::Allow, "ba*", None).matches("bash", Some("x")));
     }
 
     #[test]

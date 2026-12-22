@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::gate::{Access, Gate};
 use crate::hook::Hooks;
+use crate::rule::Rule;
 use crate::tool::{ToolSpec, Toolbox};
 
 /// What became of a call.
@@ -189,8 +190,9 @@ pub struct Ready {
     pub subject: Option<String>,
     /// The host's answer, when it was asked: log it before the start mark.
     pub asked: Option<Decision>,
-    /// The session rule an "allow always" added; a resumed session adds it again from the log.
-    pub added_rule: Option<String>,
+    /// The session rule an "allow always" added. A resumed session adds it again with [`Rule::exact`] from the logged
+    /// `name` and `subject`, not from the rule's text.
+    pub added_rule: Option<Rule>,
 }
 
 /// The first half of a call.
