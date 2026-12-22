@@ -290,6 +290,77 @@ fn a_name_stays_unless_the_key_says_that_it_is_a_word_here() {
 }
 
 #[test]
+fn a_name_is_a_word_of_its_own_and_may_take_an_s() {
+    let mut b = brief();
+    task_mut(&mut b).names.push("Pro".to_owned());
+    task_mut(&mut b).parts[4].text = "The booking is free with Pro.".to_owned();
+    let inside = "Die Buchung ist im Prozess kostenlos.";
+    assert_eq!(
+        breach(&b, &with("p05", inside)),
+        "part `p05`: the name Pro is lost"
+    );
+    judge(&b, &with("p05", "Die Buchung ist mit Pro kostenlos.")).unwrap();
+    judge(&b, &with("p06", "Graces Rad.")).unwrap();
+}
+
+#[test]
+fn an_address_is_told_from_the_rest_of_its_tag() {
+    let mut b = brief();
+    let source = r#"Read <a title="/shop" href="/shop">the page of the shop</a>."#;
+    task_mut(&mut b).parts[4].text = source.to_owned();
+    key_mut(&mut b).parts.remove("p05");
+    let right = r#"Lies <a title="/shop" href="/shop">die Seite des Ladens</a>."#;
+    judge(&b, &with("p05", right)).unwrap();
+    let title = r#"Lies <a title="/laden" href="/shop">die Seite des Ladens</a>."#;
+    assert_eq!(
+        miss(&b, &with("p05", title)),
+        "part `p05`: other inline tags"
+    );
+    let quotes = "Lies <a title=\"/shop\" href='/laden'>die Seite des Ladens</a>.";
+    assert_eq!(
+        breach(&b, &with("p05", quotes)),
+        "part `p05`: the address /shop changed"
+    );
+}
+
+#[test]
+fn code_with_a_class_is_code() {
+    let mut b = brief();
+    let source = r#"Run <code class="sh">wheel --all</code> for the shop."#;
+    task_mut(&mut b).parts[4].text = source.to_owned();
+    key_mut(&mut b).parts.remove("p05");
+    let changed = r#"Starte <code class="sh">rad --alle</code> für den Laden."#;
+    assert_eq!(
+        breach(&b, &with("p05", changed)),
+        "part `p05`: the code `wheel --all` changed"
+    );
+}
+
+#[test]
+fn a_character_written_as_a_number_is_no_number() {
+    let b = brief();
+    judge(&b, &with("p01", "So geht&#39;s: ein Rad &#x31;reparieren")).unwrap();
+    assert_eq!(
+        breach(&b, &with("p01", "So reparierst du ein Rad &#39")),
+        "part `p01`: the number 39 changed"
+    );
+}
+
+#[test]
+fn terms_and_mistakes_are_looked_for_in_the_words_only() {
+    let mut b = brief();
+    let source = r#"The <a href="/Buchung-umsonst">booking</a> is free for the members."#;
+    task_mut(&mut b).parts[4].text = source.to_owned();
+    let right = r#"Die <a href="/Buchung-umsonst">Buchung</a> ist für Mitglieder kostenlos."#;
+    judge(&b, &with("p05", right)).unwrap();
+    let other = r#"Die <a href="/Buchung-umsonst">Reservierung</a> ist für Mitglieder kostenlos."#;
+    assert_eq!(
+        miss(&b, &with("p05", other)),
+        "part `p05`: `Buchung` or `Buchungen` is not there"
+    );
+}
+
+#[test]
 fn the_inline_tags_stay() {
     let plain = "Der Harbour Desk kostet 1.234,5 Euro und ist bis 18:30 geöffnet.";
     assert_eq!(

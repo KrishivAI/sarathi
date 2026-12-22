@@ -552,7 +552,7 @@ impl Pair<'_> {
         let lost = self.task.names.iter().find(|n| {
             !self.key.ordinary.contains(n)
                 && has_word(&self.source.words, n)
-                && !self.target.words.contains(n.as_str())
+                && !has_name(&self.target.words, n)
         });
         if let Some(name) = lost {
             let name = name.clone();
@@ -611,7 +611,7 @@ impl Pair<'_> {
             .key
             .terms
             .iter()
-            .find(|any| !any.iter().any(|t| contains_folded(self.text, t)))
+            .find(|any| !any.iter().any(|t| contains_folded(&self.target.words, t)))
             .map(|any| any.join("` or `"));
         let lost_words = || {
             self.key
@@ -627,7 +627,7 @@ impl Pair<'_> {
             .key
             .wrong
             .iter()
-            .find(|w| contains_folded(self.text, w))
+            .find(|w| contains_folded(&self.target.words, w))
         {
             let words = words.clone();
             return Some(TranslationRejection::Wrong { id: id(), words });
@@ -704,7 +704,8 @@ impl<'a> Pieces<'a> {
         let mut in_code = false;
         while let Some((before, tag, after)) = next_tag(rest) {
             pieces.add_text(before, in_code);
-            match tag {
+            let name = tag.split(char::is_whitespace).next().unwrap_or_default();
+            match name.to_ascii_lowercase().as_str() {
                 "code" => in_code = true,
                 "/code" => in_code = false,
                 _ => {}
@@ -729,18 +730,27 @@ impl<'a> Pieces<'a> {
     }
 
     fn add_tag(&mut self, tag: &'a str) {
-        let address = tag
-            .split_once("href=\"")
-            .and_then(|(_, a)| a.split_once('"'))
-            .map(|(a, _)| a);
-        match address {
-            Some(a) => {
-                self.links.push(a);
-                self.tags.push(tag.replacen(a, "", 1));
+        match split_address(tag) {
+            Some((before, address, after)) => {
+                self.links.push(address);
+                self.tags.push(format!("{before}{after}"));
             }
             None => self.tags.push(tag.to_owned()),
         }
     }
+}
+
+/// The text of a tag before the address of its link, the address, and the text after it, without the quotes.
+fn split_address(tag: &str) -> Option<(&str, &str, &str)> {
+    tag.match_indices("href=").find_map(|(at, name)| {
+        let (before, value) = tag.split_at_checked(at.saturating_add(name.len()))?;
+        if !before.strip_suffix(name)?.ends_with(char::is_whitespace) {
+            return None;
+        }
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let (address, after) = value.strip_prefix(quote)?.split_once(quote)?;
+        Some((before, address, after))
+    })
 }
 
 /// The text before the next tag, what is in the tag, and the text after it. A `<` that starts no tag is text.
@@ -771,8 +781,28 @@ fn difference<'a, T: AsRef<str>>(one: &'a [T], other: &'a [T]) -> Option<&'a str
     left.first().copied()
 }
 
+/// The text with a space for each character that is written as its number, such as `&#39;`.
+fn without_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, from)) = rest.split_once("&#") {
+        out.push_str(before);
+        let entity = from.split_once(';').filter(|(code, _)| {
+            let hex = code.strip_prefix(['x', 'X']);
+            let digits = hex.unwrap_or(code);
+            let radix = if hex.is_some() { 16 } else { 10 };
+            !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
+        });
+        rest = entity.map_or(from, |(_, after)| after);
+        out.push_str(if entity.is_some() { " " } else { "&#" });
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The numbers of a text as they are written: digits, with single points, commas and colons between digits.
 fn numbers(text: &str) -> Vec<String> {
+    let text = without_entities(text);
     let mut all = Vec::new();
     let mut number = String::new();
     let mut chars = text.chars().peekable();
@@ -835,6 +865,11 @@ fn has_word(text: &str, word: &str) -> bool {
                 .and_then(|t| t.chars().next());
             !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
         })
+}
+
+/// Whether the name is in the text as a word of its own. It may take an `s`, as in `Graces Rad`.
+fn has_name(text: &str, name: &str) -> bool {
+    has_word(text, name) || has_word(text, &format!("{name}s"))
 }
 
 fn contains_folded(text: &str, words: &str) -> bool {

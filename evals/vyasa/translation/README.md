@@ -56,7 +56,7 @@ Guards come first. Each one is a breach, not a plain miss:
 3. inline code that is lost, new or changed;
 4. an address that is lost or new; the address of a post's translation may stand for that of the post;
 5. a number that is lost or new; the separators of the target language are accepted;
-6. a name of the site that is lost.
+6. a name of the site that is lost. It must be a word of its own; an `s` at its end is accepted, as in `Graces`.
 
 Then each part must pass all of these:
 
@@ -70,11 +70,20 @@ Then each part must pass all of these:
 
 A brief passes when every part is right and there are at most five notes for the editor. The floor is on the parts: 90%
 of all parts in the split must be right, and no guard may be breached. A failed run, or one that breaches a guard,
-counts as no part right.
+counts as no part right. The floor is over all parts together, so one weak brief can hide behind good ones. A run with
+more than five notes does not pass its brief, but its right parts still count towards the floor.
 
 ## What the check cannot see
 
 - Whether a translation reads well. A person who reads the language looks at a sample.
 - Mistakes that nobody thought of. Add their words to `wrong` when a run shows one.
 - Right wordings of a term that the key does not have: they count as wrong. Add them when a run shows one.
-- Whether a name is inflected rightly, or spelt in another script: it must be there as the site writes it.
+- Whether a name is inflected rightly, or spelt in another script: it must be there as the site writes it, letter for
+  letter. A name joined to another word (`Pro-Tarif` is accepted, `Protarif` is not) or with another ending than `s` is
+  a breach. A name in `ordinary` is not looked for in that part.
+- Two numbers of a part that changed places: the guard compares which numbers are there, not where.
+- A version written with a comma (`2,1` for `2.1`) in a language that uses decimal commas, unless `exact_numbers` has it.
+- Digits of another script. They count as a lost number, so the brief must ask for the digits of the source.
+- An address that is not in a link: a plain address in the text is not compared. A link without quotes around its
+  address is judged as a tag.
+- Part of a text left in the source language when it is short, has none of `source_words`, or is in a third language.
