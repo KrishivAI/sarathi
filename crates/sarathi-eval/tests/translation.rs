@@ -300,7 +300,7 @@ fn a_name_is_a_word_of_its_own_and_may_take_an_s() {
         "part `p05`: the name Pro is lost"
     );
     judge(&b, &with("p05", "Die Buchung ist mit Pro kostenlos.")).unwrap();
-    judge(&b, &with("p06", "Graces Rad.")).unwrap();
+    judge(&brief(), &with("p06", "Graces Rad.")).unwrap();
 }
 
 #[test]
