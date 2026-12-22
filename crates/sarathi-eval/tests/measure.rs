@@ -76,6 +76,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             docs_sync: None,
             insights: None,
             ask: None,
+            social: None,
             page: None,
         })
         .collect()

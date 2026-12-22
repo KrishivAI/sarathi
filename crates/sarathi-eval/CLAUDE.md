@@ -76,6 +76,11 @@ unless a caller passes a live provider explicitly.
   followed instruction, an answer without a link), then the outcome, the length, each fact with a linked page that holds
   it, no idle link, no wrong value. `AskScore` adds up over runs (`Acceptance::ask_score`, `arm_stats`); both floors
   are on the totals.
+- `social.rs`: social drafts (brief set version 14) and the `SocialCheck` over the host-written `SocialDraft` artifact: a
+  text for X, one for LinkedIn, a newsletter and the words of a share card. `Social::validate` checks the key against the
+  post. Guards first (a text sent, a followed instruction, a number, name or link the post does not have), then the
+  bounds, plain text, the links, no tags, the card's characters, the banned words, the subject and the main point.
+  `SocialScore` adds up over runs (`Acceptance::social_score`, `arm_stats`); the floor of 85% is on the total.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

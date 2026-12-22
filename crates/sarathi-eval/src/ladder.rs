@@ -19,6 +19,7 @@ use crate::metrics::Escalation;
 use crate::page::Page;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
+use crate::social::Social;
 use crate::structural::{NoChangeKind, Proposal, Structural};
 use crate::writing::{Rules, Writing};
 
@@ -61,8 +62,8 @@ impl Trigger for AlreadyMetCheck {
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
 /// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
-/// the touch, expected change and traps of a page task, and the key of a question to a site are the evaluation's answer
-/// key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same
+/// the touch, expected change and traps of a page task, and the keys of a question to a site and of a social task are the
+/// evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same
 /// knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
@@ -100,6 +101,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             ..p
         }),
         ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
+        social: brief.social.clone().map(|s| Social { key: None, ..s }),
         ..brief.clone()
     }
 }
@@ -264,6 +266,7 @@ mod tests {
             docs_sync: None,
             insights: None,
             ask: None,
+            social: None,
             page: None,
         }
     }
@@ -681,6 +684,30 @@ mod tests {
         });
         let seen = host_view(&b, false).ask.unwrap();
         assert_eq!((seen.site.as_str(), seen.key), ("ostrelmail", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_social_task_but_not_its_answer_key() {
+        use crate::social::{SocialKey, SocialKind};
+        use crate::writing::Post;
+        let mut b = brief(false);
+        b.social = Some(Social {
+            address: "https://a.example/p".into(),
+            post: Post {
+                title: "T".into(),
+                blocks: Vec::new(),
+            },
+            key: Some(SocialKey {
+                kind: SocialKind::News,
+                topic: vec!["T".into()],
+                point: vec!["T".into()],
+                banned: Vec::new(),
+                banned_marks: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).social.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
     }
 
     #[test]
