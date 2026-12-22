@@ -46,11 +46,17 @@ fn http_is_reached_directly() {
     for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
         child.env_remove(name);
     }
-    let status = child.status().unwrap();
+    let output = child.output().unwrap();
     proxy.set_nonblocking(true).unwrap();
     assert_eq!(
         proxy.accept().map(|_| ()).map_err(|e| e.kind()),
         Err(ErrorKind::WouldBlock)
     );
-    assert!(status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    // The count: a filter that matches no test succeeds as well.
+    assert!(
+        output.status.success() && text.contains("1 passed"),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
