@@ -72,15 +72,19 @@ for event in session.run("How many orders do we have?"):
 - After a `fork`, the child has no runtime threads. The binding records the process id and raises a clear error in the
   child. Building a new agent there is supported only if a prototype shows it is safe.
 - At interpreter exit an `atexit` hook interrupts running turns and shuts the runtime down without
-  waiting for tools.
-  Threads that attach to Python after that use the fallible attach call and give up quietly.
+  waiting for tools beyond one second.
+  Before 3.14, CPython ends a thread that wants the GIL during finalization by unwinding its stack, and that crashes
+  the process when Rust frames that own Python objects lie on it. So a tool's code never has a Rust frame of ours
+  below it, and the hook lets no thread enter a stretch of Rust that calls Python any more and waits, without a limit,
+  for those inside one. These stretches are short, but a slow `__str__` or validator in one delays the exit.
+  A daemon thread that the author starts and that waits in one of our objects at exit is not covered.
 
 ## Tools
 `PyTool` implements the `Tool` trait of `sarathi-tools`; the driver does not know it is Python.
 
-- **Threads.** The runtime's async threads never hold the GIL for user code. A plain function runs on the blocking
-  pool, with the caller's `contextvars` copied. An `async def` tool runs on the caller's event loop under `run_async`,
-  and on a loop of its own on a blocking thread under `run`.
+- **Threads.** The runtime's async threads never hold the GIL for user code. A plain function runs on a
+  Python daemon thread of its own, with the caller's `contextvars` copied. An `async def` tool runs on the caller's
+  event loop under `run_async`, and on a loop of its own on such a thread under `run`.
 - **The waiting thread.** `run` waits with the GIL released and wakes regularly to check for signals. Ctrl-C interrupts
   the turn, waits for it to end in the log, then raises `KeyboardInterrupt`.
 - **Permissions.** `read_only=True`, `edits=True` and `evidence="..."` map to `ToolSpec`. `subject="path"` names the
@@ -135,7 +139,7 @@ the context (free-threaded 3.14 does pass it on), and there `cancelled()` is `Fa
 ## Permission callback
 `PermissionHost::ask` is synchronous and runs in the driver's loop, so it must not wait for Python. The binding
 answers `Pending`, has an `Approver` decide on a task of its own, and sends the answer as `Op::ToolDecision`. The
-callback runs as a tool does: a plain function on the blocking pool, an `async` one on the caller's loop. A callback
+callback runs as a tool does: a plain function on a thread of its own, an `async` one on the caller's loop. A callback
 that raises, or returns anything other than the three answers, denies the call, and the exception goes to the
 `sarathi` logger. An interrupt ends the question. With no callback, everything that would ask is denied.
 
