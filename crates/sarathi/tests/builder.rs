@@ -239,7 +239,12 @@ async fn a_name_taken_twice_is_a_build_error() {
         .tool(look().0)
         .build()
         .await;
-    assert!(matches!(built, Err(BuildError::Tool(_))));
+    let Err(e @ BuildError::Tool(_)) = built else {
+        panic!("expected a tool error");
+    };
+    // The tool error is the message, not also a source that a printed chain would repeat.
+    assert_eq!(e.to_string(), "two tools are named `look`");
+    assert!(std::error::Error::source(&e).is_none());
 }
 
 #[tokio::test]

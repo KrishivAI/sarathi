@@ -22,8 +22,8 @@ pub type Agent<C, T = ToolSet, S = MemoryStore, P = DenyAsks> = Driver<S, C, Too
 #[derive(Debug, thiserror::Error)]
 pub enum BuildError {
     /// A tool could not be added (its name is taken).
-    #[error("a tool could not be added: {0}")]
-    Tool(#[source] ToolError),
+    #[error(transparent)]
+    Tool(ToolError),
     /// A tool's input schema is not usable.
     #[error(transparent)]
     Schema(#[from] BadSchema),
