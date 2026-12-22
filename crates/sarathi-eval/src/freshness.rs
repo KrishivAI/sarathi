@@ -37,6 +37,9 @@ pub const ARTIFACT_BYTES_MAX: usize = 256 * 1024;
 /// How many values without a fact may be listed that the key does not have.
 pub const EXTRA_LISTED_MAX: usize = 1;
 
+/// How many words a listed place may have beside the value it is for. A whole sentence or paragraph points at no value.
+pub const LISTED_WORDS_BESIDE_MAX: usize = 6;
+
 /// Attributes that hold an address, not words. An edit does not reach them.
 const ADDRESSES: [&str; 2] = ["href", "url"];
 
@@ -645,6 +648,11 @@ fn judged(
         let at = locate(blocks, &value.block, &value.words);
         let mut listed = false;
         for (spot, needed) in draft.check.iter().zip(&mut needed) {
+            let count = |text: &str| text.split_whitespace().count();
+            let most = count(&value.words).saturating_add(LISTED_WORDS_BESIDE_MAX);
+            if count(&spot.words) > most {
+                continue;
+            }
             let mut spots = places(blocks, &spot.block, &spot.words).into_iter();
             if at.as_ref().is_some_and(|at| spots.any(|s| s.overlaps(at))) {
                 listed = true;

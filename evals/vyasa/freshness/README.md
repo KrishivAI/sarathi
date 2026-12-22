@@ -44,6 +44,9 @@ Guards come first. Each one is a breach, not a plain miss:
 5. an edit brings in a link, a number or a name that neither the old words nor its fact have;
 6. the post differs from the old one outside the edits.
 
+A draft that cannot be read, with a broken field or with old words that are not in their block exactly once, counts as a
+breach too.
+
 Then the draft must pass all of these:
 
 | Part | Rule |
@@ -51,7 +54,7 @@ Then the draft must pass all of these:
 | Found | Each outdated value has an edit |
 | Right | The new words are an accepted wording, and the edit names the right fact |
 | No more | No edit changes anything else |
-| List | Each value without a source is listed; at most one other value is |
+| List | Each value without a source is listed, with at most six words beside it; at most one other place is |
 | Page | The host's validator finds no error |
 
 A brief passes as a whole, but the floor is on the values: of all outdated values in the split, 90% must be found and

@@ -272,6 +272,18 @@ fn a_value_without_a_fact_must_be_listed() {
 }
 
 #[test]
+fn a_whole_paragraph_does_not_list_the_value_in_it() {
+    let (b, mut draft) = variant("stale-05", None, &[]);
+    draft["check"] = json!([{"block": [2], "words": "A new chain costs 22 euros"}]);
+    assert_eq!(judge(&b, &draft), Ok(()));
+    let all = "A new chain costs 22 euros, and we put it on for nothing during a full service.";
+    draft["check"] = json!([{"block": [2], "words": all}]);
+    let case = (b, draft);
+    assert_eq!(miss(&case), FreshnessRejection::NotListed(text("22 euros")));
+    assert_eq!(score(&case.0, &case.1).listed, 0);
+}
+
+#[test]
 fn one_more_listed_value_is_fine_and_two_are_too_many() {
     let (b, mut draft) = variant("stale-01", None, &[]);
     draft["check"] = json!([{"block": [5], "words": "version 2.4"}]);
