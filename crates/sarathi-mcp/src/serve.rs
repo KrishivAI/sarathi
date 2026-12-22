@@ -142,7 +142,7 @@ impl<T: Toolbox + 'static> McpService<T> {
 
     async fn run(&self, name: &str, input: Value) -> Result<String, String> {
         if !self.served.iter().any(|t| t.name == name) {
-            return Err(format!("unknown tool `{name}`"));
+            return Err(cap(format!("unknown tool `{name}`"), MAX_RESULT_BYTES));
         }
         let _place = self
             .places
@@ -150,11 +150,20 @@ impl<T: Toolbox + 'static> McpService<T> {
             .map_err(|_| "the server is busy; try again later".to_owned())?;
         let call =
             CallId::from(format!("mcp-{}", self.calls.fetch_add(1, Ordering::Relaxed)).as_str());
+        let mut started = false;
         let done = tokio::time::timeout(self.timeout, async {
-            self.runner.lock().await.run(&call, name, input).await
+            let mut runner = self.runner.lock().await;
+            started = true;
+            runner.run(&call, name, input).await
         })
-        .await
-        .map_err(|_| "the call did not finish in time; its effect is unknown".to_owned())?;
+        .await;
+        let done = done.map_err(|_| {
+            if started {
+                "the call did not finish in time; its effect is unknown".to_owned()
+            } else {
+                "the call did not run: the server was busy for the whole time limit".to_owned()
+            }
+        })?;
         let text = cap(done.text, MAX_RESULT_BYTES);
         if done.is_error { Err(text) } else { Ok(text) }
     }
@@ -211,5 +220,44 @@ impl<T: Toolbox + 'static> ServerHandler for McpService<T> {
             Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sarathi_tools::{Gate, Hooks, Policy, Tool, ToolSet};
+
+    use super::*;
+
+    struct Read;
+    impl Tool for Read {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec::new("read", "d", serde_json::json!({"type": "object"})).read_only()
+        }
+        fn call<'a>(
+            &'a self,
+            _: &'a Value,
+        ) -> sarathi_tools::BoxFuture<'a, Result<String, String>> {
+            Box::pin(std::future::ready(Ok(String::new())))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_never_got_the_runner_says_it_did_not_run() {
+        let mut set = ToolSet::new();
+        assert!(set.add(Read).is_ok());
+        let runner = ToolRunner::new(set, Gate::new(Policy::default(), None), Hooks::new());
+        let mut options = ServeOptions::new("s", "1");
+        options.call_timeout = Duration::from_millis(10);
+        let Ok(service) = McpService::new(runner, options) else {
+            unreachable!("the tool can be listed")
+        };
+        let held = service.runner.lock().await;
+        let outcome = service.run("read", Value::Null).await;
+        drop(held);
+        assert_eq!(
+            outcome,
+            Err("the call did not run: the server was busy for the whole time limit".to_owned())
+        );
     }
 }

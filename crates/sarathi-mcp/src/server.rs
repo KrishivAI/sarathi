@@ -2,6 +2,7 @@
 //! Connecting to one server and listing its tools.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -57,7 +58,7 @@ impl ServerOptions {
 }
 
 /// A server run as a child process, spoken to on its standard input and output.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct StdioCommand {
     /// The program.
     pub program: PathBuf,
@@ -67,6 +68,19 @@ pub struct StdioCommand {
     pub env: Vec<(OsString, OsString)>,
     /// Working directory; the caller's when `None`.
     pub cwd: Option<PathBuf>,
+}
+
+/// Variables are shown by name only; their values are often keys.
+impl fmt::Debug for StdioCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let env: Vec<&OsString> = self.env.iter().map(|(name, _)| name).collect();
+        f.debug_struct("StdioCommand")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("env", &env)
+            .field("cwd", &self.cwd)
+            .finish()
+    }
 }
 
 /// Why a server could not be used.
@@ -306,6 +320,18 @@ fn origin(url: &reqwest::Url) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_names_variables_without_their_values() {
+        let command = StdioCommand {
+            program: "server".into(),
+            env: vec![("API_KEY".into(), "sk-value".into())],
+            ..StdioCommand::default()
+        };
+        let shown = format!("{command:?}");
+        assert!(shown.contains("API_KEY"), "{shown}");
+        assert!(!shown.contains("sk-value"), "{shown}");
+    }
 
     #[test]
     fn only_https_leaves_this_machine() {

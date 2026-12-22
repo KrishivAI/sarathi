@@ -6,8 +6,10 @@ An embeddable agent harness in Rust: the run loop, context and compaction, tools
 session log, completion checks and evals. Sarathi runs agents safely with **your** tools inside **your** application.
 It is not a workflow framework and not a model gateway.
 
-> **Status: early and pre-release.** The workspace builds and the crate boundaries exist, but most crates are stubs and
-> the API is unstable. Nothing is published to crates.io yet.
+> **Status: pre-release.** The run loop, session log, provider clients, tools and permissions, context management and
+> evals work and are tested offline. `sarathi-mcp` and `sarathi-skills` are still empty, and the facade has no builder
+> yet. The API is unstable until 1.0. Nothing is published to crates.io yet; see [CHANGELOG.md](CHANGELOG.md) for what
+> 0.1.0 will contain.
 
 ## Design principles
 

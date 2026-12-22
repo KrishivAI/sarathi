@@ -30,7 +30,7 @@ of it as a `Tool`. The host chooses every tool; this crate adds none.
 | Unlisted | a call is answered as an unknown tool and never reaches the runner |
 | Permission | every call passes the runner's hooks and gate; the opt-in lists a tool but does not allow it |
 | Order | one call at a time, 4 waiting, the next is refused |
-| Limits | 10 minutes for a call, a permission question included; 64 KiB result or error |
+| Limits | 10 minutes for a call, the wait for its turn and a permission question included; 64 KiB result or error. A call cut while waiting for its turn says it did not run; any other says its effect is unknown |
 | Failures | a result with `isError`, so the caller's model can read it |
 
 `readOnlyHint` is sent as information; nothing is enforced by it. Not done: HTTP, resources,

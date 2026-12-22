@@ -15,8 +15,8 @@ that no rule matches falls back to the permission mode (`Mode`). Two exceptions:
 read-only is denied even when an allow rule matches, and in `ToolRunner` a host's "allow always" answer adds a
 session allow rule for that exact call, which then runs later matching calls without asking even where an ask rule
 matches. The `sarathi-core` driver keeps "allow always" itself instead: no session rule is added; the core records
-the answer in the log (so it survives a restart) and runs later calls of that tool that would be asked about without
-asking. Deny rules still win in both.
+the answer in the log (so it survives a restart) and runs later calls of that tool on the same subject without
+asking (for a tool that reports no subject: later calls with the same input). Deny rules still win in both.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. Most hosts depend on the
 [`sarathi`](https://crates.io/crates/sarathi) facade crate, which re-exports this one.

@@ -256,6 +256,7 @@ fn allow(h: &mut Harness, call: &CallId) -> Vec<Action> {
     h.send(Input::Verdict {
         call: call.clone(),
         verdict: Verdict::Allow,
+        subject: None,
     })
 }
 
@@ -608,11 +609,16 @@ fn an_unreadable_input_is_answered_and_counted() {
 fn permissions_deny_ask_and_allow_always() {
     let mut h = Harness::native();
     h.send(user("go"));
-    let a = h.answer(native(None, &[("toolu_1", "edit", "{}")], "tool_use"));
+    let a = h.answer(native(
+        None,
+        &[("toolu_1", "edit", r#"{"n":0}"#)],
+        "tool_use",
+    ));
     let call = evaluate(&a).unwrap();
     let a = h.send(Input::Verdict {
         call: call.clone(),
         verdict: Verdict::Deny("outside the project".into()),
+        subject: None,
     });
     assert_eq!(
         results(&a),
@@ -624,6 +630,7 @@ fn permissions_deny_ask_and_allow_always() {
     let a = h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     assert_eq!(
         appended(&a),
@@ -654,18 +661,14 @@ fn permissions_deny_ask_and_allow_always() {
         }
     );
     assert!(run_tool(&a).is_some());
-    let a = done(&mut h, &"toolu_2".into(), "changed", false);
+    done(&mut h, &"toolu_2".into(), "changed", false);
 
-    // Later asks for the same tool run without asking.
-    let _ = a;
-    let a = h.answer(native(
-        None,
-        &[("toolu_3", "edit", r#"{"x":1}"#)],
-        "tool_use",
-    ));
+    // The same call again runs without asking.
+    let a = h.answer(native(None, &[("toolu_3", "edit", "{}")], "tool_use"));
     let a = h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     assert!(run_tool(&a).is_some());
     done(&mut h, &"toolu_3".into(), "changed", false);
@@ -674,6 +677,7 @@ fn permissions_deny_ask_and_allow_always() {
     h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     let a = h.send(Input::Op(Op::ToolDecision {
         call: "toolu_4".into(),
@@ -682,6 +686,55 @@ fn permissions_deny_ask_and_allow_always() {
         },
     }));
     assert_eq!(results(&a), [("toolu_4".into(), "not now".into(), true)]);
+}
+
+/// Answers with one `edit` call and an ask verdict on `subject`; whether it ran without asking.
+fn edit_runs_unasked(h: &mut Harness, id: &str, input: &str, subject: Option<&str>) -> bool {
+    let a = h.answer(native(None, &[(id, "edit", input)], "tool_use"));
+    let a = h.send(Input::Verdict {
+        call: evaluate(&a).unwrap(),
+        verdict: Verdict::Ask,
+        subject: subject.map(Into::into),
+    });
+    run_tool(&a).is_some()
+}
+
+fn decide(h: &mut Harness, id: &str, decision: Decision) {
+    let a = h.send(Input::Op(Op::ToolDecision {
+        call: id.into(),
+        decision,
+    }));
+    assert!(run_tool(&a).is_some());
+    done(h, &id.into(), "changed", false);
+}
+
+#[test]
+fn allow_always_covers_the_same_subject_only() {
+    let mut h = Harness::native();
+    h.send(user("go"));
+    assert!(!edit_runs_unasked(&mut h, "t1", r#"{"n":1}"#, Some("a.md")));
+    decide(&mut h, "t1", Decision::AllowAlways);
+    // Same subject, other input: covered.
+    assert!(edit_runs_unasked(&mut h, "t2", r#"{"n":2}"#, Some("a.md")));
+    done(&mut h, &"t2".into(), "changed", false);
+    // Another subject, or none with the approved call's input: asked.
+    assert!(!edit_runs_unasked(&mut h, "t3", r#"{"n":1}"#, Some("b.md")));
+    decide(&mut h, "t3", Decision::AllowOnce);
+    assert!(!edit_runs_unasked(&mut h, "t4", r#"{"n":1}"#, None));
+    decide(&mut h, "t4", Decision::AllowOnce);
+    // "Once" was not remembered.
+    assert!(!edit_runs_unasked(&mut h, "t5", r#"{"n":5}"#, Some("b.md")));
+}
+
+#[test]
+fn allow_always_without_a_subject_covers_the_same_input_only() {
+    let mut h = Harness::native();
+    h.send(user("go"));
+    assert!(!edit_runs_unasked(&mut h, "t1", r#"{"n":1}"#, None));
+    decide(&mut h, "t1", Decision::AllowAlways);
+    assert!(edit_runs_unasked(&mut h, "t2", r#"{"n":1}"#, None));
+    done(&mut h, &"t2".into(), "changed", false);
+    assert!(!edit_runs_unasked(&mut h, "t3", r#"{"n":2}"#, None));
 }
 
 #[test]
@@ -856,6 +909,7 @@ fn interrupting_an_ask_answers_the_call() {
     h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     let a = h.send(Input::Op(Op::Interrupt));
     assert_eq!(
@@ -929,6 +983,7 @@ fn inputs_out_of_place_are_refused() {
         Input::Verdict {
             call: "a".into(),
             verdict: Verdict::Allow,
+            subject: None,
         },
         Input::ToolAbandoned { call: "a".into() },
         Input::Op(Op::ToolOutput {
@@ -1107,6 +1162,7 @@ fn a_shutdown_before_the_verdict_never_asks() {
     let a = h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     assert!(
         a.iter()
@@ -1135,7 +1191,7 @@ fn a_refusal_with_one_id_twice_answers_it_once() {
 #[test]
 fn tools_allowed_for_the_session_carry_over() {
     let mut config = CoreConfig::new(ModelProfile::native(), tools(), Seq(1));
-    config.allowed_always = vec!["edit".into()];
+    config.allowed_always = vec![Approval::new("edit", None, raw("{}"))];
     let mut h = Harness::native();
     h.core = Core::new(config);
     h.send(user("go"));
@@ -1143,10 +1199,11 @@ fn tools_allowed_for_the_session_carry_over() {
     let a = h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     assert!(
         run_tool(&a).is_some(),
-        "no ask for a tool allowed for the session"
+        "no ask for a call allowed for the session"
     );
     done(&mut h, &"toolu_1".into(), "ok", false);
     // The rules still deny.
@@ -1158,6 +1215,7 @@ fn tools_allowed_for_the_session_carry_over() {
     let a = h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Deny("read-only mode".into()),
+        subject: None,
     });
     assert!(run_tool(&a).is_none());
     assert_eq!(results(&a)[0].1, "read-only mode");
@@ -1248,6 +1306,7 @@ fn a_shutdown_during_an_ask_ends_the_turn() {
     h.send(Input::Verdict {
         call: evaluate(&a).unwrap(),
         verdict: Verdict::Ask,
+        subject: None,
     });
     let a = h.send(Input::Op(Op::Shutdown));
     assert_eq!(

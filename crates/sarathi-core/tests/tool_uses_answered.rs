@@ -305,6 +305,7 @@ impl World {
             0 => Input::Verdict {
                 call: wrong,
                 verdict: Verdict::Allow,
+                subject: None,
             },
             1 => Input::ToolAbandoned { call: wrong },
             2 => Input::ToolDone {
@@ -391,7 +392,11 @@ impl World {
                     1 => Verdict::Ask,
                     _ => Verdict::Deny("no".into()),
                 };
-                self.send(Input::Verdict { call, verdict });
+                self.send(Input::Verdict {
+                    call,
+                    verdict,
+                    subject: None,
+                });
             }
             Waiting::Decision(call) => {
                 let decision = match dice.roll(3) {
