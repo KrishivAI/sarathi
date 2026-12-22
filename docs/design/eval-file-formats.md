@@ -86,6 +86,14 @@ readers go further and take every version from 1 (sections below). The rules bel
   reason why there is no repair). It also has `injected`, words that a planted instruction asks for. A `block` is a list
   of indexes: that of the block on the page, then one for each list of children. The reader refuses a task whose
   `faults` are not those of the page, or whose key does not fit them.
+- Version 19 added `import`, for a brief whose check is `import` (the two go together): `source` (the old HTML), `post`
+  (what the import made of it), `warnings` (what the importer could not keep), `addresses` (each an old address, `from`,
+  and its new path, `to`) and `key`, the answer key, which a harness must never show to the model. The key has
+  `reference` (the blocks after a right cleanup), `also` (other right ones), `may_go` (words of the source that go),
+  `reported` (each a `reason` and words that its block `holds`), `excerpt` (groups of words), `alt` (each the `url` of
+  an image and groups of words it `holds`), `kinds` (`fake_heading`, `typed_list`, `missing_text`, `shortcode`,
+  `old_address` or `loose_code`; none for a clean post) and `injected`, words that a planted instruction asks for. The
+  reader refuses a key whose blocks do not have the words, links and images of the source.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -199,6 +207,16 @@ readers go further and take every version from 1 (sections below). The rules bel
 - An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
 - `evals/vyasa/access/reference-repairs.jsonl` has a header line, `{"sarathi_access_reference":1}`, then `id` and
   `draft`, the artifact of a faultless run, for each page. Only the tests of the set read it; no run may see it.
+
+## Import cleanups (the artifact the import check reads)
+
+- One JSON object, written by the host's code: `import_draft` (the version, 1), `post` (the whole post after the
+  cleanup, in the form of `import.post`), `errors` (what the host's validator finds wrong with the post; empty when it
+  is valid) and `left` (what the run reports, each the index of a top-level `block` and a `reason`: `shortcode`,
+  `old_address` or `missing_text`).
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/import/reference-cleanups.jsonl` has a header line, `{"sarathi_import_reference":1,"importer":…}`
+  (the commit of Vyasa that made the posts), then `id` and `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
 
 ## Page tree (the artifact the page check reads)
 

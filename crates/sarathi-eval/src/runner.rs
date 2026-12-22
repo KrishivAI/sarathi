@@ -564,6 +564,7 @@ mod tests {
             social: None,
             aeo: None,
             access: None,
+            import: None,
             page: None,
         }
     }
