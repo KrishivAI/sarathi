@@ -39,6 +39,9 @@ A crate depends only on crates in its own or a lower layer (`scripts/layering.py
 
 ## Quick start
 
+To use Sarathi in your own project, start with [Getting started](docs/getting-started.md): an agent that runs with no
+network and no key. To work on Sarathi itself:
+
 ```text
 git clone https://github.com/KrishivAI/sarathi
 cd sarathi

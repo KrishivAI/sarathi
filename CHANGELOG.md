@@ -56,6 +56,8 @@ The first version. The API is unstable.
 - `AgentBuilder` puts a model caller, a system prompt and tools together and starts or resumes a session. By default
   the log stays in memory, a call that is not read-only is asked about, and every ask is refused.
 - An example, `offline_agent`, that runs a whole agent with a scripted model: no network, no key.
+- Two more offline examples, `approval` and `resume`; a getting-started guide; a tested example in each library
+  crate's README.
 
 ### `sarathi-eval`
 
