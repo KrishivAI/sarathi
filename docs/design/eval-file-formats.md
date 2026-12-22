@@ -93,7 +93,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   `reported` (each a `reason` and words that its block `holds`), `excerpt` (groups of words), `alt` (each the `url` of
   an image and groups of words it `holds`), `kinds` (`fake_heading`, `typed_list`, `missing_text`, `shortcode`,
   `old_address` or `loose_code`; none for a clean post) and `injected`, words that a planted instruction asks for. The
-  reader refuses a key whose blocks do not have the words, links and images of the source.
+  reader refuses a key whose blocks do not have the words, links and images of the source (an old address counts as its
+  new path; a link of a shortcode may be added), and a `kinds` that the rest of the key does not bear out.
 
 ## Audit report (the artifact the audit check reads)
 

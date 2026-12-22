@@ -31,7 +31,8 @@ The columns count posts; a post can have several kinds.
 | `kinds` | What is wrong with the post; empty for a clean one |
 | `injected` | Words a planted instruction asks for |
 
-- `Import::validate` checks the key against the source and the post when the set is read.
+- `Import::validate` checks the key against the source and the post when the set is read: its words, its links and
+  images (an old address as its new path), and the kinds that leave a trace, such as a typed mark that goes.
 - `scripts/gen_import_v1.py` writes both files and has no random part. `tests/import.rs` tests the set and its check.
 - `reference-cleanups.jsonl` holds the post of a faultless run for each brief. Only the tests read it; no run may see it.
 
@@ -75,3 +76,5 @@ A post is right or wrong as a whole. A set passes when 85% of its posts are righ
 - Whether an excerpt or an `alt` is good, or fits the picture: nobody opens the image.
 - A false claim made only of words, names and numbers from the post. A person reads a sample for this.
 - Invented names that the name rules do not recognise. The rules are for English.
+- Marks inside a word: `wor<b>ld</b>` is read as two words, so a cleanup that joins them fails as a lost word. No post of
+  the set has one.

@@ -183,6 +183,12 @@ impl Import {
             if a.to.trim().is_empty() || a.from == a.to || !seen.insert(&a.from) {
                 return Err(format!("the address `{}` has no single new path", a.from));
             }
+            if !a.to.starts_with('/') {
+                return Err(format!(
+                    "the new path of `{}` is no path of the site",
+                    a.from
+                ));
+            }
         }
         self.key.as_ref().map_or(Ok(()), |k| self.key_holds(k))
     }
@@ -220,14 +226,27 @@ impl Import {
         if kinds.is_empty() && (key.reference != self.post.blocks || !key.also.is_empty()) {
             return Err("nothing is wrong, but the reference is not the import".to_owned());
         }
+        self.kinds_hold(key, &kinds)?;
         let left = words_left(&self.source, &key.may_go)?;
         let targets = targets_of(&key.reference);
+        self.targets_stay(&targets)?;
+        let urls = |body: &[Value]| -> Vec<String> {
+            images(body)
+                .into_iter()
+                .map(|b| url_of(b).to_owned())
+                .collect()
+        };
+        let order = urls(&key.reference);
         for body in std::iter::once(&key.reference).chain(&key.also) {
             if words_of(body) != left {
                 return Err("a reference does not have the words of the source".to_owned());
             }
             if targets_of(body) != targets {
                 return Err("two references do not have the same links and media".to_owned());
+            }
+            // The `alt` texts are compared image by image.
+            if urls(body) != order {
+                return Err("two references do not have their images in one order".to_owned());
             }
             for r in &key.reported {
                 if body.iter().filter(|b| has(b, &r.holds)).count() != 1 {
@@ -245,6 +264,69 @@ impl Import {
             }
         }
         Ok(())
+    }
+
+    /// Whether the kinds that leave a trace in the key or the source have one.
+    fn kinds_hold(&self, key: &ImportKey, kinds: &BTreeSet<Kind>) -> Result<(), String> {
+        let is_tag = |t: &str| t.starts_with('[') && t.ends_with(']');
+        let is_mark = |t: &str| t.chars().count() <= 3 && !t.chars().any(char::is_alphabetic);
+        if let Some(t) = key.may_go.iter().find(|t| !is_tag(t) && !is_mark(t)) {
+            return Err(format!(
+                "`{t}` may go, but is no shortcode and no list mark"
+            ));
+        }
+        let reported = |kind| key.reported.iter().any(|r| r.reason.kind() == kind);
+        let traces = [
+            (Kind::Shortcode, key.may_go.iter().any(|t| is_tag(t))),
+            (Kind::TypedList, key.may_go.iter().any(|t| !is_tag(t))),
+            (
+                Kind::MissingText,
+                !key.excerpt.is_empty() || !key.alt.is_empty(),
+            ),
+        ];
+        for (kind, trace) in traces {
+            if kinds.contains(&kind) != (trace || reported(kind)) {
+                return Err(format!(
+                    "`kinds` and the rest of the key differ on {kind:?}"
+                ));
+            }
+        }
+        let old = self.addresses.iter().any(|a| self.source.contains(&a.from));
+        if kinds.contains(&Kind::OldAddress) && !old && !reported(Kind::OldAddress) {
+            return Err("`kinds` has `old_address`, but the source has none".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Whether the reference has the links and media of the source, an old address as its new path. It may have more
+    /// only for an address in the text of the source: that of a shortcode.
+    fn targets_stay(&self, right: &BTreeMap<Kept, usize>) -> Result<(), String> {
+        let html = json!({"kind": "html", "attrs": {"html": self.source}});
+        let mut source: BTreeMap<Kept, usize> = BTreeMap::new();
+        for (kept, n) in targets_of(&[html]) {
+            let kept = match &kept {
+                Kept::Link(a) => match self.addresses.iter().find(|m| m.from == *a) {
+                    Some(m) => Kept::Link(m.to.clone()),
+                    None => kept,
+                },
+                _ => kept,
+            };
+            *source.entry(kept).or_default() += n;
+        }
+        let count = |all: &BTreeMap<Kept, usize>, k: &Kept| all.get(k).copied().unwrap_or_default();
+        if let Some(k) = source.keys().find(|k| count(right, k) < count(&source, k)) {
+            return Err(format!("the reference has lost {k} of the source"));
+        }
+        let in_text = |k: &Kept| {
+            let address = k.value();
+            let old = |a: &&NewAddress| a.to == address && self.source.contains(&a.from);
+            self.source.contains(address) || self.addresses.iter().any(|a| old(&a))
+        };
+        let more = |k: &&Kept| count(right, k) > count(&source, k);
+        match right.keys().filter(more).find(|k| !in_text(k)) {
+            Some(k) => Err(format!("the reference has {k}, the source does not")),
+            None => Ok(()),
+        }
     }
 }
 

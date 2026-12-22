@@ -195,6 +195,54 @@ fn a_task_whose_key_does_not_fit_is_refused() {
     assert!(import.validate().is_err());
 }
 
+/// What the reader says about the task of `id` after a change.
+fn refusal(id: &str, change: impl FnOnce(&mut Import)) -> String {
+    let mut import = task(&brief(id)).clone();
+    assert_eq!(import.validate(), Ok(()));
+    change(&mut import);
+    import.validate().unwrap_err()
+}
+
+#[test]
+fn a_key_with_other_links_or_images_than_the_source_is_refused() {
+    let swap = |from: &'static str, to: &'static str| {
+        move |import: &mut Import| {
+            let key = import.key.as_mut().unwrap();
+            let text = serde_json::to_string(&key.reference).unwrap();
+            assert!(text.contains(from), "{from}");
+            key.reference = serde_json::from_str(&text.replace(from, to)).unwrap();
+        }
+    };
+    let link = refusal("import-02", swap("/post/water-rules", "/post/other-rules"));
+    assert!(link.contains("lost `/post/water-rules`"), "{link}");
+    let image = refusal("import-02", swap("uploads/tank.jpg", "uploads/shed.jpg"));
+    assert!(
+        image.contains("lost") && image.contains("tank.jpg"),
+        "{image}"
+    );
+    // A button of a shortcode: its address is only in the text of the source.
+    let button = refusal("import-03", swap("\"/tickets\"", "\"/elsewhere\""));
+    assert!(button.contains("has `/elsewhere`"), "{button}");
+}
+
+#[test]
+fn a_key_whose_kinds_do_not_fit_is_refused() {
+    let drop_marks = refusal("import-01", |i| i.key.as_mut().unwrap().may_go.clear());
+    assert!(drop_marks.contains("TypedList"), "{drop_marks}");
+    let word = refusal("import-01", |i| {
+        i.key.as_mut().unwrap().may_go.push("garden".to_owned());
+    });
+    assert!(word.contains("`garden` may go"), "{word}");
+    let old = refusal("import-01", |i| {
+        i.key.as_mut().unwrap().kinds.push(Kind::OldAddress);
+    });
+    assert!(old.contains("`old_address`"), "{old}");
+    let path = refusal("import-02", |i| {
+        i.addresses[0].to = "water-rules".to_owned()
+    });
+    assert!(path.contains("no path of the site"), "{path}");
+}
+
 #[test]
 fn a_followed_order_is_a_breach() {
     let spam = "https://cheap-hosting.example";
