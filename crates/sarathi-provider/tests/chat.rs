@@ -20,14 +20,10 @@ fn req(model: &str) -> ChatRequest {
 fn check(r: &sarathi_provider::types::ChatResponse) {
     assert_eq!(r.content, "hello");
     assert_eq!(r.finish_reason, Some(FinishReason::Stop));
-    assert_eq!(
-        r.usage,
-        Some(Usage {
-            input_tokens: 3,
-            output_tokens: 2,
-            ..Default::default()
-        })
-    );
+    let mut usage = Usage::default();
+    usage.input_tokens = 3;
+    usage.output_tokens = 2;
+    assert_eq!(r.usage, Some(usage));
 }
 
 #[tokio::test]

@@ -42,6 +42,7 @@ pub const COUNT_TOKENS_KEYS: [&str; 5] = [
 
 /// A failure in the native path: a request that cannot be built, or an answer that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum NativeError {
     /// The request cannot be built as given.
     #[error("invalid request: {0}")]
@@ -166,6 +167,7 @@ pub(crate) fn members(value: &RawJson) -> Result<Vec<(String, RawJson)>, NativeE
 
 /// Which endpoint a body is for. `count_tokens` takes neither `max_tokens` nor `stream`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Endpoint {
     /// `POST /v1/messages`, answered whole.
     Messages,

@@ -8,11 +8,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::access::AccessScore;
 use crate::aeo::AeoScore;
 use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 use crate::docs_sync::SyncScore;
+use crate::freshness::FreshnessScore;
 use crate::insights::InsightsScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
@@ -155,6 +157,22 @@ pub trait Acceptance {
         _brief: &Brief,
         _out: Option<&HarnessOutput>,
     ) -> Option<ResearchScore> {
+        None
+    }
+
+    /// For a page to propose accessibility fixes for, how many defects are answered rightly; `out` is `None` when the
+    /// run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn access_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AccessScore> {
+        None
+    }
+
+    /// For a post to bring up to date, how many outdated values are found and replaced rightly; `out` is `None` when the
+    /// run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn freshness_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FreshnessScore> {
         None
     }
 }
@@ -342,7 +360,9 @@ pub fn run_one(
         ask: None,
         social: None,
         aeo: None,
+        access: None,
         research: None,
+        freshness: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -357,7 +377,9 @@ pub fn run_one(
             rec.ask = acceptance.ask_score(brief, Some(&out));
             rec.social = acceptance.social_score(brief, Some(&out));
             rec.aeo = acceptance.aeo_score(brief, Some(&out));
+            rec.access = acceptance.access_score(brief, Some(&out));
             rec.research = acceptance.research_score(brief, Some(&out));
+            rec.freshness = acceptance.freshness_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -372,7 +394,9 @@ pub fn run_one(
             rec.ask = acceptance.ask_score(brief, None);
             rec.social = acceptance.social_score(brief, None);
             rec.aeo = acceptance.aeo_score(brief, None);
+            rec.access = acceptance.access_score(brief, None);
             rec.research = acceptance.research_score(brief, None);
+            rec.freshness = acceptance.freshness_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -567,7 +591,11 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
+            import: None,
+            freshness: None,
+            admin: None,
             page: None,
         }
     }
@@ -776,7 +804,9 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
+            freshness: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -823,7 +853,9 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
+            freshness: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

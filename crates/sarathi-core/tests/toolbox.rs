@@ -259,3 +259,67 @@ async fn a_rewrite_the_policy_would_ask_about_is_refused_though_the_host_allowed
     assert!(r[0].1 && r[0].0.contains("needs permission"), "{r:?}");
     assert_eq!(*page.edits.lock().unwrap(), 0);
 }
+
+#[tokio::test]
+async fn allow_always_covers_the_path_it_was_given_for() {
+    let mut policy = Policy::new(Mode::Bypass);
+    for (effect, rule) in [
+        (sarathi_tools::Effect::Ask, "edit(*.md)"),
+        (sarathi_tools::Effect::Deny, "edit(secret/*)"),
+    ] {
+        policy.add(Scope::Project, Rule::parse(effect, rule).unwrap());
+    }
+    let page = Page::default();
+    let tools = || ToolboxTools::new(page.clone(), policy.clone(), Hooks::new());
+    let defs = tools().defs().unwrap();
+    let config = || {
+        DriverConfig::new(ModelProfile::native(), defs.clone(), "You are a test.")
+            .with_limits(limits(10))
+    };
+    let model = Scripted::new(vec![
+        edit_call(1, "a.md", "one"),
+        edit_call(2, "a.md", "two"),
+        edit_call(3, "b.md", "three"),
+        edit_call(4, "secret/a.md", "four"),
+        finished("One."),
+        edit_call(5, "a.md", "five"),
+        edit_call(6, "c.md", "six"),
+        finished("Two."),
+    ]);
+    let store = Shared::default();
+    let (mut d, _) = Driver::new(
+        config(),
+        store.clone(),
+        model.clone(),
+        tools(),
+        Host(Some(Decision::AllowAlways)),
+    )
+    .await
+    .unwrap();
+    d.run_turn(user("Go."), &mut |_| {}).await.unwrap();
+    assert_eq!(asked_calls(d.log()), ["toolu_1", "toolu_3"]);
+    assert_eq!(*page.edits.lock().unwrap(), 3, "the denied edit never ran");
+    let session = d.session();
+    drop(d);
+
+    let deny = Decision::Deny {
+        reason: "not now".into(),
+    };
+    let (mut again, _) = Driver::resume(config(), store, session, model, tools(), Host(Some(deny)))
+        .await
+        .unwrap();
+    again.run_turn(user("Go on."), &mut |_| {}).await.unwrap();
+    assert_eq!(asked_calls(again.log()), ["toolu_1", "toolu_3", "toolu_6"]);
+    assert_eq!(*page.text.lock().unwrap(), "five");
+    check_log(again.log());
+}
+
+fn asked_calls(log: &sarathi_log::Log) -> Vec<String> {
+    log.entries()
+        .iter()
+        .filter_map(|e| match &e.body {
+            sarathi_log::Body::ToolAsk { call, .. } => Some(call.to_string()),
+            _ => None,
+        })
+        .collect()
+}

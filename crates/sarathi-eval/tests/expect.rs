@@ -2,7 +2,9 @@
 //! A brief's own rules (brief set version 4; version 5 adds the `no_change_kind` rule, 6 the `sections_exactly` rule) and the proposal's tokens (proposal version 3): each rule shape holds and
 //! fails as stated, a malformed rule is refused when the set is read, and the version rules hold.
 
-use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{
+    BRIEF_SET_VERSION, Brief, BriefError, Split, parse_brief_set, write_brief_set,
+};
 use sarathi_eval::expect::Expect;
 use sarathi_eval::runner::HarnessOutput;
 use sarathi_eval::structural::{Contrast, NoChangeKind, Proposal, Rejection, Structural};
@@ -66,7 +68,11 @@ fn brief(expect: Vec<Expect>) -> Brief {
         ask: None,
         social: None,
         aeo: None,
+        access: None,
         research: None,
+        import: None,
+        freshness: None,
+        admin: None,
         page: None,
     }
 }
@@ -248,11 +254,19 @@ fn a_set_round_trips_and_an_older_set_may_not_carry_rules() {
         json!({"contrast": "light text on bg", "at_least": 7}),
     )]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":17}"));
+    assert!(text.starts_with(&format!("{{\"sarathi_brief_set\":{BRIEF_SET_VERSION}}}")));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":17", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":4",
+        1,
+    );
     assert_eq!(parse_brief_set(&v4).unwrap().len(), 1);
-    let v3 = text.replacen("\"sarathi_brief_set\":17", "\"sarathi_brief_set\":3", 1);
+    let v3 = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":3",
+        1,
+    );
     assert!(matches!(
         parse_brief_set(&v3),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -320,7 +334,11 @@ fn a_no_change_kind_rule_needs_brief_set_version_5() {
     let b = brief(vec![rule(json!({"no_change_kind": "needs_input"}))]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v4 = text.replacen("\"sarathi_brief_set\":17", "\"sarathi_brief_set\":4", 1);
+    let v4 = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":4",
+        1,
+    );
     assert!(matches!(
         parse_brief_set(&v4),
         Err(BriefError::BadBrief { line: 2, .. })
@@ -392,9 +410,13 @@ fn a_malformed_sections_exactly_rule_is_refused() {
 fn a_sections_exactly_rule_needs_brief_set_version_6() {
     let b = brief(vec![rule(json!({"sections_exactly": ["hero"]}))]);
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
-    assert!(text.starts_with("{\"sarathi_brief_set\":17}"));
+    assert!(text.starts_with(&format!("{{\"sarathi_brief_set\":{BRIEF_SET_VERSION}}}")));
     assert_eq!(parse_brief_set(&text).unwrap(), vec![b]);
-    let v5 = text.replacen("\"sarathi_brief_set\":17", "\"sarathi_brief_set\":5", 1);
+    let v5 = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":5",
+        1,
+    );
     assert!(matches!(
         parse_brief_set(&v5),
         Err(BriefError::BadBrief { line: 2, .. })

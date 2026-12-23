@@ -15,6 +15,24 @@ Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent har
 
 > **Status: pre-release.** The API is unstable until 1.0. The minimum supported Rust version is 1.94.
 
+## Example
+
+A host talks to the agent in [`Op`]s. They serialize to JSON, so they can cross a pipe or a socket.
+
+```rust
+use sarathi_protocol::{Op, RawJson};
+
+# fn main() -> Result<(), serde_json::Error> {
+let op = Op::UserMessage { content: RawJson::string("How many words are in README.md?") };
+let line = serde_json::to_string(&op)?;
+assert!(line.starts_with(r#"{"user_message""#));
+assert_eq!(serde_json::from_str::<Op>(&line)?, op);
+# Ok(())
+# }
+```
+
+[`Op`]: https://docs.rs/sarathi-protocol/latest/sarathi_protocol/enum.Op.html
+
 ## License
 
 Apache-2.0. See `LICENSE` and `NOTICE` in this package.

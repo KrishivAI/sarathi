@@ -334,6 +334,45 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.access {
+            o.push_str(&format!(
+                "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.faults,
+                if s.faults == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.faults as f64)
+                },
+                crate::access::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.freshness {
+            let share = |n: usize, of: usize| match of {
+                0 => "n/a".to_owned(),
+                _ => pct(n as f64 / of as f64),
+            };
+            o.push_str(&format!(
+                "- {} outdated values: {} of {} found ({}), {} replaced rightly ({}); floor {}% each: {}; {} of {} \
+                 values without a source listed\n",
+                a.arm,
+                s.found,
+                s.outdated,
+                share(s.found, s.outdated),
+                s.right,
+                share(s.right, s.outdated),
+                crate::freshness::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+                s.listed,
+                s.unsourced
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -451,7 +490,9 @@ mod tests {
                 ask: None,
                 social: None,
                 aeo: None,
+                access: None,
                 research: None,
+                freshness: None,
             })
             .collect()
     }

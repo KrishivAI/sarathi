@@ -3,7 +3,7 @@
 //! `log.lock` (held while this store writes the session).
 
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,6 +30,11 @@ const LOCK_FILE: &str = "log.lock";
 ///
 /// Opening a session holds the store's session table while the file is read, so the first use of a large session
 /// delays other sessions' first use and appends in the same store.
+///
+/// On Unix a session's directory is created with mode 0700 and its files with 0600, because a log holds everything
+/// the model and the tools said. Sessions that already exist keep the modes they have, and so does the root
+/// directory. The host creates the root, with mode 0700, before it opens the store: a root the store creates gets the
+/// process's default mode, which may let others list the session ids.
 ///
 /// File IO runs on the blocking pool, so the futures never block an async runtime's worker.
 #[derive(Debug, Clone)]
@@ -138,12 +143,10 @@ impl Inner {
         let header = crate::new_header(crate::new_session_id(), created, forked_from);
         let dir = self.dir(header.session);
         std::fs::create_dir_all(&self.root)?;
-        std::fs::create_dir(&dir)?;
+        create_private_dir(&dir)?;
         let lock = lock_file(&dir, header.session)?;
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .append(true)
-            .open(dir.join(LOG_FILE))?;
+        let mut file =
+            private(OpenOptions::new().create_new(true).append(true)).open(dir.join(LOG_FILE))?;
         let mut line = encode_header(&header)?;
         line.push('\n');
         file.write_all(line.as_bytes())?;
@@ -310,16 +313,31 @@ impl Inner {
 }
 
 fn lock_file(dir: &Path, session: SessionId) -> Result<File, LogError> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
+    let lock = private(OpenOptions::new().create(true).truncate(false).write(true))
         .open(dir.join(LOCK_FILE))?;
     match lock.try_lock() {
         Ok(()) => Ok(lock),
         Err(TryLockError::WouldBlock) => Err(LogError::Locked(session)),
         Err(TryLockError::Error(e)) => Err(e.into()),
     }
+}
+
+/// Files these options create are for their owner only. Elsewhere than on Unix the folder's own rules apply.
+fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+    options
+}
+
+/// Creates `dir`, for its owner only on Unix.
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    private_dir(&mut DirBuilder::new()).create(dir)
+}
+
+fn private_dir(builder: &mut DirBuilder) -> &mut DirBuilder {
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+    builder
 }
 
 fn sync_dir(dir: &Path) -> io::Result<()> {

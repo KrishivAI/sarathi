@@ -34,3 +34,8 @@ pub use spill::{
     MemorySpill, SpillLimits, SpillRecord, SpillStore, Spilled, read_output, spill_output,
     verify_spill,
 };
+
+// Compiles and runs the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

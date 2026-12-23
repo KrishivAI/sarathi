@@ -990,7 +990,7 @@ pub(crate) fn own_content(b: &Value) -> Content {
     Content::of(&[own])
 }
 
-fn has_header(table: &Value) -> bool {
+pub(crate) fn has_header(table: &Value) -> bool {
     table
         .get("attrs")
         .and_then(|a| a.get("header"))
@@ -1006,7 +1006,7 @@ pub(crate) fn block_at<'a>(blocks: &'a [Value], at: &[usize]) -> Option<&'a Valu
     list.get(*last)
 }
 
-fn block_at_mut<'a>(blocks: &'a mut [Value], at: &[usize]) -> Option<&'a mut Value> {
+pub(crate) fn block_at_mut<'a>(blocks: &'a mut [Value], at: &[usize]) -> Option<&'a mut Value> {
     let (first, rest) = at.split_first()?;
     rest.iter().try_fold(blocks.get_mut(*first)?, |b, i| {
         b.get_mut("children")?.get_mut(*i)

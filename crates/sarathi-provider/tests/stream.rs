@@ -20,6 +20,9 @@ const OPENAI_STREAM: &str = concat!(
 );
 
 fn expected() -> Vec<StreamEvent> {
+    let mut usage = Usage::default();
+    usage.input_tokens = 3;
+    usage.output_tokens = 2;
     vec![
         StreamEvent::Delta {
             text: "h\u{e9}".into(),
@@ -27,11 +30,7 @@ fn expected() -> Vec<StreamEvent> {
         StreamEvent::Delta { text: "llo".into() },
         StreamEvent::Done {
             finish_reason: Some(FinishReason::Stop),
-            usage: Some(Usage {
-                input_tokens: 3,
-                output_tokens: 2,
-                ..Default::default()
-            }),
+            usage: Some(usage),
         },
     ]
 }

@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "sarathi"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sarathi-context",
  "sarathi-core",
@@ -1058,11 +1058,15 @@ dependencies = [
  "sarathi-protocol",
  "sarathi-provider",
  "sarathi-tools",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
 name = "sarathi-context"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sarathi-log",
  "sarathi-protocol",
@@ -1076,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "sarathi-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "proptest",
@@ -1094,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "sarathi-eval"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sarathi-core",
  "sarathi-log",
@@ -1108,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "sarathi-log"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sarathi-protocol",
  "serde",
@@ -1122,11 +1126,11 @@ dependencies = [
 
 [[package]]
 name = "sarathi-mcp"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "sarathi-protocol"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1135,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "sarathi-provider"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-stream",
  "bytes",
@@ -1152,11 +1156,11 @@ dependencies = [
 
 [[package]]
 name = "sarathi-skills"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "sarathi-tools"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sarathi-protocol",
  "serde_json",

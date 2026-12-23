@@ -410,3 +410,52 @@ async fn a_fork_point_at_the_end_of_the_seq_range_does_not_overflow() {
     let r = JsonlStore::new(root.path()).read(child).await;
     assert!(r.is_ok(), "{r:?}");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let root = tempfile::tempdir().unwrap();
+    let (id, _) = written(root.path()).await;
+    let log = JsonlStore::new(root.path()).log_path(id);
+    let dir = log.parent().unwrap();
+    assert_eq!(mode(dir), 0o700);
+    let mut files = 0;
+    for f in std::fs::read_dir(dir).unwrap() {
+        let f = f.unwrap().path();
+        assert_eq!(mode(&f), 0o600, "{}", f.display());
+        files += 1;
+    }
+    assert_eq!(files, 2, "the log and its lock");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_root_and_an_existing_session_keep_their_modes() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let root = tmp.path().join("root");
+    let (id, mut s) = written(&root).await;
+    assert_eq!(
+        mode(&root),
+        mode(&plain),
+        "a new root gets the default mode"
+    );
+
+    let log = JsonlStore::new(&root).log_path(id);
+    let dir = log.parent().unwrap();
+    std::fs::set_permissions(dir, PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&log, PermissionsExt::from_mode(0o644)).unwrap();
+    let next = s.log.next_seq();
+    let turn = s.tool_turn("y", "toolu_02");
+    JsonlStore::new(&root)
+        .append(id, next, turn, Durability::Durable)
+        .await
+        .unwrap();
+    assert_eq!(mode(dir), 0o755);
+    assert_eq!(mode(&log), 0o644);
+}

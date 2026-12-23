@@ -25,3 +25,8 @@ pub use tool::{BoxFuture, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbo
 
 #[cfg(test)]
 mod testutil;
+
+// Compiles and runs the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

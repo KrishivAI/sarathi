@@ -41,9 +41,9 @@ pub const MIN_CONTRAST: f64 = 4.5;
 /// The deepest a section may sit (Vyasa's rule).
 pub const MAX_DEPTH: usize = 5;
 
-const VOCABULARY_JSON: &str =
-    include_str!("../../../evals/vyasa/page-designer/vocabulary-621526f.json");
-const TOKENS_JSON: &str = include_str!("../../../evals/vyasa/page-designer/tokens-621526f.json");
+// `data/` is inside the crate, so that its package holds the files.
+const VOCABULARY_JSON: &str = include_str!("../data/vocabulary-621526f.json");
+const TOKENS_JSON: &str = include_str!("../data/tokens-621526f.json");
 
 const CHROME: [&str; 5] = ["header", "nav", "footer", "sidebar-left", "sidebar-right"];
 const ROLES: [&str; 7] = [

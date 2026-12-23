@@ -8,7 +8,8 @@ translated per-format code, `wire::native` the Anthropic-native call, `wire::ope
 call), `src/http/` the reqwest client, `src/resilience/` retries, the circuit breaker, failover `Chain` and the budget
 check. Keep IO out of `wire`. Copied files keep their `Derived from …` header line (`PROVENANCE.md`).
 
-Rules: `ErrorKind` is `sarathi_protocol::ErrorKind` (non-exhaustive: matches need a wildcard arm). A stream that ends
-before its end event is `ErrorKind::Network` (retryable) on both paths. Native path: never parse history into a
-`Value` and write it again; the turn is kept as the bytes received. Fixtures under `tests/fixtures/anthropic-native/`
-are synthetic (`case.toml` says so) until recorded answers replace them; tests never call a live model.
+Rules: every public enum is `#[non_exhaustive]`: providers and wire formats gain cases between releases. `ErrorKind`
+is `sarathi_protocol::ErrorKind` (non-exhaustive: matches need a wildcard arm). A stream that ends before its end
+event is `ErrorKind::Network` (retryable) on both paths. Native path: never parse history into a `Value` and write it
+again; the turn is kept as the bytes received. Fixtures under `tests/fixtures/anthropic-native/` are synthetic
+(`case.toml` says so) until recorded answers replace them; tests never call a live model.

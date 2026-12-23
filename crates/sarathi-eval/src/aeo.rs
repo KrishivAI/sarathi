@@ -506,6 +506,9 @@ impl AeoCheck {
         let none = |why: &str| AeoRejection::NoTask(why.to_owned());
         let task = brief.aeo.as_ref().ok_or_else(|| none("no `aeo`"))?;
         let key = task.key.as_ref().ok_or_else(|| none("no key"))?;
+        if task.post.blocks.is_empty() {
+            return Err(none("a post without blocks"));
+        }
         let draft = read_draft(out)?;
         // Not the request: its bounds would make an invented 40 or 200 look known.
         let others = [task.post.title.as_str(), brief.site_context.as_str()];
