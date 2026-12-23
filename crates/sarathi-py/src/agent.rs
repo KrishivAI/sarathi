@@ -89,6 +89,9 @@ impl Agent {
 }
 
 /// A conversation. One turn runs at a time.
+///
+/// Python's garbage collector does not see the tools a session holds. A tool that refers to its own session keeps
+/// both alive until the process ends; let it hold a `weakref.ref` of the session instead.
 #[pyclass(frozen, module = "sarathi")]
 pub(crate) struct Session {
     session: Arc<sarathi_binding::Session>,
@@ -106,13 +109,13 @@ impl Session {
     /// Starts a turn and returns the iterator of its events. Closing or dropping the iterator interrupts the turn.
     fn run(&self, py: Python<'_>, text: &str) -> PyResult<Turn> {
         runtime::get()?;
-        self.link.capture(py)?;
-        let turn = self
-            .session
-            .run(text)
+        let (turn, context) = self
+            .link
+            .start(py, || self.session.run(text))?
             .map_err(|e| SessionBusy::new_err(e.to_string()))?;
         Ok(Turn {
             turn,
+            _context: context,
             session: Arc::clone(&self.session),
             closed: AtomicBool::new(false),
         })
@@ -162,6 +165,8 @@ pub(crate) struct Turn {
     turn: Arc<sarathi_binding::Turn>,
     /// Keeps the session of `agent.session().run(...)` alive.
     session: Arc<sarathi_binding::Session>,
+    /// The context its tools run in; the session's link to it is weak.
+    _context: Arc<Py<PyAny>>,
     closed: AtomicBool,
 }
 
@@ -211,6 +216,14 @@ impl Turn {
     fn next(&self, py: Python<'_>) -> PyResult<Option<Event>> {
         let mut raised: Option<PyErr> = None;
         while !self.closed.load(Ordering::Relaxed) {
+            // Before each event, so that a turn whose events never pause is interrupted too.
+            if let Err(error) = py.check_signals() {
+                if raised.is_some() {
+                    return Err(error);
+                }
+                self.session.interrupt();
+                raised = Some(error);
+            }
             match py.detach(|| self.turn.wait(SIGNAL_CHECK)) {
                 Next::Event(event) if raised.is_none() => return Ok(Some(event)),
                 Next::Event(_) => {}
@@ -222,13 +235,6 @@ impl Turn {
                     return Ok(None);
                 }
                 Next::Waiting => {}
-            }
-            if let Err(error) = py.check_signals() {
-                if raised.is_some() {
-                    return Err(error);
-                }
-                self.session.interrupt();
-                raised = Some(error);
             }
         }
         raised.map_or(Ok(None), Err)

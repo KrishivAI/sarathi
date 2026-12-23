@@ -178,6 +178,30 @@ def test_context_variables_reach_the_tool():
     assert user.get() == "ada"
 
 
+def test_a_refused_run_leaves_the_running_turn_its_context():
+    user = contextvars.ContextVar("user", default="nobody")
+    inside, leave = threading.Event(), threading.Event()
+    seen = []
+
+    @sarathi.tool(read_only=True)
+    def who():
+        """Who."""
+        seen.append(user.get())
+        inside.set()
+        assert leave.wait(20)
+
+    session = agent([use("who"), use("who"), "ok"], who).session()
+    user.set("ada")
+    turn = session.run("go")
+    assert inside.wait(20)
+    user.set("bob")
+    with pytest.raises(sarathi.SessionBusy):
+        session.run("again")
+    leave.set()
+    list(turn)
+    assert seen == ["ada", "ada"]
+
+
 def test_one_turn_at_a_time_and_steer():
     inside, leave = threading.Event(), threading.Event()
 
@@ -291,6 +315,27 @@ def test_the_session_lives_as_long_as_its_turn_and_no_longer():
     list(turn)
     assert turn.outcome == "finished"
     del turn
+    wait_until_gone(gone)
+
+
+def test_a_context_that_holds_the_session_does_not_keep_it():
+    class Owner:
+        def look(self) -> str:
+            """Look."""
+            return "seen"
+
+    def use_it():
+        owner = Owner()
+        session = agent([use("look"), "ok"], owner.look).session()
+        contextvars.ContextVar("session").set(session)
+        assert session.ask("go") == "ok"
+        return weakref.ref(owner)
+
+    # In a context of its own, so that the variable goes with it.
+    wait_until_gone(contextvars.copy_context().run(use_it))
+
+
+def wait_until_gone(gone):
     deadline = time.monotonic() + 20
     while gone() is not None:
         assert time.monotonic() < deadline

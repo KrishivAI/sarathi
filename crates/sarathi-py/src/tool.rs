@@ -108,7 +108,8 @@ struct Options {
 /// Makes a function a tool: `@tool` or `@tool(read_only=True)`.
 ///
 /// The arguments' schema comes from the type hints and the description from the docstring's first paragraph. A tool
-/// that is neither `read_only` nor `edits` needs approval for every call.
+/// that is neither `read_only` nor `edits` needs approval for every call. Nothing can give that approval yet, so in
+/// the mode `default` such a call is refused.
 #[pyfunction]
 #[pyo3(signature = (
     function = None, /, *, name = None, description = None, read_only = false, edits = false, evidence = None,
@@ -216,27 +217,38 @@ impl Options {
 pub(crate) struct Link {
     /// Set once the session has started; weak, because the session holds its tools.
     pub(crate) session: OnceLock<Weak<Session>>,
-    /// The `contextvars` context of the last `run`.
-    context: Mutex<Option<Py<PyAny>>>,
+    /// The `contextvars` context of the last `run`. Weak, because a context can hold the session: the `Turn` owns it.
+    context: Mutex<Weak<Py<PyAny>>>,
 }
 
 impl Link {
-    /// Keeps the caller's context for the tools of the turn it is about to start.
-    pub(crate) fn capture(&self, py: Python<'_>) -> PyResult<()> {
+    /// Starts a turn with `run`. Its tools run in the caller's context for as long as the returned one is kept.
+    pub(crate) fn start<T, E>(
+        &self,
+        py: Python<'_>,
+        run: impl FnOnce() -> Result<T, E>,
+    ) -> PyResult<Result<(T, Arc<Py<PyAny>>), E>> {
         let context = py.import("contextvars")?.call_method0("copy_context")?;
-        let old = self
-            .context
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(context.unbind());
-        // Dropped after the lock: dropping a context can run Python code.
-        drop(old);
-        Ok(())
+        let context = Arc::new(context.unbind());
+        // Locked until the turn has started, so that its first tool waits for the context. A turn that is refused
+        // leaves the context of the running one.
+        let mut current = self.context.lock().unwrap_or_else(PoisonError::into_inner);
+        let started = run();
+        if started.is_ok() {
+            *current = Arc::downgrade(&context);
+        }
+        drop(current);
+        Ok(started.map(|turn| (turn, context)))
     }
 
     fn context(&self, py: Python<'_>) -> Option<Py<PyAny>> {
-        let context = self.context.lock().unwrap_or_else(PoisonError::into_inner);
-        context.as_ref().map(|c| c.clone_ref(py))
+        let context = self
+            .context
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .upgrade();
+        // Cloned after the lock: this may be the last owner, and dropping a context can run Python code.
+        context.map(|c| c.clone_ref(py))
     }
 
     fn interrupt(&self) {
