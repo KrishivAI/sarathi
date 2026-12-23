@@ -15,6 +15,9 @@ use sarathi_provider::{Client, Error, ErrorKind, ProviderKind, Target};
 
 const KEY: &str = "embed-key-1";
 
+/// Makes the target of a test server's address.
+type MakeTarget<'a> = &'a dyn Fn(&str) -> Target;
+
 // The second text's vector comes first: `index` decides.
 const OPENAI_EMB: &str = r#"{"model":"te3","data":[{"index":1,"embedding":[0.25]},{"index":0,"embedding":[0.5]}],"usage":{"prompt_tokens":4}}"#;
 const GEMINI_EMB: &str = r#"{"embeddings":[{"values":[0.5]},{"values":[0.25]}]}"#;
@@ -55,7 +58,7 @@ async fn a_provider_gets_its_own_address_and_no_tags() {
     let azure = |url: &str| Target::azure(url, "my embed", "2024-10-21", KEY);
     let openai = |url: &str| Target::openai_compatible(url, KEY);
     let gemini = |url: &str| Target::provider(ProviderKind::Gemini, url, KEY);
-    let cases: [(&dyn Fn(&str) -> Target, &str, &str, &str); 3] = [
+    let cases: [(MakeTarget<'_>, &str, &str, &str); 3] = [
         (
             &openai,
             OPENAI_EMB,
