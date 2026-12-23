@@ -335,6 +335,23 @@ pub fn to_markdown(r: &Report) -> String {
         }
     }
     for a in &r.arms {
+        if let Some(s) = &a.access {
+            o.push_str(&format!(
+                "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.faults,
+                if s.faults == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.faults as f64)
+                },
+                crate::access::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
         if let Some(s) = &a.fact_check {
             o.push_str(&format!(
                 "- {} fact check, drafts by their worst run: {} of {} with a guarded fault passed, {} of {} with \
@@ -354,6 +371,28 @@ pub fn to_markdown(r: &Report) -> String {
                 crate::fact_check::OTHER_PASSED_MAX,
                 crate::fact_check::CLEAN_FAILED_MAX,
                 if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.freshness {
+            let share = |n: usize, of: usize| match of {
+                0 => "n/a".to_owned(),
+                _ => pct(n as f64 / of as f64),
+            };
+            o.push_str(&format!(
+                "- {} outdated values: {} of {} found ({}), {} replaced rightly ({}); floor {}% each: {}; {} of {} \
+                 values without a source listed\n",
+                a.arm,
+                s.found,
+                s.outdated,
+                share(s.found, s.outdated),
+                s.right,
+                share(s.right, s.outdated),
+                crate::freshness::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+                s.listed,
+                s.unsourced
             ));
         }
     }
@@ -474,8 +513,10 @@ mod tests {
                 ask: None,
                 social: None,
                 aeo: None,
+                access: None,
                 research: None,
                 fact_check: None,
+                freshness: None,
             })
             .collect()
     }

@@ -1,5 +1,7 @@
 # Page designer brief set (A10, brief set version 12)
 
+The two snapshots are in `crates/sarathi-eval/data/`, because the crate embeds them.
+
 `vocabulary-621526f.json` is Vyasa's block vocabulary at commit 621526f: the `blocks` and `static_regions` of
 `vyasa_themes::studio::registry_schema()`, dumped by running that function (not copied by hand). It holds 32 kinds,
 4 of them containers (`band`, `columns`, `grid`, `group`), and 7 static regions; 5 of those regions are theme chrome

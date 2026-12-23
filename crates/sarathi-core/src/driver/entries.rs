@@ -6,8 +6,8 @@ use sarathi_protocol::{CallId, Decision, ErrorKind, Outcome, RawJson, Seq, TurnI
 use serde::Serialize;
 
 use super::DriverConfig;
-use super::seams::{CallFailure, ModelCaller, Received};
-use crate::core::{Action, CUT_SHORT, Core, CoreConfig, OpenTurn, Record, ResumeAt};
+use super::seams::{CallFailure, ModelCaller, Received, Tools};
+use crate::core::{Action, Approval, CUT_SHORT, Core, CoreConfig, OpenTurn, Record, ResumeAt};
 use crate::profile::{Effect, StepProtocol, protocol_text};
 use crate::step;
 
@@ -210,10 +210,11 @@ pub(super) enum Start {
 
 /// Rebuilds the core from `log`. A turn left open is resumed: calls answered stay answered, a started side-effecting
 /// call is answered as cut short and never run again, everything else runs again.
-pub(super) fn start<C: ModelCaller>(
+pub(super) fn start<C: ModelCaller, T: Tools>(
     config: &DriverConfig,
     log: &Log,
     caller: &C,
+    tools: &T,
 ) -> Result<Start, String> {
     let projection = log.projection();
     let prefix = projection.prefix.ok_or("the log has no session.prefix")?;
@@ -226,7 +227,7 @@ pub(super) fn start<C: ModelCaller>(
     core_config.limits = config.limits.clone();
     core_config.history = projection.messages;
     core_config.next_seq = log.next_seq();
-    core_config.allowed_always = allowed_always(log);
+    core_config.allowed_always = allowed_always(log, tools);
     core_config.completion = config.completion.clone();
 
     let resume = log.resume();
@@ -333,23 +334,28 @@ fn answers_compaction(log: &Log, failure: Seq) -> bool {
         .unwrap_or(false)
 }
 
-/// Tools the host allowed for the rest of the session.
-fn allowed_always(log: &Log) -> Vec<Box<str>> {
-    let mut asked: Vec<(&str, &str)> = Vec::new();
-    let mut out: Vec<Box<str>> = Vec::new();
+/// What the host allowed for the rest of the session. The log keeps the asked call's input; `tools` says what it
+/// acts on.
+fn allowed_always<T: Tools>(log: &Log, tools: &T) -> Vec<Approval> {
+    let mut asked: Vec<(&str, &str, &RawJson)> = Vec::new();
+    let mut out: Vec<Approval> = Vec::new();
     for e in log.entries() {
         match &e.body {
-            Body::ToolAsk { call, tool, .. } => asked.push((call, tool)),
+            Body::ToolAsk { call, tool, input } => asked.push((call, tool, input)),
             Body::ToolDecision { call, decision } => {
                 let always = matches!(
                     serde_json::from_str::<Decision>(decision.as_str()),
                     Ok(Decision::AllowAlways)
                 );
-                if let Some((_, tool)) = asked.iter().rev().find(|(c, _)| c == &&**call)
-                    && always
-                    && !out.iter().any(|t| &**t == *tool)
-                {
-                    out.push((*tool).into());
+                if !always {
+                    continue;
+                }
+                if let Some((_, tool, input)) = asked.iter().rev().find(|(c, ..)| c == &&**call) {
+                    let subject = tools.subject(tool, input).map(Into::into);
+                    let approval = Approval::new(*tool, subject, (*input).clone());
+                    if !out.contains(&approval) {
+                        out.push(approval);
+                    }
                 }
             }
             _ => {}

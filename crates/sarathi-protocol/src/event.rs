@@ -57,6 +57,10 @@ pub enum Event {
         tool: Box<str>,
         /// The call's input, as the model wrote it.
         input: RawJson,
+        /// What the call acts on, such as a path or a command. [`crate::Decision::AllowAlways`] covers later calls of
+        /// this tool on the same subject; without a subject it covers only calls with the same input.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<Box<str>>,
     },
     /// A tool call began.
     ToolStarted {
@@ -199,6 +203,7 @@ mod tests {
                 call: "toolu_01".into(),
                 tool: "edit".into(),
                 input: input.clone(),
+                subject: Some("notes.md".into()),
             },
             Event::ToolStarted {
                 call: "toolu_01".into(),
@@ -240,6 +245,17 @@ mod tests {
     }
 
     const HAZARD: &str = r#"{"z" : 1,"a":"\u00e9\/","n":1e5}"#;
+
+    #[test]
+    fn an_ask_without_a_subject_leaves_the_field_out() {
+        let json = r#"{"permission_asked":{"call":"toolu_01","tool":"edit","input":{}}}"#;
+        let e: Event = serde_json::from_str(json).unwrap();
+        assert!(
+            matches!(&e, Event::PermissionAsked { subject: None, .. }),
+            "{e:?}"
+        );
+        assert_eq!(serde_json::to_string(&e).unwrap(), json);
+    }
 
     #[test]
     fn unknown_names_of_logged_enums_read_as_unknown() {

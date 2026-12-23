@@ -21,6 +21,7 @@ use crate::wire::sse::SseEvent;
 
 /// One item of a native stream: each event as it completes (for a host to show), then the assembled message.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum NativeEvent {
     /// A complete SSE event, as parsed.
     Event(SseEvent),

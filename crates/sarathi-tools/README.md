@@ -15,13 +15,48 @@ that no rule matches falls back to the permission mode (`Mode`). Two exceptions:
 read-only is denied even when an allow rule matches, and in `ToolRunner` a host's "allow always" answer adds a
 session allow rule for that exact call, which then runs later matching calls without asking even where an ask rule
 matches. The `sarathi-core` driver keeps "allow always" itself instead: no session rule is added; the core records
-the answer in the log (so it survives a restart) and runs later calls of that tool that would be asked about without
-asking. Deny rules still win in both.
+the answer in the log (so it survives a restart) and runs later calls of that tool on the same subject without
+asking (for a tool that reports no subject: later calls with the same input). Deny rules still win in both.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. Most hosts depend on the
 [`sarathi`](https://crates.io/crates/sarathi) facade crate, which re-exports this one.
 
 > **Status: pre-release.** The API is unstable until 1.0. The minimum supported Rust version is 1.94.
+
+## Example
+
+Define a tool, add it to a set and ask the policy what would happen before anything runs.
+
+```rust
+use sarathi_tools::{BoxFuture, Mode, Policy, Tool, ToolSet, ToolSpec, Toolbox, Verdict};
+use serde_json::{Value, json};
+
+struct WordCount;
+
+impl Tool for WordCount {
+    fn spec(&self) -> ToolSpec {
+        let schema = json!({"type": "object", "properties": {"text": {"type": "string"}}});
+        ToolSpec::new("word_count", "Counts the words in a text.", schema).read_only()
+    }
+
+    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let text = input["text"].as_str().ok_or("`text` is missing")?;
+            Ok(text.split_whitespace().count().to_string())
+        })
+    }
+}
+
+# fn main() -> Result<(), sarathi_tools::ToolError> {
+let mut tools = ToolSet::new();
+tools.add(WordCount)?;
+let policy = Policy::new(Mode::Default);
+for spec in tools.tools() {
+    assert_eq!(policy.evaluate(&spec, None), Verdict::Allow);
+}
+# Ok(())
+# }
+```
 
 ## License
 

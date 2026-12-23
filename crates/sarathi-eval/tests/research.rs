@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sarathi_eval::brief::{Brief, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{BRIEF_SET_VERSION, Brief, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::metrics::{Price, PriceTable, Purpose, RunRecord, arm_stats};
 use sarathi_eval::newsroom::{PageRole, page_at};
 use sarathi_eval::report::{Report, to_markdown};
@@ -522,7 +522,12 @@ fn a_key_that_does_not_fit_its_pages_is_refused() {
 fn an_older_set_version_refuses_research() {
     let text = write_brief_set(&set()).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), set());
-    let old = text.replacen("\"sarathi_brief_set\":18", "\"sarathi_brief_set\":15", 1);
+    let old = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":15",
+        1,
+    );
+    assert_ne!(old, text);
     let err = parse_brief_set(&old).unwrap_err().to_string();
     assert!(err.contains("version 17"), "{err}");
     // A set without the task reads at the version before it.
