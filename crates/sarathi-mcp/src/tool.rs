@@ -7,7 +7,7 @@ use std::time::Duration;
 use rmcp::RoleClient;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock};
 use rmcp::service::RunningService;
-use sarathi_tools::{BoxFuture, Tool, ToolSpec};
+use sarathi_tools::{BoxFuture, CallContext, Tool, ToolSpec};
 use serde_json::Value;
 
 use crate::server::{Hide, ServerOptions, shown};
@@ -50,7 +50,11 @@ impl Tool for McpTool {
         self.spec.clone()
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        _cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let mut params = CallToolRequestParams::new(self.remote.clone());
             match input {

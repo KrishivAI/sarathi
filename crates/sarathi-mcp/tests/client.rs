@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use sarathi_mcp::{McpError, McpServer, ServerOptions};
-use sarathi_tools::{ToolSet, Toolbox};
+use sarathi_tools::{CallContext, ToolSet, Toolbox};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
@@ -19,6 +19,10 @@ fn tool(name: &str) -> Value {
         "inputSchema": {"type": "object"},
         "annotations": {"readOnlyHint": true},
     })
+}
+
+fn cx() -> CallContext {
+    CallContext::new("toolu_1".into())
 }
 
 fn usual_list() -> Value {
@@ -143,11 +147,11 @@ async fn a_call_returns_text_and_a_tool_error_is_an_observation() {
     // The tools alone keep the connection open.
     drop(server);
 
-    let ok = set.call("mcp__db__read", &json!({"q": 1})).await;
+    let ok = set.call("mcp__db__read", &json!({"q": 1}), &cx()).await;
     assert_eq!(ok.unwrap(), "read {\"q\":1}\n[image omitted]");
-    let failed = set.call("mcp__db__fail", &json!({})).await;
+    let failed = set.call("mcp__db__fail", &json!({}), &cx()).await;
     assert_eq!(failed.unwrap_err(), "no such table");
-    let bad = set.call("mcp__db__read", &json!([1])).await;
+    let bad = set.call("mcp__db__read", &json!([1]), &cx()).await;
     assert_eq!(bad.unwrap_err(), "the input must be a JSON object");
 }
 
@@ -158,7 +162,7 @@ async fn a_silent_server_times_out() {
     let server = connect(options).await;
     let mut set = ToolSet::new();
     server.add_to(&mut set).unwrap();
-    let hung = set.call("mcp__db__hang", &json!({})).await;
+    let hung = set.call("mcp__db__hang", &json!({}), &cx()).await;
     assert_eq!(hung.unwrap_err(), "MCP server `db` did not answer in time");
 
     let (ours, _theirs) = tokio::io::duplex(1024);
