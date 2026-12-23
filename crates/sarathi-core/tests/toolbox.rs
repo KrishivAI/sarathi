@@ -394,10 +394,11 @@ async fn an_interrupted_turn_reaches_the_tool_that_is_running() {
     check_log(d.log());
 }
 
-/// One read that never returns, and says when its future is dropped.
+/// One read that interrupts its own turn once it is running, never returns, and says when its future is dropped.
 #[derive(Debug, Clone, Default)]
 struct Stuck {
     dropped: Arc<Mutex<u32>>,
+    handle: Arc<std::sync::OnceLock<sarathi_core::driver::Handle>>,
 }
 
 struct OnDrop(Arc<Mutex<u32>>);
@@ -420,8 +421,12 @@ impl Toolbox for Stuck {
         _: &'a CallContext,
     ) -> BoxFuture<'a, Result<String, String>> {
         let guard = OnDrop(self.dropped.clone());
+        let handle = self.handle.clone();
         Box::pin(async move {
             let _guard = guard;
+            if let Some(handle) = handle.get() {
+                handle.send(Op::Interrupt);
+            }
             std::future::pending().await
         })
     }
@@ -441,16 +446,9 @@ async fn an_interrupted_read_is_dropped_at_once() {
     let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
         .await
         .unwrap();
-    let handle = d.handle();
+    tool.handle.set(d.handle()).unwrap();
     let started = tokio::time::Instant::now();
-    let end = d
-        .run_turn(user("Wait."), &mut |e| {
-            if let Event::ToolStarted { .. } = e {
-                handle.send(Op::Interrupt);
-            }
-        })
-        .await
-        .unwrap();
+    let end = d.run_turn(user("Wait."), &mut |_| {}).await.unwrap();
     assert_eq!(end.outcome, Outcome::Interrupted);
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
     assert_eq!(*tool.dropped.lock().unwrap(), 1);
