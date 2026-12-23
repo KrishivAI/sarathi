@@ -487,6 +487,7 @@ async fn stream_failures_end_the_stream_with_one_error() {
             match item {
                 Ok(NativeEvent::Event(_)) => {}
                 Ok(NativeEvent::Done(_)) => panic!("a failed stream must not finish"),
+                Ok(other) => panic!("unexpected event: {other:?}"),
                 Err(e) => errors.push(e),
             }
         }

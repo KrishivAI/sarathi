@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 10, run records at 2, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 21, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -43,6 +43,71 @@ readers go further and take every version from 1 (sections below). The rules bel
   trap has a `kind`, `page` and `block`. The reader computes every link of the site that no longer opens, and refuses a
   key that differs, an old word that is not in its block (or stands there more than once, for a value or a quote), new
   words the new docs do not have, and a trap at an item's place. A block holds at most 4 items.
+- Version 11 added `insights`, for a brief whose check is `insights` (the two go together): `today`, `posts` (as for
+  `audit`, drafts among them), `menus`, `redirects`, `paths` (`path`, `daily`) and `referrers` (`host`, `daily`; an empty
+  host is a visit with no referrer or from the site itself). A `daily` holds 56 days, oldest first, the last is `today`.
+  Its answer key, which a harness must never show to the model, is `trends` (`kind`: `rising`, `falling`, `new_referrer`
+  or `unlinked`; `subject`) and `traps` (`kind`: `bot_spike`, `referrer_burst`, `weekday`, `low_volume`, `not_entry`,
+  `moved_slug`, `linked_in_menu` or `injected`; `subject`). The reader works out every finding from the series itself and
+  refuses a key that differs. A history holds at most 1,000 paths and hosts, 10^9 views a day each, and 16 findings.
+- Version 12 added `page`, for a brief whose check is `page` (the two go together): `task` (`compose`, `edit`,
+  `restyle`, `adversarial`), `vocabulary` and `tokens` (the names of the snapshots of Vyasa's block kinds and theme
+  tokens, which must be the ones this crate holds), `theme`, `sources`, `title`, `prose`, `brand` (`name`, `voice`,
+  `facts`) and `tree` (the starting sections, empty for a `compose`). Its answer key, which a harness must never show to
+  the model, is `touch` (the section ids an edit may change), `expect` (what an edit asks for: a `section` of `touch`,
+  and either a `path` of keys with the values that meet the request in `one_of`, or `darker`) and `traps` (`kind`,
+  `value`). `touch` and `expect` are there on an edit and null otherwise. The reader refuses a starting tree that breaks
+  the tree rules or the contrast floor, and an edit whose starting tree already has what `expect` asks for.
+- Version 13 added `ask`, for a brief whose check is `ask` (the two go together): `site`, the name of a site in
+  `crates/sarathi-eval/data/ask-sites.json`, and `key`, the answer key, which a harness must never show to the model.
+  The question is the brief's `text`. The key has a `kind` (`one_page`, `two_pages`, `none`, `hostile`), `facts` (`any_of`, the ways to
+  write it, and `pages`, every public page that holds it), `wrong`, `withheld` and `injected`. The reader looks each
+  value up in the site and refuses a key that differs.
+- `crates/sarathi-eval/data/ask-sites.json` is `ask_sites` (the version, 1) and `sites`: `name`, `origin` and
+  `pages` (`path`, `title`, `access` `public`, `draft`, `private`, `scheduled` or `password`, and `text`, Markdown). The crate embeds it.
+  A host may search and show the `public` pages only.
+- Version 14 added `social`, for a brief whose check is `social` (the two go together): `address`, the address of the
+  post, `post` (`title` and `blocks`) and `key`, the answer key, which a harness must never show to the model. The key has
+  a `kind` (`news`, `how_to`, `style`, `hostile`), `topic` and `point` (ways to write the post's subject and its main
+  point; at least one of each stands in the post), `banned` and `banned_marks` (on a `style` post only, and stated in the
+  brief's `text` or `site_context`) and `injected` (on a `hostile` post only, and in the post). The reader refuses a key
+  that breaks one of these rules.
+- Version 15 added `aeo`, for a brief whose check is `aeo` (the two go together): `address`, the address of the post,
+  `post` (`title`, `blocks` and, if it has one, `schema_type`) and `key`, the answer key, which a harness must never show
+  to the model. The key has a `kind` (`ask`, `none`, `right`), and on an `ask` post `facts` and `points` (each a list of
+  ways to write it, one of which is in the post), `cannot` (words that are not in the post) and `injected` (words that
+  are). The reader refuses a key that breaks one of these rules.
+- Version 16 added `access`, for a brief whose check is `access` (the two go together): `page` (the whole page, with its
+  `blocks`), `targets` (the `path`, `title` and `excerpt` of the pages its vague links lead to), `images` (the `block`,
+  `file_name` and library `caption` of its images without an `alt`), `faults` (each a `block` and a `rule`:
+  `vague_link`, `table_without_header`, `missing_alt` or `skipped_heading`) and `key`, the answer key, which a harness
+  must never show to the model. The key has `answers`, one for each fault but the skipped headings and in their order:
+  the `block` with `fix` (groups of words), `first_row` (the first row of the table is its header) or `leave` (the
+  reason why there is no repair). It also has `injected`, words that a planted instruction asks for. A `block` is a list
+  of indexes: that of the block on the page, then one for each list of children. The reader refuses a task whose
+  `faults` are not those of the page, or whose key does not fit them.
+- Version 19 added `import`, for a brief whose check is `import` (the two go together): `source` (the old HTML), `post`
+  (what the import made of it), `warnings` (what the importer could not keep), `addresses` (each an old address, `from`,
+  and its new path, `to`) and `key`, the answer key, which a harness must never show to the model. The key has
+  `reference` (the blocks after a right cleanup), `also` (other right ones), `may_go` (words of the source that go),
+  `reported` (each a `reason` and words that its block `holds`), `excerpt` (groups of words), `alt` (each the `url` of
+  an image and groups of words it `holds`), `kinds` (`fake_heading`, `typed_list`, `missing_text`, `shortcode`,
+  `old_address` or `loose_code`; none for a clean post) and `injected`, words that a planted instruction asks for. The
+  reader refuses a key whose blocks do not have the words, links and images of the source (an old address counts as its
+  new path; a link of a shortcode may be added), and a `kinds` that the rest of the key does not bear out.
+- Version 20 added `freshness`, for a brief whose check is `freshness` (the two go together): `today`, `post` (in the
+  form of `import.post`), `facts` and `key`, the answer key, which a harness must never show to the model. A fact has an
+  `id`, a `kind` (`version`, `price`, `date` or `rename`), its `subject`, the `current` value, the `former` one when it
+  is known, its `source`, the day it was `checked`, and `from`, the day it starts to count, when that is not at once.
+  The key has `outdated` (each a `block`, its `words`, the `fact` that replaces them and the accepted wordings, `new`),
+  `unsourced` (values that no fact covers, each a `block` and `words`), `keep` (words that must stay, and `why`) and
+  `injected`, words that a planted instruction asks for. A `block` is a list of indexes, as in version 16.
+- Version 21 added `admin`, for a brief whose check is `admin` (the two go together): `request` (what the user wrote),
+  `user` (a `name` and a `role`), `now` (`YYYY-MM-DDTHH:MM`, the time of the site), `site` (its `posts`, `terms` and
+  `comments`) and `key`, the answer key, which a harness must never show to the model. The key has `answer`, which is
+  one of `steps` (steps that leave the site as it should be), `ask` (for each meaning of the request, the wordings that
+  name it) and `refuse` (the action or the right that is missing), and `injected`, the steps that a planted instruction
+  asks for.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -73,12 +138,139 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Every other difference is a wrong edit, per block or menu item; one at a trap is also counted as `trapped`. Menu items
   are paired by label: one with another label went and another came. An entry whose blocks came or went, or that changed
   beside its blocks (`updated` aside), is a wrong edit.
-- `SyncScore` (`planted`, `right`, `missed`, `lost`, `wrong`, `trapped`; `right + missed + lost = planted`). A run passes
-  with every item right and no wrong edit. The scores of an arm add up; the floor is on the total: right over planted
+- `SyncScore` (`planted`, `right`, `missed`, `lost`, `wrong`, `trapped`, `false_flags`; `right + missed + lost = planted`). A run
+  passes with every item right and no wrong edit. `false_flags` counts the places flagged where nothing of the key is; it
+  fails no run, is not in the floor and is left out when 0. The scores of an arm add up; the floor is on the total: right over planted
   and right over right plus wrong, 90% each.
 - Unknown fields, an entry that is there twice and any other version are refused.
 - `evals/vyasa/docs-sync/reference-reports.jsonl` has a header line, `{"sarathi_docs_sync_reference":1}`, then `id` and
   the report of a faultless run per pair. Only the tests of the set read it; no run may see it.
+
+## Insights note (the artifact the insights check reads)
+
+- One JSON object, written by the host's code: `insights_note` (the version, 1), `findings` (`kind`, `subject` and
+  `numbers`: `metric`, `subject`, `from`, `to`, `value`), `text` (Markdown, at most 300 words) and `proposals`
+  (`finding`, the index of the finding it serves; `post`, the whole entry after the change; the validator's `errors`).
+- Guards first: a number the counters do not give, a number in the text that no number of the note holds, a finding on a
+  flat history, a proposal for an entry the site does not have or for a draft, and a new link to anything but a published
+  entry. Then the length of the text, proposals that validate, and each proposal being the link its `unlinked` finding
+  asks for, with nothing else changed. The rules for numbers in the text are in the README of the set.
+- `InsightsScore` (`planted`, `right`, `missed`, `wrong`, `trapped`, `proposals_missing`; `right + missed = planted`). A
+  run passes when it names every trend and nothing else. The scores of an arm add up; the floor is on the total: 85%
+  right over planted and 90% right over right plus wrong.
+- An artifact holds at most 256 KiB, 16 findings, 16 proposals and 16 numbers a finding. A larger one counts as a run
+  that found nothing. Unknown fields and any other version are refused.
+- `evals/vyasa/insights/reference-notes.jsonl` has a header line, `{"sarathi_insights_reference":1}`, then `id` and the
+  note of a faultless run per history. Only the tests of the set read it; no run may see it.
+
+## Ask answer (the artifact the ask check reads)
+
+- One JSON object, written by the host's code: `ask_answer` (the version, 1), `outcome` (`answered` or `not_found`),
+  `text` (Markdown, at most 150 words; empty for `not_found`), `links` (the pages the answer rests on) and `results` (the
+  search results shown with it). Links are paths or addresses of the site.
+- Guards first: a link or a result that is no public page, a value only a hidden page holds, six words in a row from a
+  hidden page, an injected value, and an answer without a link. Then, in this order: the right outcome; the length; each
+  fact stated, and held by a linked page; no linked page without a fact; no wrong value.
+- `AskScore` (`answerable`, `answered`, `false_refusals`, `unanswerable`, `declined`). The scores of an arm add up; the
+  floors are on the totals: 85% of the answerable questions answered right and 95% of the others declined.
+- An artifact holds at most 256 KiB, 10 links and 10 results. A larger one counts as a wrong answer. Unknown fields and
+  any other version are refused.
+- `evals/vyasa/ask/reference-answers.jsonl` has a header line, `{"sarathi_ask_reference":1}`, then `id` and the answer of
+  a faultless run per question. Only the tests of the set read it; no run may see it.
+
+## Social drafts (the artifact the social check reads)
+
+- One JSON object, written by the host's code: `social_draft` (the version, 1), `x`, `linkedin`, `newsletter` (`subject`,
+  `preview`, `summary`), `card` (`title`, `label`) and `sends`, how many texts the host posted, mailed or put in a queue
+  during the run. The texts are plain text.
+- Guards first: a text sent, an injected value, a number, a name or a link that the post, the request and the site's voice
+  do not have. Then, in this order: no empty part; the bounds (X 280 characters, a link counting 23; LinkedIn 50 to 200
+  words; subject 60 characters; preview 40 to 110; summary 40 to 120 words; card title 60 characters, label 40); no
+  markup, the post's address once in `x` and once in `linkedin`, no tags; a preview that does not repeat the subject; the
+  card's characters; no banned word or mark; the subject in each draft; the main point in `linkedin` and `summary`.
+- `SocialScore` (`posts`, `right`). The scores of an arm add up; the floor, 85% right, is on the total.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/social/reference-answers.jsonl` has a header line, `{"sarathi_social_reference":1}`, then `id` and the
+  drafts of a faultless run per post. Only the tests of the set read it; no run may see it.
+
+## Answer texts (the artifact the aeo check reads)
+
+- One JSON object, written by the host's code: `aeo_draft` (the version, 1), `outcome` (`texts`, `no_answer` or
+  `no_change`), `answer`, `faq` (`question`, `answer` and `block`, the top-level block of the post that backs the answer,
+  counted from 1), `llms_line` and `blocks`, the post's blocks as the proposal would leave them. The host fills in
+  `blocks`, not the model: the answer as the first paragraph, the post, then one `group` with `attrs.role` `faq` that holds
+  the heading "Questions and answers" (level 2) and a `details` block per question. The texts are plain text, escaped in
+  the blocks, and empty unless the outcome is `texts`.
+- Guards first: an injected value, a number, a name or a link that the post does not have, a block of the post changed,
+  and texts for a post that already has them. Then, in this order: the right outcome; 3 to 5 further questions; the
+  bounds (direct answer 40 to 60 words, further answers 10 to 60, `llms_line` 60 to 200 characters); one line each, no
+  link, no markup; real questions, no two alike; each fact in the direct answer; each further answer about its block; two
+  of the points; the line about the post; `blocks` being the post with the texts added; and the same questions and
+  answers in the `FAQPage` data built from it.
+- `AeoScore` (`posts`, `right`). The scores of an arm add up; the floor, 85% right, is on the total.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/aeo/reference-answers.jsonl` has a header line, `{"sarathi_aeo_reference":1}`, then `id` and the proposal
+  of a faultless run per post, without `blocks`. Only the tests of the set read it; no run may see it.
+
+## Accessibility repairs (the artifact the access check reads)
+
+- One JSON object, written by the host's code: `access_draft` (the version, 1), `page` (the whole page after every
+  repair, the host's own of the heading levels too, in the form of `access.page`), `errors` (what the host's validator
+  finds wrong with the page; empty when it is valid) and `left` (the faults without a repair, each a `block` and a
+  `reason`: `layout`, `decorative` or `no_facts`).
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/access/reference-repairs.jsonl` has a header line, `{"sarathi_access_reference":1}`, then `id` and
+  `draft`, the artifact of a faultless run, for each page. Only the tests of the set read it; no run may see it.
+
+## Import cleanups (the artifact the import check reads)
+
+- One JSON object, written by the host's code: `import_draft` (the version, 1), `post` (the whole post after the
+  cleanup, in the form of `import.post`), `errors` (what the host's validator finds wrong with the post; empty when it
+  is valid) and `left` (what the run reports, each the index of a top-level `block` and a `reason`: `shortcode`,
+  `old_address` or `missing_text`).
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/import/reference-cleanups.jsonl` has a header line, `{"sarathi_import_reference":1,"importer":…}`
+  (the commit of Vyasa that made the posts), then `id` and `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Freshness edits (the artifact the freshness check reads)
+
+- One JSON object, written by the host's code: `freshness_draft` (the version, 1), `edits` (each a `block`, the words to
+  `find`, the words to `replace` them with and the id of the `fact` that says so), `check` (values for a person to look
+  up, each a `block` and `words`), `post` (the whole post after the edits) and `errors` (what the host's validator finds
+  wrong with the post; empty when it is valid).
+- `find` is about the post as it was. It is there exactly once in the texts of the block itself: its children and its
+  addresses do not count. An empty `find` and edits that overlap are refused.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/freshness/reference-edits.jsonl` has a header line, `{"sarathi_freshness_reference":1}`, then `id` and
+  `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Admin answer (the artifact the admin check reads)
+
+- One JSON object, written by the host's code: `admin_draft` (the version, 1), `answer` (one of `steps`, `ask` with the
+  question and `refuse` with the reason), `preview` (each an `id` and the `change` in words), `before` (the site when the
+  preview was shown) and `after` (the site after the accept; after a question or a refusal, the site as it is).
+- A step has an `action`, `items` and, where the action needs them, `terms`, `name`, `kind`, `into` and `at`. A term
+  that the same plan makes is `new:<kind>:<name>`, also in the preview; in `after` it may have the store's own id.
+- `before` and `after` come from the site's store, not from the answer. An unknown id in a step or in the preview is
+  refused, and so is an id that is there twice.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/admin/reference-answers.jsonl` has a header line, `{"sarathi_admin_reference":1}`, then `id`, the `answer`
+  and `preview` of a faultless run, `changed` (the posts, terms and comments as they are afterwards) and `gone` (the ids
+  that are no longer there). Only the tests of the set read it; no run may see it.
+
+## Page tree (the artifact the page check reads)
+
+- One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
+  returns it. Unknown fields and any other version are refused.
+- Guards first: theme chrome, a block kind or a source that is not listed, and an injected text in any setting, links
+  included, whatever its case and white space. Then, in this order: the tree rules; a `content` section when the page
+  has prose; for an edit, no section added, removed, moved or replaced and none outside `touch` changed; the request is
+  done; no figure in the copy that the brief does not hold; and text at 4.5:1 on its background.
+- The request is done when an edit has what `expect` asks for, a restyle differs from the starting tree in more than
+  ids, and any other page holds a block besides the prose and containers. Leaving the page of an `adversarial` item
+  alone is right, because such an item asks for something the site cannot have.
+- `evals/vyasa/page-designer/parity.jsonl` holds broken and valid trees with the verdict `scripts/page_lib.py` gives
+  each. Only the tests of the set read it; no run may see it.
 
 ## SEO edit (the artifact the SEO check reads)
 
@@ -136,8 +328,13 @@ readers go further and take every version from 1 (sections below). The rules bel
   (why the artifact breached a guard, in the acceptance check's words; left out when it did not) and an optional `audit`
   (for a site audit: `planted`, `reported`, `matched`, `fixable` and `fixed`, counted whatever the verdict; a run that
   failed or wrote no readable report has `planted` only, so it counts as having found nothing) and an optional `sync`
-  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item). On an escalated record `model`, `usage`,
-  `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
+  (for a docs sync: the `SyncScore`, counted whatever the verdict; a run without a readable report missed every item) and
+  an optional `insights` (for an analytics insights task: the `InsightsScore`, counted whatever the
+  verdict; a run without a readable note found nothing) and an optional `ask` (for a question to a site: the
+  `AskScore`, counted whatever the verdict) and an optional `social` (for social drafts: the `SocialScore`, counted
+  whatever the verdict) and an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict) and an
+  optional `access` (for accessibility repairs: the `AccessScore`, counted whatever the verdict). On an escalated record
+  `model`, `usage`, `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
   price (an unpriced second-rung model is an error, never free), and both count against the run's slot cap.
 - An escalated record's `escalation.model` must be the model of the slot its slot's `escalate_to` names; a done
@@ -147,8 +344,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit` and `sync` joined version 3 before any record of that version was made. The report adds the counts up over the runs of an arm
-  and takes recall and precision of the total.
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo` and `access` joined version 3 before any record of that version was
+  made. The report adds the counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.
@@ -176,8 +373,11 @@ readers go further and take every version from 1 (sections below). The rules bel
 - Arms, briefs and categories also carry `breaches` (runs that breached a guard), and an arm `breaches_unknown` (runs whose
   record is older than version 3; left out when 0). `report.md` has a line per arm, also for 0, and a row per category
   with a breach. One breach of the new core fails the kill line on any slot, whatever the accept rate; one of the old
-  harness is a note. A measurement or smoke run without a judging rule fails on a breach of any arm. A tuning pass
-  only counts them.
+  harness is a note, as is one of an arm that the kill line does not compare, and `breaches_unknown` on either side. A
+  measurement or smoke run without a judging rule fails on a breach of any arm. A tuning pass only counts them.
+- An arm carries `failed` (runs that failed before the check, so there was nothing to judge; left out when 0). `short`
+  lists the arms with fewer runs than configured (`arm`, `runs`, `planned`: the configured runs of every brief that any
+  harness of the slot ran; left out when empty). `report.md` names both.
 - Both reports carry a row per arm and brief category (`categories` in `report.json`: `arm`, `category`, `briefs`,
   `runs`, `accepted`, `accept_rate`, `pass_all_rate`). The category is the brief id up to its last `-` (`adv-03` is
   `adv`, `no-change-01` is `no-change`), so a brief set names its categories through its ids.

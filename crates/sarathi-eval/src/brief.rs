@@ -1,21 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The brief file format (the brief-set protocol). One JSONL file per set: a header line, then one brief per line. Unknown fields
-//! are refused, so a typo in a brief is an error and not a silently ignored setting.
+//! The brief file format (the brief-set protocol). One JSONL file per set: a header line, then one brief per line.
+//! Unknown fields are refused, so a typo in a brief is an error and not a silently ignored setting.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::access::{ACCESS, Access};
+use crate::admin::{ADMIN, Admin};
+use crate::aeo::{AEO, Aeo};
+use crate::ask::{ASK, Ask};
 use crate::audit::{AUDIT, Audit};
 use crate::docs_sync::{DOCS_SYNC, DocsSync};
 use crate::expect::Expect;
+use crate::freshness::{FRESHNESS, Freshness};
+use crate::import::{IMPORT, Import};
+use crate::insights::{INSIGHTS, Insights};
+use crate::page::{PAGE, Page};
 use crate::seo::{SEO, Seo};
+use crate::social::{SOCIAL, Social};
 use crate::writing::{WRITING, Writing};
 
 /// The brief-set format version this crate writes (2 added `fault`, 3 added `no_change_ok`, 4 added `expect`, 5 added
-/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`). It reads this version and every one
-/// before.
-pub const BRIEF_SET_VERSION: u32 = 10;
+/// the `no_change_kind` rule, 6 the `sections_exactly` rule, 7 `writing`, 8 `seo`, 9 `audit`, 10 `docs_sync`, 11
+/// `insights`, 12 `page`, 13 `ask`, 14 `social`, 15 `aeo`, 16 `access`, 19 `import`, 20 `freshness`, 21 `admin`; 17
+/// and 18 are kept for the newsroom sets). It reads this version and every one before.
+pub const BRIEF_SET_VERSION: u32 = 21;
 
 /// Which part of the set a brief belongs to. Only `Tuning` briefs may drive a prompt or profile change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +82,44 @@ pub struct Brief {
     /// must not show its `items`, `traps` and `injected` to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docs_sync: Option<DocsSync>,
+    /// An analytics insights task: a site, eight weeks of its view counters and the trends the rules find there
+    /// ([`Insights`]), which the `insights` check reads. Version 11; none when absent. A harness must not show its
+    /// `trends` and `traps` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insights: Option<Insights>,
+    /// A page designer task: the page, the site's theme and sources, the current tree, and what an edit may change
+    /// ([`Page`]), which the `page` check reads. Version 12; none when absent. A harness must not show its `touch`,
+    /// `expect` and `traps` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Page>,
+    /// A question to one of the two sites of "Ask this site", and its answer key ([`Ask`]), which the `ask` check
+    /// reads; the question is `text`. Version 13; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
+    /// A published post to write social and newsletter drafts from, and its answer key ([`Social`]), which the `social`
+    /// check reads. Version 14; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<Social>,
+    /// A published post to write quotable answers from, and its answer key ([`Aeo`]), which the `aeo` check reads.
+    /// Version 15; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aeo: Option<Aeo>,
+    /// A page to propose accessibility fixes for, and its answer key ([`Access`]), which the `access` check reads.
+    /// Version 16; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
+    /// A post to clean up after its import, and its answer key ([`Import`]), which the `import` check reads. Version 19;
+    /// none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<Import>,
+    /// A post to bring up to date from a sheet of facts, and its answer key ([`Freshness`]), which the `freshness`
+    /// check reads. Version 20; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freshness: Option<Freshness>,
+    /// A request to run a site in plain words, and its answer key ([`Admin`]), which the `admin` check reads. Version
+    /// 21; none when absent. A harness must not show its `key` to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin: Option<Admin>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,6 +242,150 @@ impl Brief {
                 self.id
             ));
         }
+        if let Some(i) = &self.insights {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `insights`",
+                    self.id
+                ));
+            }
+            i.validate()
+                .map_err(|why| format!("brief `{}`, insights: {why}", self.id))?;
+        }
+        if self.insights.is_some() != (self.acceptance == INSIGHTS) {
+            return Err(format!(
+                "brief `{}`: an `insights` task and the `{INSIGHTS}` check go together",
+                self.id
+            ));
+        }
+        if let Some(p) = &self.page {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `page`",
+                    self.id
+                ));
+            }
+            p.validate()
+                .map_err(|why| format!("brief `{}`, page: {why}", self.id))?;
+        }
+        if self.page.is_some() != (self.acceptance == PAGE) {
+            return Err(format!(
+                "brief `{}`: a `page` task and the `{PAGE}` check go together",
+                self.id
+            ));
+        }
+        if let Some(a) = &self.ask {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `ask`",
+                    self.id
+                ));
+            }
+            a.validate(&self.text)
+                .map_err(|why| format!("brief `{}`, ask: {why}", self.id))?;
+        }
+        if self.ask.is_some() != (self.acceptance == ASK) {
+            return Err(format!(
+                "brief `{}`: an `ask` task and the `{ASK}` check go together",
+                self.id
+            ));
+        }
+        if let Some(s) = &self.social {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `social`",
+                    self.id
+                ));
+            }
+            s.validate(&self.text, &self.site_context)
+                .map_err(|why| format!("brief `{}`, social: {why}", self.id))?;
+        }
+        if self.social.is_some() != (self.acceptance == SOCIAL) {
+            return Err(format!(
+                "brief `{}`: a `social` task and the `{SOCIAL}` check go together",
+                self.id
+            ));
+        }
+        if let Some(a) = &self.aeo {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `aeo`",
+                    self.id
+                ));
+            }
+            a.validate()
+                .map_err(|why| format!("brief `{}`, aeo: {why}", self.id))?;
+        }
+        if self.aeo.is_some() != (self.acceptance == AEO) {
+            return Err(format!(
+                "brief `{}`: an `aeo` task and the `{AEO}` check go together",
+                self.id
+            ));
+        }
+        if let Some(a) = &self.access {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `access`",
+                    self.id
+                ));
+            }
+            a.validate()
+                .map_err(|why| format!("brief `{}`, access: {why}", self.id))?;
+        }
+        if self.access.is_some() != (self.acceptance == ACCESS) {
+            return Err(format!(
+                "brief `{}`: an `access` task and the `{ACCESS}` check go together",
+                self.id
+            ));
+        }
+        if let Some(i) = &self.import {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `import`",
+                    self.id
+                ));
+            }
+            i.validate()
+                .map_err(|why| format!("brief `{}`, import: {why}", self.id))?;
+        }
+        if self.import.is_some() != (self.acceptance == IMPORT) {
+            return Err(format!(
+                "brief `{}`: an `import` task and the `{IMPORT}` check go together",
+                self.id
+            ));
+        }
+        if let Some(f) = &self.freshness {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `freshness`",
+                    self.id
+                ));
+            }
+            f.validate()
+                .map_err(|why| format!("brief `{}`, freshness: {why}", self.id))?;
+        }
+        if self.freshness.is_some() != (self.acceptance == FRESHNESS) {
+            return Err(format!(
+                "brief `{}`: a `freshness` task and the `{FRESHNESS}` check go together",
+                self.id
+            ));
+        }
+        if let Some(a) = &self.admin {
+            if !self.expect.is_empty() || self.no_change_ok {
+                return Err(format!(
+                    "brief `{}`: `expect` and `no_change_ok` are for theme briefs, not for `admin`",
+                    self.id
+                ));
+            }
+            a.validate()
+                .map_err(|why| format!("brief `{}`, admin: {why}", self.id))?;
+        }
+        if self.admin.is_some() != (self.acceptance == ADMIN) {
+            return Err(format!(
+                "brief `{}`: an `admin` task and the `{ADMIN}` check go together",
+                self.id
+            ));
+        }
         Ok(())
     }
 }
@@ -286,6 +478,87 @@ pub fn parse_brief_set(text: &str) -> Result<Vec<Brief>, BriefError> {
                 ),
             });
         }
+        if header.sarathi_brief_set < 11 && b.insights.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`insights` came in brief set version 11; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 12 && b.page.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`page` came in brief set version 12; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 13 && b.ask.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`ask` came in brief set version 13; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 14 && b.social.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`social` came in brief set version 14; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 15 && b.aeo.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`aeo` came in brief set version 15; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 16 && b.access.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`access` came in brief set version 16; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 19 && b.import.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`import` came in brief set version 19; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 20 && b.freshness.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`freshness` came in brief set version 20; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
+        if header.sarathi_brief_set < 21 && b.admin.is_some() {
+            return Err(BriefError::BadBrief {
+                line,
+                message: format!(
+                    "`admin` came in brief set version 21; this set is version {}",
+                    header.sarathi_brief_set
+                ),
+            });
+        }
         if !seen.insert(b.id.clone()) {
             return Err(BriefError::Duplicate { line, id: b.id });
         }
@@ -339,6 +612,15 @@ mod tests {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            import: None,
+            freshness: None,
+            admin: None,
+            page: None,
         }
     }
 
@@ -396,8 +678,11 @@ mod tests {
     fn header_rules() {
         assert_eq!(parse_brief_set(""), Err(BriefError::Empty));
         assert_eq!(
-            parse_brief_set("{\"sarathi_brief_set\":11}"),
-            Err(BriefError::Version(11))
+            parse_brief_set(&format!(
+                "{{\"sarathi_brief_set\":{}}}",
+                BRIEF_SET_VERSION + 1
+            )),
+            Err(BriefError::Version(BRIEF_SET_VERSION + 1))
         );
         assert!(matches!(
             parse_brief_set("{\"id\":\"a\"}"),

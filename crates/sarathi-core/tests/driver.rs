@@ -8,13 +8,14 @@
 pub mod common;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use sarathi_core::driver::Driver;
+use sarathi_core::driver::{AskReply, Driver, PermissionHost};
 use sarathi_core::{CUT_SHORT, ModelProfile, Verdict};
 use sarathi_log::{Body, LogStore};
-use sarathi_protocol::{Decision, ErrorKind, Event, Op, Outcome, RawJson};
+use sarathi_protocol::{CallId, Decision, ErrorKind, Event, Op, Outcome, RawJson};
 
 /// One step of a scripted model under `profile`: call `tool` with `input`.
 fn call(profile: &ModelProfile, n: u32, tool: &str, input: &str) -> Reply {
@@ -558,6 +559,64 @@ async fn a_dropped_turn_during_a_write_answers_it_as_cut_short() {
     check_log(&log);
 }
 
+/// Every answer is ready at once, so only the driver's own order decides what it reads first.
+#[tokio::test]
+async fn an_op_is_read_before_answers_that_are_ready() {
+    let p = ModelProfile::native();
+    for _ in 0..50 {
+        let replies = vec![call(&p, 1, "look", "{}"), done(&p, "Late.")];
+        let (mut d, _, _) = driver(p.clone(), 5, replies, TestTools::default()).await;
+        let handle = d.handle();
+        let end = d
+            .run_turn(user("Go."), &mut |e| {
+                if let Event::TurnStarted { .. } = e {
+                    handle.send(Op::Interrupt);
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(end.outcome, Outcome::Interrupted);
+        check_log(d.log());
+    }
+}
+
+/// The driver has already looked for ops when it polls the call, and the call is done after that one poll.
+#[tokio::test]
+async fn an_op_sent_while_a_tool_runs_is_read_before_its_result() {
+    let p = ModelProfile::native();
+    let replies = vec![call(&p, 1, "look", "{}"), done(&p, "Red.")];
+    let tools = TestTools::default();
+    let sends = tools.sends.clone();
+    let (mut d, model, _) = driver(p.clone(), 5, replies, tools).await;
+    let steer = Op::Steer {
+        content: RawJson::string("use red"),
+    };
+    assert!(sends.set((d.handle(), steer)).is_ok());
+    let end = d.run_turn(user("Go."), &mut |_| {}).await.unwrap();
+    assert_eq!(end.outcome, Outcome::Finished);
+    let second = String::from_utf8(model.bodies()[1].clone()).unwrap();
+    assert!(
+        second.contains("seen") && second.contains("use red"),
+        "{second}"
+    );
+    check_log(d.log());
+
+    // A write that finished keeps its result when the op is an interrupt.
+    let replies = vec![call(&p, 1, "edit", "{}"), done(&p, "Late.")];
+    let tools = TestTools::default();
+    let sends = tools.sends.clone();
+    let (mut d, _, _) = driver(p, 5, replies, tools).await;
+    assert!(sends.set((d.handle(), Op::Interrupt)).is_ok());
+    let end = d.run_turn(user("Go."), &mut |_| {}).await.unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert!(
+        results(d.log())
+            .iter()
+            .any(|(_, text, is_error)| text.contains("edited") && !is_error)
+    );
+    check_log(d.log());
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_interrupt_sent_after_a_turn_ended_does_not_cancel_the_next() {
     let p = ModelProfile::native();
@@ -787,6 +846,38 @@ async fn allow_always_keeps_to_its_subject_after_a_resume() {
         allow_always_then_resume(first, r#"{"path":"b","text":"1"}"#).await;
     assert_ne!(outcome, Outcome::Finished);
     assert_eq!((asked, writes), (true, 1));
+}
+
+/// Records the subject of every question, and allows it once.
+#[derive(Clone, Default)]
+struct Subjects(Arc<Mutex<Vec<Option<String>>>>);
+
+impl PermissionHost for Subjects {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, subject: Option<&str>) -> AskReply {
+        self.0.lock().unwrap().push(subject.map(Into::into));
+        AskReply::Decided(Decision::AllowOnce)
+    }
+}
+
+#[tokio::test]
+async fn the_host_is_told_the_subject_of_an_ask() {
+    let p = ModelProfile::native();
+    let mut tools = TestTools {
+        subject_field: Some("path"),
+        ..TestTools::default()
+    };
+    tools.verdicts.insert("edit".into(), Verdict::Ask);
+    let model = Scripted::new(vec![
+        call(&p, 1, "edit", r#"{"path":"a"}"#),
+        call(&p, 2, "edit", "{}"),
+        done(&p, "Edited."),
+    ]);
+    let host = Subjects::default();
+    let (mut d, _) = Driver::new(config(p), Shared::default(), model, tools, host.clone())
+        .await
+        .unwrap();
+    d.run_turn(user("Edit."), &mut |_| {}).await.unwrap();
+    assert_eq!(*host.0.lock().unwrap(), [Some("a".to_owned()), None]);
 }
 
 fn slow_look(p: &ModelProfile) -> Scripted {

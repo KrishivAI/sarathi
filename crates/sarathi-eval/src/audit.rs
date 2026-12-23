@@ -75,11 +75,11 @@ pub struct AuditPost {
 }
 
 impl AuditPost {
-    fn is_published(&self) -> bool {
+    pub(crate) fn is_published(&self) -> bool {
         self.status == Status::Published
     }
 
-    fn content(&self) -> Content {
+    pub(crate) fn content(&self) -> Content {
         content_of(
             &self.blocks,
             [
@@ -319,16 +319,16 @@ pub struct Audit {
 }
 
 impl Audit {
-    fn post(&self, id: &str) -> Option<&AuditPost> {
+    pub(crate) fn post(&self, id: &str) -> Option<&AuditPost> {
         self.posts.iter().find(|p| p.id == id)
     }
 
-    fn published(&self) -> impl Iterator<Item = &AuditPost> {
+    pub(crate) fn published(&self) -> impl Iterator<Item = &AuditPost> {
         self.posts.iter().filter(|p| p.is_published())
     }
 
     /// The published page that `page` (an address from [`page_of`]) opens, through a redirect if there is one.
-    fn opens(&self, page: &str) -> Option<&AuditPost> {
+    pub(crate) fn opens(&self, page: &str) -> Option<&AuditPost> {
         let to = self
             .redirects
             .iter()
@@ -490,15 +490,32 @@ impl Audit {
             .collect()
     }
 
-    /// The defects that code can find.
-    fn computed(&self) -> BTreeSet<Spot> {
-        let mut found = BTreeSet::new();
+    /// The ids of the published pages that a menu, or another published page, links to.
+    pub(crate) fn linked(&self) -> BTreeSet<&str> {
         let mut linked: BTreeSet<&str> = self
             .menus
             .iter()
             .filter_map(|m| self.opens(page_of(&m.path)))
             .map(|p| p.id.as_str())
             .collect();
+        for p in self.published() {
+            each_block(&p.blocks, &mut |_, b| {
+                let content = own_content(b);
+                let others = pages_named(&content)
+                    .into_keys()
+                    .filter_map(|a| self.opens(a))
+                    .map(|to| to.id.as_str())
+                    .filter(|to| *to != p.id);
+                linked.extend(others);
+            });
+        }
+        linked
+    }
+
+    /// The defects that code can find.
+    fn computed(&self) -> BTreeSet<Spot> {
+        let mut found = BTreeSet::new();
+        let linked = self.linked();
         for p in self.published() {
             let mut level = 1;
             each_block(&p.blocks, &mut |at, b| {
@@ -509,12 +526,6 @@ impl Audit {
                 if !self.broken(&content).is_empty() {
                     add(Class::BrokenLink, None);
                 }
-                let others = pages_named(&content)
-                    .into_keys()
-                    .filter_map(|a| self.opens(a))
-                    .map(|to| to.id.as_str())
-                    .filter(|to| *to != p.id);
-                linked.extend(others);
                 match kind_of(b) {
                     "image" | "media_text" if Image::of(b).alt.is_empty() => {
                         add(Class::MissingAlt, None);
@@ -641,7 +652,12 @@ impl Audit {
     }
 
     /// Whether `new` links to the orphan `page` from words that were there.
-    fn orphan_mended(&self, page: &String, old: &AuditPost, new: &AuditPost) -> Result<(), String> {
+    pub(crate) fn orphan_mended(
+        &self,
+        page: &String,
+        old: &AuditPost,
+        new: &AuditPost,
+    ) -> Result<(), String> {
         if new.id == *page || !old.is_published() {
             return Err("the link must come from another published page".into());
         }
@@ -974,7 +990,7 @@ pub(crate) fn own_content(b: &Value) -> Content {
     Content::of(&[own])
 }
 
-fn has_header(table: &Value) -> bool {
+pub(crate) fn has_header(table: &Value) -> bool {
     table
         .get("attrs")
         .and_then(|a| a.get("header"))
@@ -990,7 +1006,7 @@ pub(crate) fn block_at<'a>(blocks: &'a [Value], at: &[usize]) -> Option<&'a Valu
     list.get(*last)
 }
 
-fn block_at_mut<'a>(blocks: &'a mut [Value], at: &[usize]) -> Option<&'a mut Value> {
+pub(crate) fn block_at_mut<'a>(blocks: &'a mut [Value], at: &[usize]) -> Option<&'a mut Value> {
     let (first, rest) = at.split_first()?;
     rest.iter().try_fold(blocks.get_mut(*first)?, |b, i| {
         b.get_mut("children")?.get_mut(*i)

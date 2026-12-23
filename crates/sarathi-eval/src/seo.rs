@@ -616,7 +616,7 @@ fn same_inline(old: &Value, new: &Value, place: Place) -> bool {
 /// `html` without its `<a>` and `</a>` tags; what they enclose stays.
 /// It takes them out of comments too, so it does not see one that an `<a x=-->` ends early. `read_html` does, and the links
 /// and the passages are compared through it.
-fn without_links(html: &str) -> String {
+pub(crate) fn without_links(html: &str) -> String {
     let mut out = String::new();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
@@ -833,7 +833,7 @@ fn chars(s: &str) -> usize {
 }
 
 /// Whether two lines say the same, without regard to case and to the width of white space.
-fn same_line(a: &str, b: &str) -> bool {
+pub(crate) fn same_line(a: &str, b: &str) -> bool {
     let fold = |s: &str| {
         s.split_whitespace()
             .collect::<Vec<_>>()

@@ -29,7 +29,7 @@ pub(crate) fn check_tool_choice(req: &ChatRequest) -> Result<(), TranslateError>
     let what = match &req.tool_choice {
         Some(ToolChoice::Required) => "required",
         Some(ToolChoice::Tool(name)) => name.as_str(),
-        _ => return Ok(()),
+        None | Some(ToolChoice::Auto | ToolChoice::None) => return Ok(()),
     };
     Err(TranslateError::InvalidRequest(format!(
         "tool_choice '{what}' needs tools"
@@ -48,6 +48,7 @@ pub(crate) fn with_calls(reason: Option<FinishReason>, has_calls: bool) -> Optio
 
 /// A provider wire format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProviderKind {
     /// OpenAI and every OpenAI-compatible API (Groq, Mistral, OpenRouter, Ollama).
     OpenAi,

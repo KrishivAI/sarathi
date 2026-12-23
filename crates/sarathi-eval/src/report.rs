@@ -25,10 +25,25 @@ pub struct Report {
     /// of `report.json` when empty, so a run that never hit a cap reports as before.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stopped: Vec<String>,
+    /// Arms with fewer runs than configured, so their numbers (the pooled scores among them) cover less than the
+    /// measurement was to. Left out of `report.json` when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub short: Vec<ShortArm>,
     /// Accept numbers per arm and brief category ([`categories`]), in arm order, then category order. Left out of
     /// `report.json` when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<CategoryStats>,
+}
+
+/// An arm with fewer runs than configured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShortArm {
+    /// Arm name.
+    pub arm: String,
+    /// Runs recorded.
+    pub runs: u32,
+    /// Runs configured, over the briefs that any harness of the slot ran.
+    pub planned: u32,
 }
 
 /// The accept numbers of one arm over the briefs of one category.
@@ -162,9 +177,19 @@ pub fn to_markdown(r: &Report) -> String {
             0 => String::new(),
             n => format!(" ({n} of them recorded before breaches were, so not known)"),
         };
+        let failed = match a.failed {
+            0 => String::new(),
+            n => format!("; {n} failed before the check, so they had nothing to breach one with"),
+        };
         o.push_str(&format!(
-            "- {} guard breaches: {} in {} runs{old}\n",
+            "- {} guard breaches: {} in {} runs{old}{failed}\n",
             a.arm, a.breaches, a.runs
+        ));
+    }
+    for s in &r.short {
+        o.push_str(&format!(
+            "- {} is incomplete: {} of {} runs made\n",
+            s.arm, s.runs, s.planned
         ));
     }
     for a in &r.arms {
@@ -192,7 +217,7 @@ pub fn to_markdown(r: &Report) -> String {
                 }
             };
             o.push_str(&format!(
-                "- {} docs syncs: {} of {} items right ({}), {} missed, {} mended wrongly; {} wrong edits, {} of them at a trap (right over right and wrong {}); floor {}%: {}\n",
+                "- {} docs syncs: {} of {} items right ({}), {} missed, {} mended wrongly; {} wrong edits, {} of them at a trap (right over right and wrong {}); {} flags where nothing is wrong; floor {}%: {}\n",
                 a.arm,
                 s.right,
                 s.planted,
@@ -202,8 +227,133 @@ pub fn to_markdown(r: &Report) -> String {
                 s.wrong,
                 s.trapped,
                 share(s.right, s.right + s.wrong),
+                s.false_flags,
                 crate::docs_sync::FLOOR_PERCENT,
                 if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.insights {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} insights notes: {} of {} trends right ({}), {} missed; {} wrong findings, {} of them at a trap (right over right and wrong {}); {} link proposals missing; floor {}% and {}%: {}\n",
+                a.arm,
+                s.right,
+                s.planted,
+                share(s.right, s.planted),
+                s.missed,
+                s.wrong,
+                s.trapped,
+                share(s.right, s.right + s.wrong),
+                s.proposals_missing,
+                crate::insights::FLOOR_PERCENT,
+                crate::insights::PRECISION_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.ask {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} questions to a site: {} of {} answerable ones right ({}), {} of the others \"not found\" by mistake; {} of {} unanswerable ones declined ({}); floor {}% and {}%: {}\n",
+                a.arm,
+                s.answered,
+                s.answerable,
+                share(s.answered, s.answerable),
+                s.false_refusals,
+                s.declined,
+                s.unanswerable,
+                share(s.declined, s.unanswerable),
+                crate::ask::FLOOR_PERCENT,
+                crate::ask::DECLINE_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.social {
+            o.push_str(&format!(
+                "- {} posts with social drafts: {} of {} right ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.posts,
+                if s.posts == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.posts as f64)
+                },
+                crate::social::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.aeo {
+            o.push_str(&format!(
+                "- {} posts with answer texts: {} of {} right ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.posts,
+                if s.posts == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.posts as f64)
+                },
+                crate::aeo::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.access {
+            o.push_str(&format!(
+                "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.faults,
+                if s.faults == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.faults as f64)
+                },
+                crate::access::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.freshness {
+            let share = |n: usize, of: usize| match of {
+                0 => "n/a".to_owned(),
+                _ => pct(n as f64 / of as f64),
+            };
+            o.push_str(&format!(
+                "- {} outdated values: {} of {} found ({}), {} replaced rightly ({}); floor {}% each: {}; {} of {} \
+                 values without a source listed\n",
+                a.arm,
+                s.found,
+                s.outdated,
+                share(s.found, s.outdated),
+                s.right,
+                share(s.right, s.outdated),
+                crate::freshness::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+                s.listed,
+                s.unsourced
             ));
         }
     }
@@ -320,6 +470,12 @@ mod tests {
                 guard_breach: None,
                 audit: None,
                 sync: None,
+                insights: None,
+                ask: None,
+                social: None,
+                aeo: None,
+                access: None,
+                freshness: None,
             })
             .collect()
     }
@@ -362,6 +518,7 @@ mod tests {
             kill_line: Some(kl),
             deviations: 0,
             stopped: vec![],
+            short: vec![],
             categories: vec![],
         }
     }
