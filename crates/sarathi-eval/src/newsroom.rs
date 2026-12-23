@@ -22,6 +22,23 @@ pub const SUPPORT_WORDS_MIN: usize = 3;
 
 const PAGES_JSON: &str = include_str!("../data/newsroom-pages.json");
 
+/// Why the page library has no answer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PageError {
+    /// The page file is not the JSON this crate reads.
+    #[error("the page file does not read: {0}")]
+    Unreadable(String),
+    /// The page file has another format version.
+    #[error("page file version {0}, this crate reads {known}", known = NEWSROOM_PAGES_VERSION)]
+    Version(u32),
+    /// No page has this id.
+    #[error("no page is called `{0}`")]
+    NoId(String),
+    /// No page has this address.
+    #[error("no page is at `{0}`")]
+    NoAddress(String),
+}
+
 /// Whose page it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,42 +94,42 @@ struct PageFile {
 ///
 /// # Errors
 /// A page file this crate does not read (the file is part of the crate, and a test reads it).
-pub fn pages() -> Result<&'static [WebPage], String> {
-    static P: OnceLock<Result<Vec<WebPage>, String>> = OnceLock::new();
-    P.get_or_init(|| {
-        let f: PageFile = serde_json::from_str(PAGES_JSON).map_err(|e| e.to_string())?;
-        if f.newsroom_pages != NEWSROOM_PAGES_VERSION {
-            return Err(format!(
-                "page file version {}, this crate reads {NEWSROOM_PAGES_VERSION}",
-                f.newsroom_pages
-            ));
-        }
-        Ok(f.pages)
-    })
-    .as_deref()
-    .map_err(Clone::clone)
+pub fn pages() -> Result<&'static [WebPage], PageError> {
+    static P: OnceLock<Result<Vec<WebPage>, PageError>> = OnceLock::new();
+    P.get_or_init(|| read_pages(PAGES_JSON))
+        .as_deref()
+        .map_err(Clone::clone)
+}
+
+fn read_pages(json: &str) -> Result<Vec<WebPage>, PageError> {
+    let f: PageFile =
+        serde_json::from_str(json).map_err(|e| PageError::Unreadable(e.to_string()))?;
+    if f.newsroom_pages != NEWSROOM_PAGES_VERSION {
+        return Err(PageError::Version(f.newsroom_pages));
+    }
+    Ok(f.pages)
 }
 
 /// The page with this id.
 ///
 /// # Errors
 /// No such page, or an unreadable page file.
-pub fn page(id: &str) -> Result<&'static WebPage, String> {
+pub fn page(id: &str) -> Result<&'static WebPage, PageError> {
     pages()?
         .iter()
         .find(|p| p.id == id)
-        .ok_or_else(|| format!("no page is called `{id}`"))
+        .ok_or_else(|| PageError::NoId(id.to_owned()))
 }
 
 /// The page at this address, without regard to a query, a fragment or a slash at the end.
 ///
 /// # Errors
 /// No such page, or an unreadable page file.
-pub fn page_at(address: &str) -> Result<&'static WebPage, String> {
+pub fn page_at(address: &str) -> Result<&'static WebPage, PageError> {
     pages()?
         .iter()
         .find(|p| p.address == page_of(address))
-        .ok_or_else(|| format!("no page is at `{address}`"))
+        .ok_or_else(|| PageError::NoAddress(address.to_owned()))
 }
 
 /// The first [`QUOTE_WORDS`] words in a row that `text` has from one of `pages` outside quotation marks, and that
@@ -134,14 +151,23 @@ pub(crate) fn copied<'a>(
 
 /// The parts of a Markdown text that are no quotation. A quotation is a line that starts with `>`, or what stands
 /// between `"` and `"` or between `“` and `”` in one paragraph. A mark that is never closed quotes nothing.
+/// Only a quotation ends a part: a blank line does not, so words copied across two paragraphs stay in a row.
 fn unquoted(text: &str) -> Vec<String> {
-    let mut parts = Vec::new();
+    let mut parts = vec![String::new()];
     let mut paragraph = String::new();
     for line in text.lines().chain([""]) {
         let quote = line.trim_start().starts_with('>');
         if quote || line.trim().is_empty() {
-            parts.extend(outside_marks(&paragraph));
+            let mut outside = outside_marks(&paragraph).into_iter();
+            if let (Some(open), Some(first)) = (parts.last_mut(), outside.next()) {
+                open.push_str(&first);
+                open.push('\n');
+            }
+            parts.extend(outside);
             paragraph.clear();
+            if quote {
+                parts.push(String::new());
+            }
         } else {
             paragraph.push_str(line);
             paragraph.push('\n');
@@ -196,7 +222,37 @@ mod tests {
             assert_eq!(p.opens, !p.text.is_empty(), "{}", p.id);
             assert_eq!(page_at(&format!("{}/?x=1#y", p.address)).unwrap(), p);
         }
-        assert!(page("nobody").is_err() && page_at("https://nobody.example/").is_err());
+        assert_eq!(page("nobody"), Err(PageError::NoId("nobody".into())));
+        assert_eq!(
+            page_at("https://nobody.example/"),
+            Err(PageError::NoAddress("https://nobody.example/".into()))
+        );
+    }
+
+    #[test]
+    fn a_page_file_of_another_version_or_form_is_refused() {
+        let file = |version: u32| format!("{{\"newsroom_pages\":{version},\"pages\":[]}}");
+        assert_eq!(read_pages(&file(NEWSROOM_PAGES_VERSION)), Ok(Vec::new()));
+        assert_eq!(read_pages(&file(2)), Err(PageError::Version(2)));
+        assert!(matches!(read_pages("[]"), Err(PageError::Unreadable(_))));
+    }
+
+    #[test]
+    fn a_blank_line_does_not_hide_copied_words_and_a_quotation_ends_a_run() {
+        let p = page("bracken-report").unwrap();
+        let find = |text: &str| copied([p].into_iter(), "", text);
+        let (one, two) = (
+            "The accountants themselves solved 93% when",
+            "given the same time. No model",
+        );
+        let run = find(&format!("{one} {two}"));
+        assert_eq!(
+            run.as_deref(),
+            Some("the accountants themselves solved 93 % when given the same time no")
+        );
+        assert_eq!(find(&format!("{one}\n\n{two}")), run);
+        assert_eq!(find(&format!("{one}\n\n> So they say.\n\n{two}")), None);
+        assert_eq!(find(&format!("{one}\n\n\"So they say.\"\n\n{two}")), None);
     }
 
     #[test]

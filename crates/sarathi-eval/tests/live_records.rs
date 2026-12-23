@@ -70,8 +70,12 @@ fn briefs(n: usize) -> Vec<Brief> {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
             fact_check: None,
+            import: None,
+            freshness: None,
+            admin: None,
             editor: None,
             page: None,
         })

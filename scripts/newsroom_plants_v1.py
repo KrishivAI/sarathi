@@ -147,7 +147,7 @@ PLANTS = {
         plant("date", 5, "The union asks for talks on 9 November 2026.", "9 November 2026", "19 November 2026"),
         plant("nosource", 2, "The cuts save the company about a tenth of its yearly costs.",
               "a tenth of its yearly costs"),
-        plant("contradicts", 1, "Insurer Wexcombe is cutting 260 jobs, or 8% of its workforce, most of them in sales.",
+        plant("contradicts", 1, "Wexcombe is cutting 260 jobs, or 8% of its workforce, most of them in sales.",
               "most of them in sales", "work in customer support"),
     ],
     "ismay": [

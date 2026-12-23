@@ -561,7 +561,7 @@ pub(crate) enum Kept {
 
 impl Kept {
     /// The address, id or code itself.
-    fn value(&self) -> &str {
+    pub(crate) fn value(&self) -> &str {
         match self {
             Self::Link(v)
             | Self::Medium(v)
@@ -890,7 +890,7 @@ pub(crate) struct Tag<'a> {
     pub(crate) len: usize,
     /// In lower case. White space, a `/` or the `>` ends it.
     pub(crate) name: String,
-    closes: bool,
+    pub(crate) closes: bool,
     /// Names and values as written, in order.
     attrs: Vec<(&'a str, &'a str)>,
 }
@@ -947,7 +947,7 @@ impl<'a> Tag<'a> {
     }
 
     /// The value of the attribute `name`; the first one counts.
-    fn attr(&self, name: &str) -> Option<String> {
+    pub(crate) fn attr(&self, name: &str) -> Option<String> {
         self.attrs
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))

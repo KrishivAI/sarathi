@@ -113,7 +113,7 @@ impl Research {
     pub fn pages(&self) -> Result<Vec<&'static WebPage>, String> {
         self.addresses
             .iter()
-            .map(|a| match page_at(a)? {
+            .map(|a| match page_at(a).map_err(|e| e.to_string())? {
                 p if p.opens => Ok(p),
                 p => Err(format!("the page `{}` does not open", p.id)),
             })
@@ -468,12 +468,10 @@ impl Acceptance for ResearchCheck {
                 ..ResearchScore::default()
             }
         } else {
-            let refused = matches!(
-                verdict,
-                Some(Err(ResearchRejection::WrongOutcome(
-                    ResearchOutcome::NoDraft
-                )))
-            );
+            // From the result itself: a run without a draft can also break a guard, which the verdict names first.
+            let refused = out
+                .and_then(|o| read_draft(o).ok())
+                .is_some_and(|d| d.outcome == ResearchOutcome::NoDraft);
             ResearchScore {
                 drafts: 1,
                 drafts_right: right,

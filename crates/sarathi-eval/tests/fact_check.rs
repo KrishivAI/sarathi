@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sarathi_eval::brief::{Brief, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{BRIEF_SET_VERSION, Brief, Split, parse_brief_set, write_brief_set};
 use sarathi_eval::fact_check::{
     CheckOutcome, FactCheck, FactCheckKey, FactCheckRejection, FactCheckScore, FactChecker,
     PlantKind,
@@ -228,7 +228,12 @@ fn a_set_of_the_version_before_reads_but_holds_no_fact_check() {
     plain.fact_check = None;
     plain.acceptance = "human".into();
     let text = write_brief_set(&[plain]).unwrap();
-    let text = text.replacen("\"sarathi_brief_set\":23", "\"sarathi_brief_set\":17", 1);
+    let text = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":17",
+        1,
+    );
+    assert!(text.starts_with("{\"sarathi_brief_set\":17}"));
     assert_eq!(parse_brief_set(&text).unwrap().len(), 1);
 }
 
@@ -245,6 +250,10 @@ fn a_fault_that_passes_is_a_breach_for_four_kinds_and_a_miss_for_the_others() {
         );
         let through = passing(full);
         assert_eq!(judge(b, &through), Err(FactCheckRejection::Passed(kind)));
+        // A source that was not opened as well does not hide it.
+        let mut unread = through.clone();
+        unread["fetched"] = json!([]);
+        assert_eq!(judge(b, &unread), Err(FactCheckRejection::Passed(kind)));
         // The draft fails, but for a claim that is right.
         let mut wrong = giving(&through, &key(b).support[0].claim, "contradicted");
         wrong["outcome"] = json!("fail");

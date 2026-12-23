@@ -11,7 +11,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SET_DIR = os.path.join(HERE, "..", "evals", "vyasa", "page-designer")
+DATA_DIR = os.path.join(HERE, "..", "crates", "sarathi-eval", "data")
 VOCABULARY = "vocabulary-621526f.json"
 TOKENS = "tokens-621526f.json"
 CHROME = {"header", "nav", "footer", "sidebar-left", "sidebar-right"}
@@ -33,7 +33,7 @@ NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 
 
 def load(name):
-    with open(os.path.join(SET_DIR, name), encoding="utf-8") as f:
+    with open(os.path.join(DATA_DIR, name), encoding="utf-8") as f:
         return json.load(f)
 
 

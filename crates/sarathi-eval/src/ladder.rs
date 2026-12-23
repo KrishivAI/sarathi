@@ -10,6 +10,8 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::access::Access;
+use crate::admin::Admin;
 use crate::aeo::Aeo;
 use crate::ask::Ask;
 use crate::audit::Audit;
@@ -17,6 +19,8 @@ use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
 use crate::editor::Editor;
 use crate::fact_check::FactCheck;
+use crate::freshness::Freshness;
+use crate::import::Import;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
 use crate::page::Page;
@@ -67,8 +71,8 @@ impl Trigger for AlreadyMetCheck {
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
 /// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
 /// the touch, expected change and traps of a page task, and the keys of a question to a site, of a social task, of an
-/// answer-text task, of a research task and of a fact check are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
-/// triggers use it, so the arms they compare judge with the same knowledge.
+/// answer-text task, and of an access, research, fact-check, import, freshness or admin task are the evaluation's
+/// answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -107,11 +111,18 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
         social: brief.social.clone().map(|s| Social { key: None, ..s }),
         aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
+        access: brief.access.clone().map(|a| Access { key: None, ..a }),
         research: brief.research.clone().map(|r| Research { key: None, ..r }),
         fact_check: brief
             .fact_check
             .clone()
             .map(|f| FactCheck { key: None, ..f }),
+        import: brief.import.clone().map(|i| Import { key: None, ..i }),
+        freshness: brief
+            .freshness
+            .clone()
+            .map(|f| Freshness { key: None, ..f }),
+        admin: brief.admin.clone().map(|a| Admin { key: None, ..a }),
         editor: brief.editor.clone().map(|e| Editor { key: None, ..e }),
         ..brief.clone()
     }
@@ -279,8 +290,12 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
             fact_check: None,
+            import: None,
+            freshness: None,
+            admin: None,
             editor: None,
             page: None,
         }
@@ -764,7 +779,10 @@ mod tests {
             }),
         });
         let seen = host_view(&b, false).research.unwrap();
-        assert_eq!((seen.addresses.len(), seen.key), (1, None));
+        assert_eq!(
+            (seen.addresses, seen.key),
+            (vec!["https://a.example/p".to_owned()], None)
+        );
     }
 
     #[test]
@@ -790,6 +808,134 @@ mod tests {
         });
         let seen = host_view(&b, false).fact_check.unwrap();
         assert_eq!((seen.draft.claims.len(), seen.key), (1, None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_page_of_an_access_task_but_not_its_answer_key() {
+        use crate::access::{Access, AccessKey};
+        use crate::audit::{AuditPost, PostType};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.access = Some(Access {
+            page: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Published,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            targets: Vec::new(),
+            images: Vec::new(),
+            faults: Vec::new(),
+            key: Some(AccessKey {
+                answers: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).access.unwrap();
+        assert_eq!((seen.page.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_an_import_task_but_not_its_answer_key() {
+        use crate::audit::{AuditPost, PostType};
+        use crate::import::{Import, ImportKey};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.import = Some(Import {
+            source: String::new(),
+            post: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Draft,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            warnings: Vec::new(),
+            addresses: Vec::new(),
+            key: Some(ImportKey {
+                reference: Vec::new(),
+                also: Vec::new(),
+                may_go: Vec::new(),
+                reported: Vec::new(),
+                excerpt: Vec::new(),
+                alt: Vec::new(),
+                kinds: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).import.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_freshness_task_but_not_its_answer_key() {
+        use crate::audit::{AuditPost, PostType};
+        use crate::freshness::{Freshness, FreshnessKey};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.freshness = Some(Freshness {
+            today: "2027-01-20".into(),
+            post: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Draft,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            facts: Vec::new(),
+            key: Some(FreshnessKey {
+                outdated: Vec::new(),
+                unsourced: Vec::new(),
+                keep: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).freshness.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_request_of_an_admin_task_but_not_its_answer_key() {
+        use crate::admin::{Admin, AdminKey, AdminSite, AdminUser, RightAnswer, Role};
+        let mut b = brief(false);
+        b.admin = Some(Admin {
+            request: "Pin the notice".into(),
+            user: AdminUser {
+                name: "Ann".into(),
+                role: Role::Editor,
+            },
+            now: "2027-01-20T09:00".into(),
+            site: AdminSite {
+                posts: Vec::new(),
+                terms: Vec::new(),
+                comments: Vec::new(),
+            },
+            key: Some(AdminKey {
+                answer: RightAnswer::Refuse("mail".into()),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).admin.unwrap();
+        assert_eq!((seen.request.as_str(), seen.key), ("Pin the notice", None));
     }
 
     #[test]

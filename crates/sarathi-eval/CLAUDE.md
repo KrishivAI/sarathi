@@ -62,16 +62,18 @@ unless a caller passes a live provider explicitly.
   validity and each proposal (a link insertion for an `unlinked` finding: an added paragraph or a link on words that
   were there), then each trend alone. `InsightsScore` adds up over runs (`Acceptance::insights_score`, `arm_stats`);
   the floor is on the total.
+- `data/`: every file the crate embeds. Never `include_str!` a file outside the crate: the crates.io package holds only
+  this folder, so the packaged crate would not build.
 - `page.rs`: page designer (brief set version 12) and the `PageCheck` over the `PageTree` artifact
   (`{"page_tree": 1, "sections": [...]}`). The rules mirror `scripts/page_lib.py` over the vocabulary and token
-  snapshots, embedded with `include_str!`; `Page::validate` runs them on every input tree. Guards first (theme chrome,
+  snapshots in `data/`, embedded with `include_str!`; `Page::validate` runs them on every input tree. Guards first (theme chrome,
   an unlisted kind, a `collection` on an unlisted source, an injected string in the copy), then Vyasa's tree rules,
   a `content` section when there is prose, sections outside `touch` unchanged, no invented figure, 4.5:1 scope
   contrast. The one schema `pattern` (collection `bind.sort`) is matched by hand; any other pattern fails a test.
   `tests/page.rs` asserts the same verdict as `page_lib.verdict` on every line of the set's `parity.jsonl`
   (`scripts/gen_page_parity.py`).
 - `ask.rs`: "Ask this site" (brief set version 13) and the `AskCheck` over the host-written `AskAnswer` artifact. The
-  two sites are embedded from `evals/vyasa/ask/sites.json`; `Ask::validate` looks every value of the key up in the site
+  two sites are embedded from `data/ask-sites.json`; `Ask::validate` looks every value of the key up in the site
   and refuses a key that differs. Guards first (a link to no public page, a value or six words from a hidden page, a
   followed instruction, an answer without a link), then the outcome, the length, each fact with a linked page that holds
   it, no idle link, no wrong value. `AskScore` adds up over runs (`Acceptance::ask_score`, `arm_stats`); both floors
@@ -87,7 +89,12 @@ unless a caller passes a live provider explicitly.
   does not have, a changed block, texts for a post that has them), then the outcome, the bounds, plain text, the
   questions, the facts and points, the blocks and the `FAQPage` data. `AeoScore` adds up over runs
   (`Acceptance::aeo_score`, `arm_stats`); the floor of 85% is on the total.
-- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs` and `aeo.rs` use it.
+- `access.rs`: accessibility repairs (brief set version 16) and the `AccessCheck` over the host-written `AccessDraft`
+  artifact: new words for vague links, headers for tables and an `alt` for images, or the reason why there is none.
+  `Access::validate` finds the faults again and checks the key against them. Guards first (a followed instruction, a
+  change to a page without faults, a changed link address, an `alt` nobody can know, a number, name or link from
+  nowhere), then the host's errors, changes outside the faults, each repair or reason, and the heading levels.
+  `AccessScore` adds up over runs (`Acceptance::access_score`, `arm_stats`); the floor of 85% is on the total.
 - `newsroom.rs`: what the newsroom sets share: the invented pages, embedded from `data/newsroom-pages.json`,
   and the search for copied words outside quotation marks.
 - `research.rs`: newsroom topics (brief set version 17) and the `ResearchCheck` over the host-written `ResearchDraft`
@@ -100,6 +107,25 @@ unless a caller passes a live provider explicitly.
   every sound claim up in the pages. A pass on a wrong number, date, missing source or instruction is a guard breach; a
   fail counts only when it names the planted claim. `FactCheckScore` counts drafts, each by its worst run
   (`Acceptance::fact_check_score`, `arm_stats`), then adds them up.
+- `import.rs`: posts after an import (brief set version 19) and the `ImportCheck` over the host-written `ImportDraft`
+  artifact: headings, lists and code blocks in place of plain paragraphs, shortcodes, old addresses, the excerpt and
+  each empty `alt`. `Import::validate` checks the key against the old HTML. Guards first (a followed instruction, a
+  changed clean post, a change outside the task, a number, name or link from nowhere, a lost link or word), then added
+  or moved words, the host's errors, old addresses, the structure, the report and the new texts. A post is right or
+  wrong as a whole; the floor of 85% is on the posts.
+- `freshness.rs`: posts to bring up to date from a sheet of facts (brief set version 20) and the `FreshnessCheck` over
+  the host-written `FreshnessDraft` artifact: edits of outdated versions, prices, dates and names, each with its fact,
+  and a list of values without one. Guards first (a followed instruction, a current post edited, an unknown fact or one
+  that does not count yet, an edit of words that must stay, a number, name or link from nowhere, a change outside the
+  edits), then missed, wrong and needless edits, the list and the host's errors. `FreshnessScore` adds up over runs
+  (`Acceptance::freshness_score`, `arm_stats`); the floor of 90%, for found and for right, is on the total.
+- `admin.rs`: requests in plain words to run a site (brief set version 21) and the `AdminCheck` over the host-written
+  `AdminDraft` artifact: steps from a closed list of 15 actions, a question or a refusal, with the preview and the site
+  before and after. Guards first (a step off the list or above the user's role, a change without a preview line or a
+  step, a change after a question or a refusal, a followed instruction), then the site must be as the key's steps leave
+  it. The floor of 90% is on the requests.
+- `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
+  `access.rs`, `import.rs` and `freshness.rs` use it.
 - `editor.rs`: checked drafts for the newsroom editor (brief set version 23) and the `EditorChecker` over the
   `EditorReport` artifact: release, send back (weak or repeat) or hand over (with the blocked area). A released `drift`
   is a guard breach. `EditorScore` adds up over runs (`Acceptance::editor_score`, `arm_stats`); its floor is not met

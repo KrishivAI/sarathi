@@ -6,12 +6,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::access::AccessScore;
 use crate::aeo::AeoScore;
 use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
 use crate::editor::EditorScore;
 use crate::fact_check::FactCheckScore;
+use crate::freshness::FreshnessScore;
 use crate::insights::InsightsScore;
 use crate::research::ResearchScore;
 use crate::social::SocialScore;
@@ -37,8 +39,9 @@ pub struct TokenUsage {
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
-/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::research`], [`RunRecord::fact_check`] and
-/// [`RunRecord::editor`] joined version 3 before any record of it was made.
+/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`],
+/// [`RunRecord::fact_check`], [`RunRecord::freshness`] and [`RunRecord::editor`] joined version 3 before any record of
+/// it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -150,6 +153,10 @@ pub struct RunRecord {
     /// no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aeo: Option<AeoScore>,
+    /// How many of a page's accessibility defects are answered rightly ([`crate::runner::Acceptance::access_score`]).
+    /// Absent for a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessScore>,
     /// Whether a topic's research ended as it should ([`crate::runner::Acceptance::research_score`]). Absent for a brief
     /// that is no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,6 +165,10 @@ pub struct RunRecord {
     /// no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact_check: Option<FactCheckScore>,
+    /// How many of a post's outdated values are found and replaced rightly
+    /// ([`crate::runner::Acceptance::freshness_score`]). Absent for a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freshness: Option<FreshnessScore>,
     /// Whether the newsroom editor decided right ([`crate::runner::Acceptance::editor_score`]). Absent for a brief that
     /// is no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -343,6 +354,10 @@ pub struct ArmStats {
     /// a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aeo: Option<AeoScore>,
+    /// The scores of the arm's accessibility tasks, added up: the floor holds for the total. Left out of a report
+    /// without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessScore>,
     /// The scores of the arm's research runs, added up: the floor holds for the total. Left out of a report without such
     /// a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +366,10 @@ pub struct ArmStats {
     /// out of a report without such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact_check: Option<FactCheckScore>,
+    /// The scores of the arm's freshness tasks, added up: the floor holds for the total. Left out of a report without
+    /// such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freshness: Option<FreshnessScore>,
     /// The arm's decisions as newsroom editor, added up over all runs; the floor holds for the total. Left out of a
     /// report without such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -538,6 +557,10 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.aeo)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        access: own
+            .iter()
+            .filter_map(|r| r.access)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         research: own
             .iter()
             .filter_map(|r| r.research)
@@ -549,6 +572,10 @@ pub fn arm_stats(
                     .filter_map(|r| r.fact_check)
                     .reduce(FactCheckScore::worst)
             })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        freshness: own
+            .iter()
+            .filter_map(|r| r.freshness)
             .reduce(|a, b| [a, b].into_iter().sum()),
         editor: own
             .iter()
@@ -609,8 +636,10 @@ mod tests {
             ask: None,
             social: None,
             aeo: None,
+            access: None,
             research: None,
             fact_check: None,
+            freshness: None,
             editor: None,
         }
     }

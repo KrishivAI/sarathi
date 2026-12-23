@@ -237,7 +237,7 @@ impl Tools for ThemeTools {
 
 struct Allow;
 impl PermissionHost for Allow {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson) -> AskReply {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
         AskReply::Decided(sarathi_protocol::Decision::AllowOnce)
     }
 }

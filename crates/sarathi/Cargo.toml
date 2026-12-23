@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 # Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
-exclude = ["CLAUDE.md"]
+exclude = ["CLAUDE.md", "tests/getting_started.rs"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
 publish = true
 
@@ -29,6 +29,29 @@ sarathi-log.workspace = true
 sarathi-protocol.workspace = true
 sarathi-provider.workspace = true
 sarathi-tools.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+# Both script a model in the Anthropic Messages format; the test resumes from the file store.
+[[example]]
+name = "offline_agent"
+required-features = ["anthropic"]
+
+[[example]]
+name = "approval"
+required-features = ["anthropic"]
+
+[[example]]
+name = "resume"
+required-features = ["anthropic", "jsonl"]
+
+[[test]]
+name = "builder"
+required-features = ["anthropic", "jsonl"]
 
 [lints]
 workspace = true
