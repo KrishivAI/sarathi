@@ -863,12 +863,12 @@ fn an_output_schema_stays_strict_on_an_openai_target() {
     )
     .unwrap();
     for kind in [ProviderKind::OpenAi] {
-        let target = Target {
+        let target = Target::new(
             kind,
-            base_url: "https://api.example.com/v1".into(),
-            api_key: Some("k".into()),
-            model: "gpt-4o".into(),
-        };
+            "https://api.example.com/v1",
+            Some("k".into()),
+            "gpt-4o",
+        );
         let sent: Value =
             serde_json::from_slice(&build_request(&target, &r).unwrap().body).unwrap();
         assert_eq!(

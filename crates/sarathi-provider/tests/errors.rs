@@ -33,6 +33,10 @@ fn gateway(u: &str) -> Target {
 fn openai(u: &str) -> Target {
     Target::openai_compatible(u, KEY)
 }
+#[cfg(feature = "server")]
+fn azure(u: &str) -> Target {
+    Target::azure(u, "d", "2024-10-21", KEY)
+}
 
 #[tokio::test]
 async fn a_429_with_retry_after_is_rate_limited_on_every_target() {
@@ -147,6 +151,8 @@ async fn the_key_is_in_no_error_no_debug_and_no_message() {
     for status in [400, 401, 403, 404, 429, 500] {
         errors.push(chat_error(Script::json(status, &echo), gateway).await);
         errors.push(chat_error(Script::json(status, &echo), openai).await);
+        #[cfg(feature = "server")]
+        errors.push(chat_error(Script::json(status, &echo), azure).await);
     }
     errors.push(chat_error(Script::json(200, &format!("junk {KEY}")), openai).await);
     // Connection failures, with the key in the URL's userinfo-free form.
@@ -207,6 +213,8 @@ async fn the_key_is_in_no_error_no_debug_and_no_message() {
     ] {
         assert!(!format!("{t:?}").contains(KEY), "{t:?}");
     }
+    #[cfg(feature = "server")]
+    assert!(!format!("{:?}", azure("http://x")).contains(KEY));
 }
 
 #[test]

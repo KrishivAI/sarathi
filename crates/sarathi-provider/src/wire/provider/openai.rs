@@ -152,7 +152,12 @@ fn response_format_value(f: &ResponseFormat) -> Value {
 
 pub(crate) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, TranslateError> {
     let mut http = endpoint(target);
-    http.body = body(req, &target.model, uses_completion_tokens(&target.base_url))?;
+    let dialect = Dialect {
+        model: Some(&target.model),
+        completion_tokens: uses_completion_tokens(&target.base_url),
+        stream_usage: true,
+    };
+    http.body = body(req, dialect)?;
     Ok(http)
 }
 
@@ -182,18 +187,27 @@ pub(crate) fn uses_completion_tokens(base_url: &str) -> bool {
     host.eq_ignore_ascii_case("api.openai.com")
 }
 
-/// The JSON body of a chat completion for `model`. `completion_tokens` names the output limit
-/// `max_completion_tokens` (OpenAI itself) rather than `max_tokens`.
-pub(crate) fn body(
-    req: &ChatRequest,
-    model: &str,
-    completion_tokens: bool,
-) -> Result<Vec<u8>, TranslateError> {
+/// What differs between the servers that speak this format.
+#[derive(Clone, Copy)]
+pub(crate) struct Dialect<'a> {
+    /// The model to name; `None` where the address names it (Azure).
+    pub model: Option<&'a str>,
+    /// Name the output limit `max_completion_tokens` rather than `max_tokens`.
+    pub completion_tokens: bool,
+    /// Ask a stream for its token counts (`stream_options.include_usage`).
+    pub stream_usage: bool,
+}
+
+/// The JSON body of a chat completion in `dialect`.
+pub(crate) fn body(req: &ChatRequest, dialect: Dialect<'_>) -> Result<Vec<u8>, TranslateError> {
     super::check_tool_choice(req)?;
     let messages: Vec<Value> = req.messages.iter().map(message_value).collect();
-    let mut body = json!({ "messages": messages, "model": model });
+    let mut body = json!({ "messages": messages });
+    if let Some(model) = dialect.model {
+        body["model"] = json!(model);
+    }
     if let Some(v) = req.max_tokens {
-        body[if completion_tokens {
+        body[if dialect.completion_tokens {
             "max_completion_tokens"
         } else {
             "max_tokens"
@@ -225,7 +239,9 @@ pub(crate) fn body(
     }
     if req.stream {
         body["stream"] = json!(true);
-        body["stream_options"] = json!({ "include_usage": true });
+        if dialect.stream_usage {
+            body["stream_options"] = json!({ "include_usage": true });
+        }
     }
     serde_json::to_vec(&body).map_err(|e| TranslateError::InvalidRequest(e.to_string()))
 }
@@ -481,12 +497,12 @@ mod tests {
     use crate::wire::types::*;
 
     fn target() -> Target {
-        Target {
-            kind: ProviderKind::OpenAi,
-            base_url: "https://api.example.com/v1/".into(),
-            api_key: Some("sk-x".into()),
-            model: "gpt-4o".into(),
-        }
+        Target::new(
+            ProviderKind::OpenAi,
+            "https://api.example.com/v1/",
+            Some("sk-x".into()),
+            "gpt-4o",
+        )
     }
 
     /// Pins a known effect of building serde_json without `preserve_order`: a tool's

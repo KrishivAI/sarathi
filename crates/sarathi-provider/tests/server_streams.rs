@@ -22,13 +22,19 @@ const FORMATS: [ClientFormat; 3] = [
     ClientFormat::Anthropic,
     ClientFormat::Responses,
 ];
-const PROVIDERS: [ProviderKind; 2] = [ProviderKind::OpenAi, ProviderKind::Anthropic];
+const PROVIDERS: [ProviderKind; 3] = [
+    ProviderKind::OpenAi,
+    ProviderKind::Anthropic,
+    ProviderKind::Azure,
+];
 
 const IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 fn stream_fixture(kind: ProviderKind) -> &'static [u8] {
     match kind {
-        ProviderKind::OpenAi => include_bytes!("fixtures/openai/stream_tool_calls.txt"),
+        ProviderKind::OpenAi | ProviderKind::Azure => {
+            include_bytes!("fixtures/openai/stream_tool_calls.txt")
+        }
         ProviderKind::Anthropic => include_bytes!("fixtures/anthropic/stream_tool_use.txt"),
         other => panic!("no fixture for {other:?}"),
     }
@@ -206,15 +212,23 @@ fn a_conversation_reaches_every_provider_from_every_format() {
         let request = request(format);
         assert_eq!(request.dropped, Vec::<String>::new(), "{format:?}");
         for kind in PROVIDERS {
-            let target = Target::new(kind, "https://provider.test", Some("k".into()), "real");
+            let mut target = Target::new(kind, "https://provider.test", Some("k".into()), "real");
+            if kind == ProviderKind::Azure {
+                target = target.with_deployment("real", "2024-12-01-preview");
+            }
             let sent = build_request(&target, &request).unwrap();
-            let body: Value = serde_json::from_slice(&sent.body).unwrap();
+            let mut body: Value = serde_json::from_slice(&sent.body).unwrap();
+            if kind == ProviderKind::Azure {
+                assert!(sent.url.contains("/deployments/real/"), "{}", sent.url);
+                assert_eq!(body.get("model"), None, "{body}");
+                body["model"] = json!("real");
+            }
             let at = format!("{format:?} to {kind:?}: {body}");
             assert_eq!(body["model"], "real", "{at}");
             assert_eq!(body["stream"], true, "{at}");
             // Sent in the provider's own format, the conversation reads back as the same request.
             let own = match kind {
-                ProviderKind::OpenAi => {
+                ProviderKind::OpenAi | ProviderKind::Azure => {
                     assert_eq!(body["messages"][2]["tool_calls"][1]["id"], "c2", "{at}");
                     assert_eq!(body["messages"][1]["content"][1]["image_url"]["url"], IMAGE);
                     assert_eq!(body["messages"][4]["content"], "arena", "{at}");
@@ -231,7 +245,7 @@ fn a_conversation_reaches_every_provider_from_every_format() {
                     ClientFormat::Anthropic
                 }
             };
-            let back = parse_request(own, &sent.body).unwrap();
+            let back = parse_request(own, body.to_string().as_bytes()).unwrap();
             assert_eq!(back.messages, request.messages, "{at}");
             assert_eq!(back.max_tokens, Some(64), "{at}");
             assert_eq!(back.tools.len(), 1, "{at}");
