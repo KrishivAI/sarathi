@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The pass-through: a request and its answer cross byte for byte, with only the listed headers.
 #![cfg(feature = "server")]
-#![expect(clippy::unwrap_used, reason = "test code")]
+#![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
 mod common;
 
