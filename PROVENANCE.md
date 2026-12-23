@@ -34,9 +34,9 @@ The provider layer (`sarathi-provider`) is derived from the MIT-licensed Ultrafa
 | `tests/fixtures/{anthropic,openai,gemini,azure}/*` | `translate/tests/fixtures/` | none |
 | `tests/fixtures/parity/*.json` | `clients/fixtures/` | Gemini, Azure and embeddings cases removed (re-serialised); the tags header is `x-krishiv-tags`; a stream that ends before its end event is `network`, retryable (was `malformed`), in `streams.json` |
 | `src/wire/embeddings.rs`, `src/http/media.rs`, `tests/embeddings.rs` | `translate/src/embeddings.rs`, `client/src/` (`embed`), `client/tests/embed.rs` | behind the `server` feature; the body has a size limit; ignored fields are listed in `dropped`; missing counts are `None`, not 0; vectors that do not match the inputs one to one, or hold a number out of range, are `Malformed`; tests added |
+| `src/wire/images.rs`, `tests/images.rs` | `translate/src/images.rs` | behind the `server` feature; the limits are checked again before a call; the call and its tests are new here |
 
-Not copied: `translate/src/{audio,images}.rs`, `translate/src/provider/{azure,responses}.rs`,
-`client-py`, `client-wasm`, `gateway`, `client/tests/parity.rs`.
+Not copied: `translate/src/audio.rs`, `client-py`, `client-wasm`, `gateway`, `client/tests/parity.rs`.
 The two crates' `lib.rs` files were replaced by `src/lib.rs`, `src/wire/mod.rs` and `src/http/mod.rs` (the client
 crate's doc moved into `lib.rs`). Written here, not copied: the Anthropic-native call (`src/wire/native/`,
 `src/http/native.rs`), the spliced OpenAI chat call (`src/{wire,http}/openai_chat.rs`), `src/resilience/{mod,retry}.rs`,

@@ -95,7 +95,7 @@ async fn a_provider_without_embeddings_is_refused_before_anything_is_sent() {
     for kind in [ProviderKind::Anthropic, ProviderKind::Responses] {
         let s = serve(Script::json(200, OPENAI_EMB)).await;
         let e = refused(Target::provider(kind, &s.url, KEY)).await;
-        assert_eq!(e.kind, ErrorKind::Unsupported, "{e:?}");
+        assert_eq!(e.kind, ErrorKind::InvalidRequest, "{e:?}");
         assert!(e.message.contains(kind.as_str()), "{e:?}");
         assert!(s.requests().is_empty());
     }

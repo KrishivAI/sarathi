@@ -9,6 +9,8 @@ pub mod error;
 #[cfg(feature = "server")]
 pub mod estimate;
 #[cfg(feature = "server")]
+pub mod images;
+#[cfg(feature = "server")]
 pub mod ingress;
 pub mod native;
 pub mod openai_chat;
