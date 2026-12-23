@@ -27,7 +27,7 @@ use sarathi_provider::{
 };
 use serde_json::value::RawValue;
 
-use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use crate::profile::ToolDef;
 
 /// The protocol's name in the session prefix.
@@ -138,7 +138,11 @@ impl ModelCaller for AnthropicCaller {
         Ok((req.body(Endpoint::Messages), req))
     }
 
-    fn send(&self, request: MessagesRequest) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        request: MessagesRequest,
+        _cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         Box::pin(async move {
             let request = &request;
             match self

@@ -23,7 +23,7 @@ pub use policy::{Mode, Policy, Scope, Verdict};
 pub use rule::{Effect, Rule, RuleError};
 pub use runner::{Disposition, Executed, Prepared, Ready, ToolRunner};
 pub use stop::StopSignal;
-pub use tool::{BoxFuture, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbox};
+pub use tool::{BoxFuture, CallContext, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbox};
 
 #[cfg(test)]
 mod testutil;

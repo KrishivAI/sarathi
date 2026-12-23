@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use sarathi_core::driver::{AskReply, Driver, PermissionHost};
+use sarathi_core::driver::{AskContext, AskReply, Driver, PermissionHost};
 use sarathi_core::{CUT_SHORT, ModelProfile, Verdict};
 use sarathi_log::{Body, LogStore};
-use sarathi_protocol::{CallId, Decision, ErrorKind, Event, Op, Outcome, RawJson};
+use sarathi_protocol::{Decision, ErrorKind, Event, Op, Outcome, RawJson};
 
 /// One step of a scripted model under `profile`: call `tool` with `input`.
 fn call(profile: &ModelProfile, n: u32, tool: &str, input: &str) -> Reply {
@@ -853,8 +853,8 @@ async fn allow_always_keeps_to_its_subject_after_a_resume() {
 struct Subjects(Arc<Mutex<Vec<Option<String>>>>);
 
 impl PermissionHost for Subjects {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson, subject: Option<&str>) -> AskReply {
-        self.0.lock().unwrap().push(subject.map(Into::into));
+    fn ask(&self, cx: &AskContext<'_>) -> AskReply {
+        self.0.lock().unwrap().push(cx.subject.map(Into::into));
         AskReply::Decided(Decision::AllowOnce)
     }
 }
@@ -1086,4 +1086,32 @@ async fn a_turn_whose_first_write_fails_was_reported_started_before_it_ends() {
         .position(|e| matches!(e, Event::Done { .. }))
         .unwrap();
     assert!(started < done, "{events:#?}");
+}
+
+#[tokio::test]
+async fn the_pieces_a_caller_pushes_are_delta_events_before_the_answer() {
+    let p = ModelProfile::native();
+    let Reply::Body(body) = text("Hello.") else {
+        panic!("a text reply is a body")
+    };
+    let model = Scripted::new(vec![Reply::Streamed(vec!["Hel", "lo."], body)]);
+    let config = sarathi_core::driver::DriverConfig::new(p, defs(), "You are a test.");
+    let (mut d, _) = Driver::new(
+        config,
+        Shared::default(),
+        model,
+        TestTools::default(),
+        Host(None),
+    )
+    .await
+    .unwrap();
+    let mut seen = Vec::new();
+    d.run_turn(user("Hi."), &mut |e| match e {
+        Event::Delta { text, .. } => seen.push(text.to_string()),
+        Event::AssistantMessage { .. } => seen.push("answer".into()),
+        _ => {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(seen, ["Hel", "lo.", "answer"]);
 }

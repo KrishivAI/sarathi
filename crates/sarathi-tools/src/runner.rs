@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::gate::{Access, Gate};
 use crate::hook::Hooks;
-use crate::tool::{ToolSpec, Toolbox};
+use crate::tool::{CallContext, ToolSpec, Toolbox};
 
 /// What became of a call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +147,8 @@ impl<T: Toolbox> ToolRunner<T> {
             asked,
             ..
         } = ready;
-        let (text, is_error) = match self.toolbox.call(&name, &input).await {
+        let cx = CallContext::new(call.clone());
+        let (text, is_error) = match self.toolbox.call(&name, &input, &cx).await {
             Ok(t) => (t, false),
             Err(t) => (t, true),
         };
@@ -223,7 +224,11 @@ mod tests {
         fn subject(&self, input: &Value) -> Option<String> {
             input.get("path")?.as_str().map(str::to_owned)
         }
-        fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        fn call<'a>(
+            &'a self,
+            input: &'a Value,
+            _: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
             *self.0.lock().unwrap() += 1;
             let fail = input.get("fail").is_some();
             Box::pin(async move {
@@ -384,8 +389,9 @@ mod toolbox_tests {
         }
         fn call<'a>(
             &'a mut self,
-            name: &str,
-            input: &Value,
+            name: &'a str,
+            input: &'a Value,
+            _: &'a CallContext,
         ) -> BoxFuture<'a, Result<String, String>> {
             let r = match name {
                 "edit" => {

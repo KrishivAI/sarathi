@@ -15,8 +15,8 @@ use sarathi_core::toolbox::ToolboxTools;
 use sarathi_core::{Effect, ModelProfile};
 use sarathi_protocol::{Decision, Event, Op, Outcome};
 use sarathi_tools::{
-    BoxFuture, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool, Rule, Scope,
-    StopSignal, ToolSpec, Toolbox,
+    BoxFuture, CallContext, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool,
+    Rule, Scope, ToolSpec, Toolbox,
 };
 use serde_json::{Value, json};
 
@@ -37,7 +37,12 @@ impl Toolbox for Page {
         ]
     }
 
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         let out = match name {
             "look" => Ok(format!("page: {}", self.text.lock().unwrap())),
             "edit" => match input.get("text").and_then(Value::as_str) {
@@ -335,18 +340,14 @@ impl Toolbox for Endless {
         vec![ToolSpec::new("build", "builds", json!({"type":"object"})).edits()]
     }
 
-    fn call<'a>(&'a mut self, _: &str, _: &Value) -> BoxFuture<'a, Result<String, String>> {
-        panic!("the driver runs a call with its stop signal")
-    }
-
-    fn call_until<'a>(
+    fn call<'a>(
         &'a mut self,
-        _: &str,
-        _: &Value,
-        stop: StopSignal,
+        _: &'a str,
+        _: &'a Value,
+        cx: &'a CallContext,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            stop.stopped().await;
+            cx.stop.stopped().await;
             *self.stopped.lock().unwrap() += 1;
             Err("stopped, nothing was built".to_owned())
         })

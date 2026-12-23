@@ -25,8 +25,8 @@ use tokio::time::Instant;
 
 use self::entries::{Held, Start};
 pub use self::seams::{
-    AskByOp, AskReply, BoxFuture, CallFailure, DenyAsks, ModelCaller, PermissionHost, Received,
-    Spill, Tools,
+    AskByOp, AskContext, AskReply, BoxFuture, CallFailure, DeltaSink, DenyAsks, ModelCaller,
+    PermissionHost, Received, SendContext, Spill, Tools,
 };
 use crate::core::{
     Action, Completion, Core, CoreConfig, Durability, Input, Limits, Running, TurnEnd,
@@ -622,6 +622,8 @@ where
         let mut held = Held::default();
         let mut queue: VecDeque<Action> = first.into();
         let mut flight: Option<Flight<'_>> = None;
+        // The pieces of the model call in flight. Dropped with it, so a cancelled call's late pieces go nowhere.
+        let mut deltas: Option<mpsc::UnboundedReceiver<Event>> = None;
         let mut ended = None;
         let mut turn = None;
         let mut failed = false;
@@ -742,9 +744,11 @@ where
                         };
                         match sent {
                             Ok(request) => {
+                                let (sink, pieces) = delta_channel();
+                                deltas = Some(pieces);
                                 flight = Some(Flight::Model {
                                     at,
-                                    fut: caller.send(request),
+                                    fut: caller.send(request, SendContext::new(sink)),
                                 });
                             }
                             Err(detail) => {
@@ -777,6 +781,7 @@ where
                     Action::Cancel(Running::Model { at }) => {
                         if matches!(&flight, Some(Flight::Model { at: a, .. }) if *a == at) {
                             flight = None;
+                            deltas = None;
                         }
                     }
                     Action::Cancel(Running::Tool { call, grace }) => {
@@ -813,7 +818,12 @@ where
                                 subject,
                             } => Some((
                                 call.clone(),
-                                permissions.ask(call, tool, input, subject.as_deref()),
+                                permissions.ask(&AskContext::new(
+                                    call,
+                                    tool,
+                                    input,
+                                    subject.as_deref(),
+                                )),
                             )),
                             _ => None,
                         };
@@ -845,6 +855,7 @@ where
                 // ready could end before it looks at an interrupt.
                 biased;
                 op = ops.recv(), if !closed => Next::Op(op),
+                delta = next_delta(&mut deltas) => Next::Delta(delta),
                 // The op can also come while the call is polled, after the look at the ops above.
                 landed = land(&mut flight) => match ops.try_recv() {
                     Ok(op) => {
@@ -873,8 +884,18 @@ where
                     closed = true;
                     continue;
                 }
+                Next::Delta(delta) => {
+                    on_event(delta);
+                    continue;
+                }
                 Next::Landed(landed) => {
                     flight = None;
+                    // Pieces pushed as the call ended are reported before what it answered.
+                    if let Some(mut pieces) = deltas.take() {
+                        while let Ok(delta) = pieces.try_recv() {
+                            on_event(delta);
+                        }
+                    }
                     match landed {
                         Landed::Model(at, Ok(received)) => {
                             let answer = received.answer();
@@ -1031,6 +1052,8 @@ impl Flight<'_> {
 enum Next {
     /// `None` when every handle is gone.
     Op(Option<Op>),
+    /// A piece of the streamed answer.
+    Delta(Event),
     Landed(Landed),
 }
 
@@ -1038,6 +1061,30 @@ enum Landed {
     Model(Seq, Result<Received, CallFailure>),
     Tool(CallId, ToolOutput),
     Abandoned(CallId),
+}
+
+/// A sink for one model call, and where the driver reads what was pushed into it.
+fn delta_channel() -> (DeltaSink, mpsc::UnboundedReceiver<Event>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let sink = DeltaSink::new(move |block, kind, text| {
+        // Nobody listens once the call is over.
+        let _ = tx.send(Event::Delta {
+            block,
+            kind,
+            text: text.into(),
+        });
+    });
+    (sink, rx)
+}
+
+/// Waits for the next piece; never returns when there is no call or its sink is gone.
+async fn next_delta(deltas: &mut Option<mpsc::UnboundedReceiver<Event>>) -> Event {
+    if let Some(pieces) = deltas
+        && let Some(delta) = pieces.recv().await
+    {
+        return delta;
+    }
+    std::future::pending().await
 }
 
 /// Waits for the work in flight; never returns if there is none.

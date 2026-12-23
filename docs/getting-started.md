@@ -32,11 +32,11 @@ use std::sync::{Mutex, PoisonError};
 use sarathi::AgentBuilder;
 use sarathi::agent::ToolDef;
 use sarathi::agent::anthropic;
-use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use sarathi::protocol::{CallId, ErrorKind, Op, RawJson};
 use sarathi::provider::Endpoint;
 use sarathi::session_log::RequestParts;
-use sarathi::tools::{BoxFuture as ToolFuture, Tool, ToolSpec};
+use sarathi::tools::{CallContext, BoxFuture as ToolFuture, Tool, ToolSpec};
 use serde_json::{Value, json};
 ```
 
@@ -59,7 +59,7 @@ impl Tool for WordCount {
         .read_only()
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> ToolFuture<'a, Result<String, String>> {
+    fn call<'a>(&'a self, input: &'a Value, _: &'a CallContext) -> ToolFuture<'a, Result<String, String>> {
         let out = input
             .get("text")
             .and_then(Value::as_str)
@@ -130,7 +130,7 @@ impl ModelCaller for Scripted {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, _body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, _body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let next = self
             .0
             .lock()

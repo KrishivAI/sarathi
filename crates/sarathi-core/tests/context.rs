@@ -18,7 +18,7 @@ use sarathi_context::{
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
     BoxFuture, CallFailure, Compactor, ContextProfile, Driver, DriverConfig, DriverError,
-    ModelCaller, Received, Spill, SpillLimits,
+    ModelCaller, Received, SendContext, Spill, SpillLimits,
 };
 use sarathi_core::{ModelProfile, ToolDef};
 use sarathi_log::{Body, Log, LogStore, RequestParts, SegmentReason, SessionId, Strategy};
@@ -470,7 +470,7 @@ impl ModelCaller for Auto {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let text = text_of(&body);
         self.bodies.lock().unwrap().push(body);
         let reply = if self.tool_loop {

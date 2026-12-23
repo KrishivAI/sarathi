@@ -23,7 +23,7 @@ use sarathi_context::{SUMMARY_PROMPT, carries_compaction_block, estimate};
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
     BoxFuture, CallFailure, Compactor, ContextProfile, Driver, DriverConfig, ModelCaller, Received,
-    StopSignal, Tools,
+    SendContext, StopSignal, Tools,
 };
 use sarathi_core::{ModelProfile, ToolDef, Verdict};
 use sarathi_log::{
@@ -171,7 +171,7 @@ impl ModelCaller for Long {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let text = text_of(&body);
         self.bodies.lock().unwrap().push(body);
         let reply = self.reply(&text);
