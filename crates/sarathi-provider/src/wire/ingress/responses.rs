@@ -240,7 +240,18 @@ fn output_text(item: &Value, what: &str) -> Result<String, TranslateError> {
     }
 }
 
-/// Calls in a row, and a call after the assistant's text, are one assistant turn.
+/// The assistant's items in a row, text or calls, are one assistant turn: a
+/// call must not be parted from its result by a message of its own.
+fn push_message(out: &mut Vec<Message>, message: Message) {
+    match out.last_mut() {
+        Some(last) if last.role == Role::Assistant && message.role == Role::Assistant => {
+            last.content.extend(message.content);
+        }
+        _ => out.push(message),
+    }
+}
+
+/// Joins a call to the assistant's turn as [`push_message`] does its text.
 fn push_call(out: &mut Vec<Message>, call: ToolCall) {
     match out.last_mut() {
         Some(m) if m.role == Role::Assistant => m.tool_calls.push(call),
@@ -265,12 +276,17 @@ fn parse_input(items: &[Value], dropped: &mut Vec<String>) -> Result<Vec<Message
             None => return Err(invalid("an input item needs a 'type'")),
         };
         match kind {
-            "message" => out.push(parse_message(
-                item,
-                fields,
-                &format!("input[{at}]"),
-                dropped,
-            )?),
+            "message" => push_message(
+                &mut out,
+                parse_message(item, fields, &format!("input[{at}]"), dropped)?,
+            ),
+            // What it points to is the provider's: without it the
+            // conversation would mean something else.
+            "item_reference" => {
+                return Err(unsupported(format!(
+                    "input[{at}]: 'item_reference' is not supported yet"
+                )));
+            }
             "function_call" => {
                 reject_unknown(
                     fields,

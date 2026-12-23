@@ -13,6 +13,7 @@ use crate::http::error::{Error, ErrorKind};
 use crate::http::native::native_url;
 use crate::wire::native::{API_VERSION, Endpoint};
 use crate::wire::passthrough::ForwardHeaders;
+use crate::wire::sse::SseParser;
 
 /// A provider's answer as received, whatever its status.
 #[derive(Debug)]
@@ -49,6 +50,9 @@ impl Client {
     /// this crate speaks) and `anthropic_beta` are sent. [`replace_model`](crate::wire::passthrough::replace_model)
     /// sets the model first. The client's timeout applies to the wait for the answer's headers, then to each wait for
     /// more of its body.
+    ///
+    /// A successful event stream must end with a `message_stop` or an `error` event. One that closes before that gives
+    /// all its bytes, then a retryable [`ErrorKind::Network`] error.
     ///
     /// # Errors
     /// The target is not Anthropic or a gateway, a header value is not valid, the call got no answer, or the answer is
@@ -102,15 +106,27 @@ impl Client {
         };
         let key = key.to_string();
         let idle = self.timeout;
+        let mut events =
+            ((200..300).contains(&status) && headers.is_event_stream()).then(SseParser::new);
         let body = async_stream::stream! {
             let mut chunks = Box::pin(resp.bytes_stream());
+            let mut ended = false;
             loop {
                 let e = match tokio::time::timeout(idle, chunks.next()).await {
                     Ok(Some(Ok(chunk))) => {
+                        if let Some(events) = &mut events {
+                            ended |= events.feed(&chunk).iter().any(|e| {
+                                matches!(e.event.as_deref(), Some("message_stop" | "error"))
+                            });
+                        }
                         yield Ok(chunk);
                         continue;
                     }
                     Ok(Some(Err(e))) => Error::from_reqwest(e),
+                    // After an event too long to read, the end cannot be told: no error then.
+                    Ok(None) if events.as_ref().is_some_and(|p| !ended && !p.overflowed()) => {
+                        Error::new(ErrorKind::Network, "the stream ended before its end event")
+                    }
                     Ok(None) => return,
                     Err(_) => Error::new(ErrorKind::Timeout, "the stream went quiet"),
                 };

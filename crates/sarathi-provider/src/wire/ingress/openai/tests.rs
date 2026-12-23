@@ -289,7 +289,7 @@ fn rejects_bad_data_urls() {
 fn renders_tool_calls_in_response() {
     let r = ChatResponse {
         id: "id1".into(),
-        model: "m".into(),
+        model: "m-2026".into(),
         content: String::new(),
         tool_calls: vec![ToolCall {
             id: "c1".into(),
@@ -300,6 +300,8 @@ fn renders_tool_calls_in_response() {
         usage: None,
     };
     let v = render_response(&r, 1);
+    // The model the client asked for, not the provider's name for it.
+    assert_eq!(v["model"], "m");
     let m = &v["choices"][0]["message"];
     assert!(m["content"].is_null());
     assert_eq!(m["tool_calls"][0]["id"], "c1");
@@ -475,7 +477,11 @@ fn rejects_every_unsupported_top_level_field() {
         let null_body = format!(
             r#"{{"model":"m","messages":[{{"role":"user","content":"x"}}],"{field}":null}}"#
         );
-        assert!(parse_request(null_body.as_bytes()).is_ok(), "{field} null");
+        assert_eq!(
+            parse_request(null_body.as_bytes()).unwrap(),
+            plain_request("user"),
+            "{field} null"
+        );
     }
 }
 
@@ -484,8 +490,10 @@ fn rejects_n_other_than_one() {
     let body = |n: &str| {
         format!(r#"{{"model":"m","messages":[{{"role":"user","content":"x"}}],"n":{n}}}"#)
     };
-    assert!(parse_request(body("1").as_bytes()).is_ok());
-    assert!(parse_request(body("null").as_bytes()).is_ok());
+    for n in ["1", "null"] {
+        let req = parse_request(body(n).as_bytes()).unwrap();
+        assert_eq!(req, plain_request("user"), "{n}");
+    }
     for n in ["2", "0", "\"1\"", "1.5"] {
         let msg = unsupported_message(&body(n));
         assert!(msg.contains("'n'"), "{n}: {msg}");
@@ -508,7 +516,11 @@ fn rejects_unsupported_message_fields() {
         let null_body = format!(
             r#"{{"model":"m","messages":[{{"role":"assistant","content":"x","{field}":null}}]}}"#
         );
-        assert!(parse_request(null_body.as_bytes()).is_ok(), "{field} null");
+        assert_eq!(
+            parse_request(null_body.as_bytes()).unwrap(),
+            plain_request("assistant"),
+            "{field} null"
+        );
     }
 }
 
@@ -571,6 +583,12 @@ fn saturated_token_counts_do_not_overflow_the_total() {
     assert_eq!(v["usage"]["total_tokens"], 8589934590u64);
 }
 
+/// The request of the tests below without the field they add.
+fn plain_request(role: &str) -> ChatRequest {
+    let body = format!(r#"{{"model":"m","messages":[{{"role":"{role}","content":"x"}}]}}"#);
+    parse_request(body.as_bytes()).unwrap()
+}
+
 fn with_top_level(field: &str, value: &str) -> String {
     format!(r#"{{"model":"m","messages":[{{"role":"user","content":"x"}}],"{field}":{value}}}"#)
 }
@@ -585,8 +603,9 @@ fn rejects_top_level_fields_that_are_not_on_the_allowlist() {
     for (field, value) in cases {
         let msg = unsupported_message(&with_top_level(field, value));
         assert_eq!(msg, format!("field '{field}' is not supported yet"));
-        assert!(
-            parse_request(with_top_level(field, "null").as_bytes()).is_ok(),
+        assert_eq!(
+            parse_request(with_top_level(field, "null").as_bytes()).unwrap(),
+            plain_request("user"),
             "{field} null"
         );
     }
@@ -605,7 +624,12 @@ fn accepts_each_ignored_field_on_its_own() {
         for v in [value, "null"] {
             let req = parse_request(with_top_level(field, v).as_bytes())
                 .unwrap_or_else(|e| panic!("{field}={v}: {e:?}"));
-            assert_eq!(req.messages[0].joined_text(), "x");
+            // Such a field may be named as dropped; nothing else changes.
+            let expected = ChatRequest {
+                dropped: req.dropped.clone(),
+                ..plain_request("user")
+            };
+            assert_eq!(req, expected, "{field}={v}");
         }
     }
 }
@@ -636,7 +660,11 @@ fn rejects_message_fields_that_are_not_on_the_allowlist() {
         let null_body = format!(
             r#"{{"model":"m","messages":[{{"role":"assistant","content":"x","{field}":null}}]}}"#
         );
-        assert!(parse_request(null_body.as_bytes()).is_ok(), "{field} null");
+        assert_eq!(
+            parse_request(null_body.as_bytes()).unwrap(),
+            plain_request("assistant"),
+            "{field} null"
+        );
     }
 }
 
@@ -731,4 +759,14 @@ fn refuses_bad_response_format() {
             "{rf}"
         );
     }
+}
+
+#[test]
+fn a_tool_choice_with_an_unknown_function_field_is_refused() {
+    let choice = r#""tool_choice":{"type":"function","function":{"name":"b","strict":true}}"#;
+    let msg = unsupported_message(&req_with_tools(choice));
+    assert_eq!(msg, "field 'strict' is not supported yet");
+    let choice = r#""tool_choice":{"type":"function","function":{"name":"b","strict":null}}"#;
+    let req = parse_request(req_with_tools(choice).as_bytes()).unwrap();
+    assert_eq!(req.tool_choice, Some(ToolChoice::Tool("b".into())));
 }

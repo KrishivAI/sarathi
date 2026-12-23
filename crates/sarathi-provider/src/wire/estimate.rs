@@ -53,9 +53,34 @@ pub fn request_tokens(request: &ChatRequest) -> u64 {
         .iter()
         .map(|t| {
             let description = t.description.as_deref().map_or(0, text_tokens);
-            let parameters = text_tokens(&t.parameters.to_string());
+            let parameters = text_tokens(&t.wire_parameters().to_string());
             ITEM_TOKENS + text_tokens(&t.name) + description + parameters
         })
         .sum();
     messages + tools
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::types::Tool;
+
+    #[test]
+    fn a_freeform_tool_counts_the_schema_it_is_sent_with() {
+        let mut request = ChatRequest::new("m", Vec::new());
+        let mut count = |freeform, parameters| {
+            request.tools = vec![Tool {
+                name: "abcd".into(),
+                description: None,
+                parameters,
+                strict: None,
+                freeform,
+            }];
+            request_tokens(&request)
+        };
+        let sent = Tool::freeform_parameters();
+        let expected = ITEM_TOKENS + 1 + text_tokens(&sent.to_string());
+        assert_eq!(count(true, serde_json::Value::Null), expected);
+        assert_eq!(count(false, sent), expected);
+    }
 }

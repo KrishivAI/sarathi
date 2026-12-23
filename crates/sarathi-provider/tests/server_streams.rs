@@ -565,7 +565,70 @@ fn estimates_count_text_items_and_images() {
     // The same conversation costs the same, whichever format it came in.
     let counts: Vec<u64> = FORMATS.map(|f| request_tokens(&request(f))).to_vec();
     assert!(counts.iter().all(|c| *c == counts[0]), "{counts:?}");
-    assert!(counts[0] > 1_600, "the image is counted: {counts:?}");
+    // system 6, question and image 4 + 4 + 1600, two calls 4 + 9 + 9, two results 6 + 6, tool 4 + 1 + 2 + 15
+    assert_eq!(counts[0], 1_670);
+    let of = |body: Value| {
+        let body = body.to_string();
+        request_tokens(&parse_request(ClientFormat::OpenAiChat, body.as_bytes()).unwrap())
+    };
+    let message = |m: Value| of(json!({"model": "m", "messages": [m]}));
+    assert_eq!(message(json!({"role": "user", "content": "abcde"})), 4 + 2);
+    assert_eq!(
+        message(json!({"role": "user", "content": "abcde", "name": "bob"})),
+        4 + 2 + 1
+    );
+    assert_eq!(
+        message(json!({"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": IMAGE}}]})),
+        4 + 1_600
+    );
+    assert_eq!(
+        message(json!({"role": "assistant", "content": null, "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "abcde", "arguments": "{}"}}]})),
+        4 + (4 + 2 + 1)
+    );
+    let tool = json!({"type": "function", "function": {
+        "name": "abcde", "description": "abcd", "parameters": {"type": "object"}}});
+    assert_eq!(
+        of(
+            json!({"model": "m", "messages": [{"role": "user", "content": "abcd"}], "tools": [tool]})
+        ),
+        (4 + 1) + (4 + 2 + 1 + 5)
+    );
     let empty = ChatRequest::new("m", Vec::new());
     assert_eq!(request_tokens(&empty), 0);
+}
+
+#[test]
+fn an_answer_that_is_too_large_ends_with_an_error() {
+    let text = |bytes: usize| StreamEvent::Delta {
+        text: "x".repeat(bytes),
+    };
+    let start = |index: u32| StreamEvent::ToolCallStart {
+        index,
+        id: "a".into(),
+        name: "f".into(),
+    };
+    for format in FORMATS {
+        // 32 MiB pass, in text and arguments together; one byte more does not.
+        let mut stream = ResponseStream::new(format, reply(format));
+        let _ = stream.push(&text((32 << 20) - 1024));
+        let _ = stream.push(&start(0));
+        let _ = stream.push(&StreamEvent::ToolCallDelta {
+            index: 0,
+            arguments: "1".repeat(1022),
+        });
+        let out = stream.push(&text(1));
+        assert!(last_error(format, &out).contains("too large"), "{format:?}");
+        assert!(stream.push(&text(1)).is_empty());
+        assert!(stream.finish().is_empty());
+
+        let mut stream = ResponseStream::new(format, reply(format));
+        for index in 0..1024 {
+            let out = String::from_utf8(stream.push(&start(index))).unwrap();
+            assert!(!out.contains("too large"), "{format:?}: {index}");
+        }
+        let out = stream.push(&start(1024));
+        assert!(last_error(format, &out).contains("too large"), "{format:?}");
+    }
 }
