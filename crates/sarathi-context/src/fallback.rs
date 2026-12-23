@@ -18,6 +18,7 @@ turns after this note are the most recent ones.]";
 /// The entries a compaction appends, in order: new `segment.seed` slices, then the `segment.start` that seeds the
 /// new segment with them. Append them in one batch at [`Log::next_seq`] of the log they were made from. A batch cut
 /// short before its `segment.start` changes nothing: seed slices are sent only through a seed that names them.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seed {
     /// The entries.
@@ -41,6 +42,7 @@ impl Seed {
 }
 
 /// What to keep of the current segment.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Keep {
     /// Turns before the last one to keep, at most (fewer when the segment has fewer).
@@ -52,6 +54,13 @@ pub struct Keep {
     /// Keep the segment's head: the slices before its first turn, such as a server compaction block, which stays
     /// first. Without it, the session's first user message is put first instead.
     pub head: bool,
+}
+
+impl Keep {
+    /// Keeps up to `turns` turns before the last one; `last` and `head` as the fields say.
+    pub fn new(turns: usize, last: bool, head: bool) -> Self {
+        Keep { turns, last, head }
+    }
 }
 
 /// The deterministic seed that keeps the last turn (see [`Keep::last`]) and up to `keep.turns` turns before it.
@@ -104,7 +113,7 @@ pub fn deterministic_seed(log: &Log, keep: Keep, ts: u64) -> Result<Seed, Contex
     let mut seed = Vec::new();
     let mut push = |entries: &mut Vec<Entry>, body: Body| -> Result<Seq, ContextError> {
         let seq = next_seq(&mut next)?;
-        entries.push(Entry { seq, seg, ts, body });
+        entries.push(Entry::new(seq, seg, ts, body));
         Ok(seq)
     };
     if keep_head {
@@ -158,17 +167,17 @@ pub fn deterministic_seed(log: &Log, keep: Keep, ts: u64) -> Result<Seed, Contex
         .map_or(Seq(1), |e| e.seq);
     let replaces = first_of_segment..log.next_seq();
     let new_seg = seg.0.checked_add(1).ok_or_else(|| out_of_seqs(next))?;
-    entries.push(Entry {
-        seq: next,
-        seg: SegmentId(new_seg),
+    entries.push(Entry::new(
+        next,
+        SegmentId(new_seg),
         ts,
-        body: Body::SegmentStart {
+        Body::SegmentStart {
             reason: SegmentReason::Compaction,
             strategy: Some(Strategy::Deterministic),
             seed,
             replaces: Some(replaces),
         },
-    });
+    ));
     Ok(Seed {
         entries,
         kept_turns,

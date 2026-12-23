@@ -11,8 +11,8 @@ use crate::raw::RawJson;
 /// of its top-level counts (Anthropic server compaction: `usage.iterations` of type `compaction`), that part is
 /// added, so these are what the call cost, not always the size of the context it ended with.
 ///
-/// Fixed shape: other crates build it with a struct literal, so a new field is a breaking change, made deliberately
-/// (a design note) and in every crate at once. A stored value missing a count reads it as 0.
+/// Build one with [`Usage::default`] and the `with_*` setters. A stored value missing a count reads it as 0.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Usage {
@@ -28,6 +28,36 @@ pub struct Usage {
     /// Input tokens read from the prompt cache.
     #[serde(deserialize_with = "null_as_zero")]
     pub cache_read_input_tokens: u64,
+}
+
+impl Usage {
+    /// Sets the uncached input tokens.
+    #[must_use]
+    pub fn with_input_tokens(mut self, input_tokens: u64) -> Self {
+        self.input_tokens = input_tokens;
+        self
+    }
+
+    /// Sets the output tokens.
+    #[must_use]
+    pub fn with_output_tokens(mut self, output_tokens: u64) -> Self {
+        self.output_tokens = output_tokens;
+        self
+    }
+
+    /// Sets the tokens written to the cache.
+    #[must_use]
+    pub fn with_cache_creation_input_tokens(mut self, cache_creation_input_tokens: u64) -> Self {
+        self.cache_creation_input_tokens = cache_creation_input_tokens;
+        self
+    }
+
+    /// Sets the tokens read from the cache.
+    #[must_use]
+    pub fn with_cache_read_input_tokens(mut self, cache_read_input_tokens: u64) -> Self {
+        self.cache_read_input_tokens = cache_read_input_tokens;
+        self
+    }
 }
 
 /// A count the provider may send as `null` (the SDKs type them as nullable).
@@ -77,9 +107,7 @@ pub enum BlockKind {
 }
 
 /// One content block: what it is and where its bytes are.
-///
-/// Fixed shape: other crates build it with a struct literal, so a new field is a breaking change, made deliberately
-/// (a design note) and in every crate at once.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockView {
     /// What the block is.
@@ -88,12 +116,19 @@ pub struct BlockView {
     pub range: Range<u32>,
 }
 
+impl BlockView {
+    /// A block of `kind` at `range` of the response body.
+    pub fn new(kind: BlockKind, range: Range<u32>) -> Self {
+        BlockView { kind, range }
+    }
+}
+
 /// The parts of a response the core reads: the stop reason, usage and the blocks. Ranges point into the response
 /// body; a body over 4 GiB is refused, so they fit `u32`.
 ///
-/// Fixed shape: other crates build it with a struct literal, so a new field is a breaking change, made deliberately
-/// (a design note) and in every crate at once. A stored value missing a field reads it as its default, so a field
-/// added later does not make older stored views unreadable.
+/// Build one from [`ResponseView::default`] by setting fields. A stored value missing a field reads it as its default,
+/// so a field added later does not make older stored views unreadable.
+#[non_exhaustive]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ResponseView {

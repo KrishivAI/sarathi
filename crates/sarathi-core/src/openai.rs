@@ -486,10 +486,7 @@ mod tests {
             r#"{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"look","arguments":"{}"}}],"refusal":null}"#,
         );
         let result = result_block(&CallId::from("call_1"), &raw(r#""seen""#), false);
-        let calls = [sarathi_log::CallRef {
-            id: "call_1".into(),
-            name: "look".into(),
-        }];
+        let calls = [sarathi_log::CallRef::new("call_1", "look")];
         let steer =
             raw(r#"[{"type":"text","text":"also b","cache_control":{"type":"ephemeral"}}]"#);
         let p = parts(

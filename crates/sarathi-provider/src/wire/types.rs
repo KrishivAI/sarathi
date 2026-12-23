@@ -45,6 +45,7 @@ pub enum Part {
 }
 
 /// A tool call the model made.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     /// The provider's call id.
@@ -55,7 +56,23 @@ pub struct ToolCall {
     pub arguments: String,
 }
 
+impl ToolCall {
+    /// The model's call `id` of the tool `name` with `arguments` (JSON text).
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: impl Into<String>,
+    ) -> Self {
+        ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments: arguments.into(),
+        }
+    }
+}
+
 /// A tool the model may call.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     /// The name the model calls it by.
@@ -76,6 +93,38 @@ pub struct Tool {
 }
 
 impl Tool {
+    /// The tool `name` whose input follows the JSON Schema `parameters`, with no description.
+    pub fn new(name: impl Into<String>, parameters: serde_json::Value) -> Self {
+        Tool {
+            name: name.into(),
+            description: None,
+            parameters,
+            strict: None,
+            freeform: false,
+        }
+    }
+
+    /// Sets the description.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets [`strict`](Self::strict).
+    #[must_use]
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = Some(strict);
+        self
+    }
+
+    /// Sets [`freeform`](Self::freeform).
+    #[must_use]
+    pub fn with_freeform(mut self, freeform: bool) -> Self {
+        self.freeform = freeform;
+        self
+    }
+
     /// The parameter schema of a freeform tool.
     pub fn freeform_parameters() -> serde_json::Value {
         serde_json::json!({
@@ -111,6 +160,7 @@ pub enum ToolChoice {
 }
 
 /// One message of a conversation.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     /// Who it is from.
@@ -126,6 +176,38 @@ pub struct Message {
 }
 
 impl Message {
+    /// A message of `role` with `content`.
+    pub fn new(role: Role, content: Vec<Part>) -> Self {
+        Message {
+            role,
+            content,
+            name: None,
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// Sets [`name`](Self::name).
+    #[must_use]
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Sets the calls an assistant message makes.
+    #[must_use]
+    pub fn with_tool_calls(mut self, tool_calls: Vec<ToolCall>) -> Self {
+        self.tool_calls = tool_calls;
+        self
+    }
+
+    /// Sets the call a tool message answers.
+    #[must_use]
+    pub fn with_tool_call_id(mut self, tool_call_id: impl Into<String>) -> Self {
+        self.tool_call_id = Some(tool_call_id.into());
+        self
+    }
+
     /// One text part, no tools.
     pub fn text(role: Role, text: impl Into<String>) -> Self {
         Message {
@@ -217,6 +299,7 @@ pub fn image_source(url: &str) -> Result<ImageSource, TranslateError> {
 }
 
 /// A provider-neutral chat request.
+#[non_exhaustive]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChatRequest {
     /// The model to call.
@@ -336,6 +419,7 @@ impl FinishReason {
 }
 
 /// A provider-neutral chat answer.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatResponse {
     /// The provider's answer id.

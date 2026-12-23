@@ -188,6 +188,7 @@ impl Endpoint {
 }
 
 /// One Messages API call, as slices.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessagesRequest {
     /// `system` and `tools`, fixed for the session.

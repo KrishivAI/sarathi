@@ -56,10 +56,7 @@ pub(super) fn body_of<C: ModelCaller>(
             from,
             calls: calls
                 .into_iter()
-                .map(|c| CallRef {
-                    id: c.call.as_str().into(),
-                    name: c.tool,
-                })
+                .map(|c| CallRef::new(c.call.as_str(), c.tool))
                 .collect(),
         },
         Record::ToolAsk { call, tool, input } => Body::ToolAsk {

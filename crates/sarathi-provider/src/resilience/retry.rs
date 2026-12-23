@@ -16,6 +16,7 @@ use crate::http::ErrorKind;
 
 /// How often and how long to wait. [`RetryPolicy::default`]: 3 attempts, 0.5 s doubling up to 8 s, with jitter; a
 /// `Retry-After` of up to 60 s is waited for, a longer one ends the retries (the failover chain moves on).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetryPolicy {
     /// Attempts in all, the first included; 0 is read as 1.
@@ -28,6 +29,43 @@ pub struct RetryPolicy {
     pub max_retry_after: Duration,
     /// Spread each backoff wait over its upper half, so clients that failed together do not retry together.
     pub jitter: bool,
+}
+
+impl RetryPolicy {
+    /// Sets [`max_attempts`](Self::max_attempts).
+    #[must_use]
+    pub fn with_max_attempts(mut self, max_attempts: u32) -> Self {
+        self.max_attempts = max_attempts;
+        self
+    }
+
+    /// Sets [`base_delay`](Self::base_delay).
+    #[must_use]
+    pub fn with_base_delay(mut self, base_delay: Duration) -> Self {
+        self.base_delay = base_delay;
+        self
+    }
+
+    /// Sets [`max_delay`](Self::max_delay).
+    #[must_use]
+    pub fn with_max_delay(mut self, max_delay: Duration) -> Self {
+        self.max_delay = max_delay;
+        self
+    }
+
+    /// Sets [`max_retry_after`](Self::max_retry_after).
+    #[must_use]
+    pub fn with_max_retry_after(mut self, max_retry_after: Duration) -> Self {
+        self.max_retry_after = max_retry_after;
+        self
+    }
+
+    /// Sets [`jitter`](Self::jitter).
+    #[must_use]
+    pub fn with_jitter(mut self, jitter: bool) -> Self {
+        self.jitter = jitter;
+        self
+    }
 }
 
 impl Default for RetryPolicy {

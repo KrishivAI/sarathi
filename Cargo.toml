@@ -16,7 +16,7 @@ publish = false
 # reqwest with us (it is in our public API) must be able to take a patch release.
 [workspace.dependencies]
 sarathi-protocol = { version = "0.1.0", path = "crates/sarathi-protocol" }
-sarathi-provider = { version = "0.1.0", path = "crates/sarathi-provider" }
+sarathi-provider = { version = "=0.1.0", path = "crates/sarathi-provider" }
 sarathi-tools = { version = "0.1.0", path = "crates/sarathi-tools" }
 async-stream = { version = "0.3.6", default-features = false }
 bytes = { version = "1.12", default-features = false, features = ["std"] }

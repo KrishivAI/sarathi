@@ -91,6 +91,7 @@ pub struct Projection {
 }
 
 /// Where a tool call of the last assistant message stands.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CallStatus {
     /// Asked for, never started: may run.

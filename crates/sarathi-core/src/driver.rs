@@ -206,12 +206,7 @@ where
         // Rendered before the session exists, so a config that cannot start one leaves no empty session behind.
         let body = entries::prefix_body(&config, &caller).map_err(DriverError::Session)?;
         let header = store.create(now_ms(), None).await?;
-        let prefix = Entry {
-            seq: Seq(1),
-            seg: sarathi_log::SegmentId(0),
-            ts: now_ms(),
-            body,
-        };
+        let prefix = Entry::new(Seq(1), sarathi_log::SegmentId(0), now_ms(), body);
         let session = header.session;
         store
             .append(
@@ -321,12 +316,7 @@ where
                 Start::Open(core, actions) => return Ok((log, core, actions)),
                 Start::Close(outcome) => {
                     let at = log.next_seq();
-                    let end = Entry {
-                        seq: at,
-                        seg: log.segment(),
-                        ts: now_ms(),
-                        body: entries::turn_end(outcome),
-                    };
+                    let end = Entry::new(at, log.segment(), now_ms(), entries::turn_end(outcome));
                     let session = log.header().session;
                     store
                         .append(
@@ -465,12 +455,7 @@ where
                 let entries: Vec<Entry> = closing
                     .into_iter()
                     .zip(at.0..)
-                    .map(|(body, seq)| Entry {
-                        seq: Seq(seq),
-                        seg,
-                        ts,
-                        body,
-                    })
+                    .map(|(body, seq)| Entry::new(Seq(seq), seg, ts, body))
                     .collect();
                 self.store
                     .append(
@@ -720,11 +705,11 @@ where
                                 continue;
                             }
                         }
-                        let recipe = sarathi_log::Recipe {
-                            prefix: recipe.prefix,
-                            messages: recipe.messages,
-                            params: caller.params(),
-                        };
+                        let recipe = sarathi_log::Recipe::new(
+                            recipe.prefix,
+                            recipe.messages,
+                            caller.params(),
+                        );
                         let prepared = match w.log.request_parts(&recipe) {
                             Ok(parts) => caller.prepare(&parts).map_err(|f| f.detail.to_string()),
                             Err(e) => Err(e.to_string()),
@@ -969,12 +954,7 @@ impl<S: LogStore> Writer<'_, S> {
         let entries: Vec<Entry> = bodies
             .into_iter()
             .zip(at.0..)
-            .map(|(body, seq)| Entry {
-                seq: Seq(seq),
-                seg,
-                ts,
-                body,
-            })
+            .map(|(body, seq)| Entry::new(Seq(seq), seg, ts, body))
             .collect();
         self.write_entries(at, entries, d).await
     }

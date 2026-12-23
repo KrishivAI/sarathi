@@ -6,6 +6,7 @@ use crate::tool::ToolSpec;
 
 /// Who set a rule. All scopes weigh the same: deny wins whatever its scope. The scope is kept for the reason given to
 /// the model and the host.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scope {
     /// The organisation's rules.
@@ -30,6 +31,7 @@ impl Scope {
 }
 
 /// What happens to a call no rule matches.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Mode {
     /// Read-only tools run; everything else asks.

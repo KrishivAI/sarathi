@@ -30,6 +30,7 @@ pub enum NativeEvent {
 }
 
 /// A `count_tokens` answer.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenCount {
     /// The input tokens the request would use.

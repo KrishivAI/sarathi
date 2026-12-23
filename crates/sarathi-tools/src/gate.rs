@@ -11,6 +11,7 @@ use crate::rule::{Effect, Rule};
 use crate::tool::{BoxFuture, ToolSpec};
 
 /// What the host is asked.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AskRequest {
     /// The call.
@@ -23,9 +24,28 @@ pub struct AskRequest {
     pub subject: Option<String>,
 }
 
+impl AskRequest {
+    /// An ask about `call`, with no subject.
+    pub fn new(call: CallId, tool: impl Into<String>, input: Value) -> Self {
+        AskRequest {
+            call,
+            tool: tool.into(),
+            input,
+            subject: None,
+        }
+    }
+
+    /// Sets what a rule pattern would match.
+    #[must_use]
+    pub fn with_subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+}
+
 /// The host's permission callback. The future may stay pending as long as the host likes (a person is deciding); the
 /// run waits, and an interrupt drops the future.
-pub trait PermissionHost: Send + Sync {
+pub trait GateHost: Send + Sync {
     /// Answers one ask.
     fn ask<'a>(&'a self, request: &'a AskRequest) -> BoxFuture<'a, Decision>;
 }
@@ -64,14 +84,14 @@ impl Access {
 /// one fails closed.
 pub struct Gate {
     policy: Policy,
-    host: Option<Arc<dyn PermissionHost>>,
+    host: Option<Arc<dyn GateHost>>,
     /// The tool and input of each "allow always" on a call without a subject.
     same_input: Vec<(String, Value)>,
 }
 
 impl Gate {
     /// A gate over `policy`, asking `host` (if any).
-    pub fn new(policy: Policy, host: Option<Arc<dyn PermissionHost>>) -> Self {
+    pub fn new(policy: Policy, host: Option<Arc<dyn GateHost>>) -> Self {
         Gate {
             policy,
             host,
@@ -173,7 +193,7 @@ mod tests {
         answer: Decision,
         seen: Mutex<Vec<AskRequest>>,
     }
-    impl PermissionHost for Host {
+    impl GateHost for Host {
         fn ask<'a>(&'a self, request: &'a AskRequest) -> BoxFuture<'a, Decision> {
             self.seen.lock().unwrap().push(request.clone());
             let a = self.answer.clone();

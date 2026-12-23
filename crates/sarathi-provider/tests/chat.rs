@@ -127,24 +127,12 @@ async fn tags_over_one_kib_are_refused_before_sending() {
 async fn a_translate_request_converts() {
     let s = serve(Script::json(200, OPENAI_CHAT)).await;
     let c = Client::new(Target::gateway(&s.url, "k")).unwrap();
-    let t = sarathi_provider::types::ChatRequest {
-        model: "m".into(),
-        messages: vec![sarathi_provider::types::Message::text(
-            sarathi_provider::types::Role::User,
-            "hi",
-        )],
-        max_tokens: None,
-        temperature: None,
-        top_p: None,
-        stop: None,
-        stream: false,
-        tools: Vec::new(),
-        tool_choice: None,
-        parallel_tool_calls: None,
-        response_format: None,
-        reasoning_effort: None,
-        dropped: Vec::new(),
-    };
+    let mut t = sarathi_provider::types::ChatRequest::default();
+    t.model = "m".into();
+    t.messages = vec![sarathi_provider::types::Message::text(
+        sarathi_provider::types::Role::User,
+        "hi",
+    )];
     check(&c.chat(t).await.unwrap());
 }
 
@@ -164,13 +152,11 @@ async fn a_gateway_base_url_ending_in_v1_is_not_doubled() {
 const OPENAI_TOOL_CALL: &str = r#"{"id":"c2","model":"gpt-4o","choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":"{\"city\":\"Paris\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":9,"completion_tokens":4}}"#;
 
 fn weather() -> sarathi_provider::Tool {
-    sarathi_provider::Tool {
-        name: "weather".into(),
-        description: Some("Current weather".into()),
-        parameters: serde_json::json!({"type":"object","properties":{"city":{"type":"string"}}}),
-        strict: None,
-        freeform: false,
-    }
+    sarathi_provider::Tool::new(
+        "weather",
+        serde_json::json!({"type":"object","properties":{"city":{"type":"string"}}}),
+    )
+    .with_description("Current weather")
 }
 
 fn body_of(r: &str) -> serde_json::Value {
@@ -195,11 +181,11 @@ async fn a_gateway_tool_call_answer_and_the_result_round_trip() {
     assert_eq!(r.content, "");
     assert_eq!(
         r.tool_calls,
-        vec![sarathi_provider::ToolCall {
-            id: "call_1".into(),
-            name: "weather".into(),
-            arguments: r#"{"city":"Paris"}"#.into()
-        }]
+        vec![sarathi_provider::ToolCall::new(
+            "call_1",
+            "weather",
+            r#"{"city":"Paris"}"#
+        )]
     );
     let body = body_of(&s.only());
     assert_eq!(body["tools"][0]["type"], "function");

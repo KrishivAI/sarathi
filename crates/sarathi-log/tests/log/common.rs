@@ -78,12 +78,7 @@ impl Script {
             _ => self.log.segment(),
         };
         self.ts += 1;
-        let e = Entry {
-            seq: self.log.next_seq(),
-            seg,
-            ts: self.ts,
-            body,
-        };
+        let e = Entry::new(self.log.next_seq(), seg, self.ts, body);
         self.log.append(e.seq, vec![e.clone()]).unwrap();
         e
     }
@@ -133,20 +128,13 @@ impl Script {
             content: start..end,
             sse: None,
             request_id: Some("req_1".into()),
-            usage: Usage {
-                input_tokens: 10,
-                output_tokens: 5,
-                ..Usage::default()
-            },
+            usage: Usage::default().with_input_tokens(10).with_output_tokens(5),
         });
         let a = self.push(Body::AssistantMessage {
             from: r.seq,
             calls: calls
                 .iter()
-                .map(|(id, name)| CallRef {
-                    id: (*id).into(),
-                    name: (*name).into(),
-                })
+                .map(|(id, name)| CallRef::new(*id, *name))
                 .collect(),
         });
         vec![r, a]

@@ -18,6 +18,7 @@
 
 pub mod http;
 pub mod resilience;
+#[doc(hidden)]
 pub mod wire;
 
 pub use http::{

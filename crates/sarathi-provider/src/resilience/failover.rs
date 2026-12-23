@@ -14,6 +14,7 @@ use crate::resilience::retry::RetryPolicy;
 pub const DEFAULT_BREAKER: (u32, Duration) = (5, Duration::from_secs(60));
 
 /// One entry of a [`Chain`]: where to call, which model to ask for, and the slot's breaker.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Slot {
     /// A name for logs and [`Attempt`]s (`"anthropic/claude-opus-5-5"`, `"gateway"`).

@@ -22,6 +22,7 @@ pub enum Durability {
 }
 
 /// What a store recovered from when it read a session.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Recovered {
     /// Bytes of a torn last line that were dropped.
@@ -32,13 +33,41 @@ pub struct Recovered {
     pub repaired: bool,
 }
 
+impl Recovered {
+    /// A read that dropped `truncated_bytes`; `repaired` as the field says.
+    pub fn new(truncated_bytes: u64, repaired: bool) -> Self {
+        Recovered {
+            truncated_bytes,
+            repaired,
+        }
+    }
+}
+
 /// A session as read from a store.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
     /// The session.
     pub log: Log,
     /// Set when the read dropped a torn last line.
     pub recovered: Option<Recovered>,
+}
+
+impl Loaded {
+    /// A session read whole.
+    pub fn new(log: Log) -> Self {
+        Loaded {
+            log,
+            recovered: None,
+        }
+    }
+
+    /// Records what the read recovered from.
+    #[must_use]
+    pub fn with_recovered(mut self, recovered: Recovered) -> Self {
+        self.recovered = Some(recovered);
+        self
+    }
 }
 
 /// Where session logs live. One of the four seams a host fills; [`MemoryStore`] and the JSONL file store are the two

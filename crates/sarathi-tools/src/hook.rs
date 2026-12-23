@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::tool::BoxFuture;
 
 /// What a pre-tool hook sees.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct PreTool<'a> {
     /// The call.
@@ -20,6 +21,7 @@ pub struct PreTool<'a> {
 }
 
 /// What a pre-tool hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum PreAction {
     /// Go on.
@@ -31,6 +33,7 @@ pub enum PreAction {
 }
 
 /// What a post-tool hook sees.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct PostTool<'a> {
     /// The call.
@@ -46,6 +49,7 @@ pub struct PostTool<'a> {
 }
 
 /// What a post-tool hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PostAction {
     /// Keep the output.
@@ -55,6 +59,7 @@ pub enum PostAction {
 }
 
 /// What a stop hook sees: the model wants to end the run.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct StopEvent<'a> {
     /// The model's closing reply.
@@ -62,6 +67,7 @@ pub struct StopEvent<'a> {
 }
 
 /// What a stop hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopAction {
     /// Let the run end.

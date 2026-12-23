@@ -46,15 +46,7 @@ impl Script {
             _ => self.log.segment(),
         };
         self.log
-            .append(
-                seq,
-                vec![Entry {
-                    seq,
-                    seg,
-                    ts: 1,
-                    body,
-                }],
-            )
+            .append(seq, vec![Entry::new(seq, seg, 1, body)])
             .unwrap();
         seq
     }
@@ -85,13 +77,7 @@ impl Script {
         });
         self.push(Body::AssistantMessage {
             from,
-            calls: calls
-                .iter()
-                .map(|c| CallRef {
-                    id: (*c).into(),
-                    name: "edit".into(),
-                })
-                .collect(),
+            calls: calls.iter().map(|c| CallRef::new(*c, "edit")).collect(),
         })
     }
 
@@ -147,11 +133,7 @@ fn text(log: &Log, seq: Seq) -> String {
 const KEEP_HEAD: bool = true;
 
 fn keep(turns: usize) -> Keep {
-    Keep {
-        turns,
-        head: KEEP_HEAD,
-        last: true,
-    }
+    Keep::new(turns, true, KEEP_HEAD)
 }
 
 #[test]
@@ -398,16 +380,7 @@ fn between_turns_a_last_turn_too_large_is_dropped_but_never_an_open_one() {
     assert_eq!(p[0], t1[0]);
 
     // Asked directly, the same seed comes back; an explicit `last: false` is honoured between turns only.
-    let direct = deterministic_seed(
-        &s.log,
-        Keep {
-            turns: 0,
-            head: KEEP_HEAD,
-            last: false,
-        },
-        1,
-    )
-    .unwrap();
+    let direct = deterministic_seed(&s.log, Keep::new(0, false, KEEP_HEAD), 1).unwrap();
     assert_eq!(direct, seed);
 
     // While a turn is open, the current turn stays: dropping it is never tried.
@@ -420,16 +393,7 @@ fn between_turns_a_last_turn_too_large_is_dropped_but_never_an_open_one() {
     })
     .unwrap();
     assert!(seed.kept_last);
-    let in_turn = deterministic_seed(
-        &open.log,
-        Keep {
-            turns: 0,
-            head: KEEP_HEAD,
-            last: false,
-        },
-        1,
-    )
-    .unwrap();
+    let in_turn = deterministic_seed(&open.log, Keep::new(0, false, KEEP_HEAD), 1).unwrap();
     assert!(
         in_turn.kept_last,
         "an open turn is kept whatever `last` says"
@@ -591,11 +555,10 @@ async fn the_seed_appends_in_one_batch_and_reads_back_from_a_file() {
 
 async fn spill_round_trip<S: SpillStore>(store: &S) {
     let session = new_session_id();
-    let limits = SpillLimits {
-        spill_bytes: 1000,
-        preview_bytes: 200,
-        read_cap: 64,
-    };
+    let limits = SpillLimits::default()
+        .with_spill_bytes(1000)
+        .with_preview_bytes(200)
+        .with_read_cap(64);
     assert_eq!(
         spill_output(store, session, "toolu_1", "short", &limits)
             .await
@@ -811,10 +774,7 @@ impl Script {
             body: RawJson::from_string(body).unwrap(),
             sse: None,
             request_id: None,
-            usage: Usage {
-                input_tokens: input,
-                ..Usage::default()
-            },
+            usage: Usage::default().with_input_tokens(input),
         });
         self.push(Body::AssistantMessage {
             from,
@@ -1145,11 +1105,9 @@ fn an_answer_holding_a_compaction_block_is_estimated_by_bytes_not_by_its_billed_
         body: RawJson::from_string(body.to_owned()).unwrap(),
         sse: None,
         request_id: None,
-        usage: Usage {
-            input_tokens: 203_000,
-            output_tokens: 4_500,
-            ..Usage::default()
-        },
+        usage: Usage::default()
+            .with_input_tokens(203_000)
+            .with_output_tokens(4_500),
     });
     s.push(Body::AssistantMessage {
         from,
@@ -1343,10 +1301,7 @@ fn a_steer_sent_after_the_last_request_is_counted() {
         body: raw(body),
         sse: None,
         request_id: None,
-        usage: Usage {
-            input_tokens: 100,
-            ..Usage::default()
-        },
+        usage: Usage::default().with_input_tokens(100),
     });
     s.push(Body::AssistantMessage {
         from,

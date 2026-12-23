@@ -685,11 +685,10 @@ async fn a_large_tool_output_spills_and_the_model_sees_a_preview() {
         "tool_use",
         50,
     );
-    let caps = SpillLimits {
-        spill_bytes: 1000,
-        preview_bytes: 200,
-        read_cap: 4096,
-    };
+    let caps = SpillLimits::default()
+        .with_spill_bytes(1000)
+        .with_preview_bytes(200)
+        .with_read_cap(4096);
     let spill = SharedSpill::default();
     let model = Scripted::new(vec![call, said("Seen.", 60)]);
     let store = Shared::default();

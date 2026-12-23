@@ -13,6 +13,7 @@ use crate::http::error::{Error, ErrorKind};
 pub use crate::wire::tags::MAX_TAGS_BYTES;
 
 /// A chat request with its gateway tags; built with the methods below.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatRequest {
     /// The provider-neutral request.

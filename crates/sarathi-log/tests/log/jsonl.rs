@@ -50,10 +50,7 @@ async fn a_torn_last_line_is_dropped_at_every_cut_and_the_loss_is_recorded() {
         }
         assert_eq!(
             loaded.recovered,
-            Some(Recovered {
-                truncated_bytes: torn,
-                repaired: true
-            }),
+            Some(Recovered::new(torn, true)),
             "cut {cut}"
         );
         assert_eq!(&loaded.log.entries()[..10], before.entries());
@@ -194,13 +191,7 @@ async fn a_read_only_read_takes_no_lock_and_repairs_nothing() {
     let reader = JsonlStore::new(root.path());
     let loaded = reader.read(id).await.unwrap();
     assert_eq!(loaded.log, s.log);
-    assert_eq!(
-        loaded.recovered,
-        Some(Recovered {
-            truncated_bytes: 10,
-            repaired: false,
-        })
-    );
+    assert_eq!(loaded.recovered, Some(Recovered::new(10, false)));
     assert_eq!(std::fs::read(&path).unwrap(), torn, "the file is unchanged");
     // The reader holds nothing: a writer opens the session while it is alive, and repairs the tail.
     let writer = JsonlStore::new(root.path());
@@ -344,12 +335,12 @@ async fn a_fork_cut_short_stays_readable_and_cannot_be_finished_over_a_changed_c
         matches!(r, Err(LogError::ForkMismatch { at: Seq(11), .. })),
         "{r:?}"
     );
-    let note = sarathi_log::Entry {
-        seq: Seq(12),
-        seg: sarathi_log::SegmentId(0),
-        ts: 1,
-        body: Body::Note { data: raw("{}") },
-    };
+    let note = sarathi_log::Entry::new(
+        Seq(12),
+        sarathi_log::SegmentId(0),
+        1,
+        Body::Note { data: raw("{}") },
+    );
     let r = writer
         .append(child, Seq(12), vec![note], Durability::Durable)
         .await;
