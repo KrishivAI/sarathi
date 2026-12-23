@@ -333,6 +333,7 @@ mod tests {
             access: None,
             research: None,
             fact_check: None,
+            feed_item: None,
             freshness: None,
             accept_rate: rate,
             spread: 0.1,

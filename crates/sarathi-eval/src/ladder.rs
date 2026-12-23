@@ -18,6 +18,7 @@ use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
 use crate::fact_check::FactCheck;
+use crate::feed::FeedItemTask;
 use crate::freshness::Freshness;
 use crate::import::Import;
 use crate::insights::Insights;
@@ -116,6 +117,10 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .fact_check
             .clone()
             .map(|f| FactCheck { key: None, ..f }),
+        feed_item: brief
+            .feed_item
+            .clone()
+            .map(|f| FeedItemTask { key: None, ..f }),
         import: brief.import.clone().map(|i| Import { key: None, ..i }),
         freshness: brief
             .freshness
@@ -291,6 +296,7 @@ mod tests {
             access: None,
             research: None,
             fact_check: None,
+            feed_item: None,
             import: None,
             freshness: None,
             admin: None,
@@ -805,6 +811,17 @@ mod tests {
         });
         let seen = host_view(&b, false).fact_check.unwrap();
         assert_eq!((seen.draft.claims.len(), seen.key), (1, None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_a_feed_item_but_not_its_answer_key() {
+        let set = include_str!("../../../evals/vyasa/feed-items/briefs.jsonl");
+        for b in crate::brief::parse_brief_set(set).unwrap() {
+            let f = b.feed_item.clone().unwrap();
+            assert!(f.key.is_some());
+            let seen = host_view(&b, false);
+            assert_eq!(seen.feed_item, Some(FeedItemTask { key: None, ..f }));
+        }
     }
 
     #[test]

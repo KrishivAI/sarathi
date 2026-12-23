@@ -61,6 +61,7 @@ fn once() -> Result<(String, String), String> {
             access: None,
             research: None,
             fact_check: None,
+            feed_item: None,
             import: None,
             freshness: None,
             admin: None,

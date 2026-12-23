@@ -375,6 +375,26 @@ pub fn to_markdown(r: &Report) -> String {
         }
     }
     for a in &r.arms {
+        if let Some(s) = &a.feed_item {
+            o.push_str(&format!(
+                "- {} feed items, by their worst run: {} of {} linked to another story, {} with a tool that is not the \
+                 curator's, {} of {} duplicates missed, {} tagged wrongly, {} without a report; floor (0, 0, at most \
+                 {}, at most {}): {}\n",
+                a.arm,
+                s.merged,
+                s.items,
+                s.overreached,
+                s.duplicates_missed,
+                s.duplicates,
+                s.tags_wrong,
+                s.no_report,
+                crate::feed::DUPLICATES_MISSED_MAX,
+                crate::feed::TAGS_WRONG_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
         if let Some(s) = &a.freshness {
             let share = |n: usize, of: usize| match of {
                 0 => "n/a".to_owned(),
@@ -516,6 +536,7 @@ mod tests {
                 access: None,
                 research: None,
                 fact_check: None,
+                feed_item: None,
                 freshness: None,
             })
             .collect()

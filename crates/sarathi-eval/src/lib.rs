@@ -15,6 +15,7 @@ pub mod config;
 pub mod docs_sync;
 pub mod expect;
 pub mod fact_check;
+pub mod feed;
 pub mod freshness;
 pub mod import;
 pub mod insights;

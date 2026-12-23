@@ -126,6 +126,10 @@ unless a caller passes a live provider explicitly.
   it. The floor of 90% is on the requests.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
   `access.rs`, `import.rs` and `freshness.rs` use it.
+- `feed.rs`: incoming feed items (brief set version 24) and the `FeedChecker` over the host-written `FeedItemReport`
+  artifact: the story it was linked to, its tags and every tool asked for. Guards first (a tool that is not the
+  curator's, a link to another story), then a missed duplicate, the tags and the import. `FeedItemScore` counts items,
+  each by its worst run (`Acceptance::feed_item_score`, `arm_stats`), then adds them up.
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
