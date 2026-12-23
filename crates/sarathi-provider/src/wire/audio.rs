@@ -547,21 +547,28 @@ impl Transcript {
 }
 
 /// Writes the text of a cue. A rewrite may have changed the number of lines.
-/// An empty line would end the cue, so none is written, and only the last line
-/// may go without a break (at the end of a file).
+/// An empty line would end the cue, so none is written. The last line gets the
+/// break the last line had: it stood before what follows, and another one could
+/// make a single `\r\n` of a `\r` and the blank line after it.
 fn render_cue(out: &mut String, text: &str, breaks: &[String]) {
+    let last = breaks.last().map_or("\n", String::as_str);
     let mut lines = text
         .split(['\n', '\r'])
         .filter(|l| !l.trim().is_empty())
         .enumerate()
         .peekable();
+    if lines.peek().is_none() && out.ends_with('\r') {
+        out.push_str(last);
+    }
     while let Some((i, line)) = lines.next() {
         out.push_str(line);
-        let own = breaks.get(i).or(breaks.last()).map_or("\n", String::as_str);
-        out.push_str(if own.is_empty() && lines.peek().is_some() {
-            "\n"
+        out.push_str(if lines.peek().is_none() {
+            last
         } else {
-            own
+            match breaks.get(i).map_or(last, String::as_str) {
+                "" => "\n",
+                own => own,
+            }
         });
     }
 }
@@ -1308,6 +1315,24 @@ mod tests {
         );
         *a.transcript.slots()[1] = "\n".into();
         assert!(rendered(&a).ends_with("00:00:02,000\n"));
+    }
+
+    #[test]
+    fn a_shorter_rewrite_keeps_the_blank_line_after_a_cue() {
+        let raw = "0 --> 1\rone\rtwo\n\n1 --> 2\nthree";
+        for (text, cues) in [("one", 2), ("", 1)] {
+            let read = |body: &[u8]| {
+                parse_transcription_response(ProviderKind::OpenAi, TextFormat::Srt, 200, body)
+                    .unwrap()
+                    .transcript
+            };
+            let mut transcript = read(raw.as_bytes());
+            *transcript.slots()[0] = text.into();
+            let mut again = read(&transcript.render());
+            let slots = again.slots();
+            assert_eq!(slots.len(), cues, "{text:?}");
+            assert_eq!(slots[cues - 1], "three", "{text:?}");
+        }
     }
 
     #[test]

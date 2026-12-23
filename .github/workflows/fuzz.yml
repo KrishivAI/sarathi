@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [request, answer, stream, native_stream, passthrough, sse]
+        target: [request, answer, stream, native_stream, passthrough, sse, media]
     env:
       TARGET: ${{ matrix.target }}
       SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}

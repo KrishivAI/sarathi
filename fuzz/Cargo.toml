@@ -39,6 +39,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "media"
+path = "fuzz_targets/media.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "native_stream"
 path = "fuzz_targets/native_stream.rs"
 test = false

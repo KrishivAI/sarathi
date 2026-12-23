@@ -12,6 +12,7 @@ makes itself.
 | `native_stream` | a Messages stream, into one message | the same message however the stream is cut |
 | `passthrough` | the usage in an answer passed on unchanged | the same usage however the answer is cut; the renamed model |
 | `sse` | an event stream | the same events however the stream is cut |
+| `media` | requests and answers for embeddings, images and audio | what is sent and written is JSON; an upload holds the file as it came; an unchanged transcript stays as it came |
 
 The nightly workflow `fuzz.yml` runs each target for 10 minutes and keeps its corpus. To run one here:
 
