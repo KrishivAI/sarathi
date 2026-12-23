@@ -398,7 +398,8 @@ fn renders_response() {
     assert_eq!(v["choices"][0]["message"]["content"], "hello");
     assert_eq!(v["choices"][0]["finish_reason"], "stop");
     assert_eq!(v["usage"]["prompt_tokens"], 3);
-    assert_eq!(v["usage"]["prompt_tokens_details"]["cached_tokens"], 0);
+    // A cached count nobody reported is left out, not written as 0.
+    assert!(v["usage"].get("prompt_tokens_details").is_none());
     assert_eq!(v["usage"]["completion_tokens"], 2);
     assert_eq!(v["usage"]["total_tokens"], 5);
 }

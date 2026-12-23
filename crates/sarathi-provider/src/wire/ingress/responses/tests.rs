@@ -194,7 +194,7 @@ fn everything_the_gateway_does_not_do_is_refused_with_a_reason() {
     let table: Vec<(Value, &str)> = vec![
         (
             json!({"store":true}),
-            "store is not supported; the gateway keeps no responses",
+            "store is not supported: no response is kept",
         ),
         (
             json!({"previous_response_id":"resp_1"}),
@@ -339,7 +339,7 @@ fn unknown_fields_items_and_tools_are_dropped_and_named() {
     let r = ok(json!({"model":"m","bogus":1,"nothing":null,
         "input":[{"type":"item_reference","id":"x"},{"role":"user","content":"hi"}],
         "tools":[{"type":"function","name":"w","extra":1},{"type":"namespace","name":"n","tools":[]}],
-        "tool_choice":{"type":"allowed_tools"},
+        "tool_choice":{"type":"file_search"},
         "reasoning":{"effort":"low","mode":"pro"}}));
     assert_eq!(
         r.dropped,
@@ -349,11 +349,16 @@ fn unknown_fields_items_and_tools_are_dropped_and_named() {
             "reasoning.mode",
             "tools[0].extra",
             "tools[1]:namespace",
-            "tool_choice:allowed_tools"
+            "tool_choice:file_search"
         ]
     );
     assert_eq!(r.tool_choice, Some(ToolChoice::Auto));
     assert_eq!(r.tools.len(), 1);
+    // a list of allowed tools would change the meaning: refused, not dropped
+    let m = refused(json!({"model":"m","input":"x",
+        "tools":[{"type":"function","name":"w"}],
+        "tool_choice":{"type":"allowed_tools"}}));
+    assert!(m.contains("allowed_tools"), "{m}");
     // with no tool left, a choice has nothing to choose from
     let r = ok(
         json!({"model":"m","input":"x","tools":[{"type":"web_search"}],"tool_choice":"required"}),
@@ -555,8 +560,9 @@ fn renders_a_response_with_text_and_calls() {
     assert_eq!(v["usage"]["input_tokens"], 4);
     assert_eq!(v["usage"]["output_tokens"], 2);
     assert_eq!(v["usage"]["total_tokens"], 6);
-    assert_eq!(v["usage"]["input_tokens_details"]["cached_tokens"], 0);
-    assert_eq!(v["usage"]["output_tokens_details"]["reasoning_tokens"], 0);
+    // Counts nobody reported are left out, not written as 0.
+    assert!(v["usage"].get("input_tokens_details").is_none());
+    assert!(v["usage"].get("output_tokens_details").is_none());
 }
 
 #[test]

@@ -66,7 +66,7 @@ fn unknown_top_level_fields_are_dropped_not_refused() {
     .unwrap();
     assert_eq!(
         r.dropped,
-        vec!["top_k".to_string(), "container".to_string()]
+        vec!["container".to_string(), "top_k".to_string()]
     );
     // A known field that is malformed is still refused.
     invalid(br#"{"model":"m","max_tokens":1,"thinking":"yes","messages":[{"role":"user","content":"x"}]}"#);
@@ -118,8 +118,8 @@ fn claude_code_request_parses() {
     assert!(r.dropped.contains(&"context_management".to_string()));
     assert!(r.dropped.contains(&"cache_control".to_string()));
     assert!(r.dropped.contains(&"defer_loading".to_string()));
-    // `metadata` is a known field and is not listed.
-    assert!(!r.dropped.iter().any(|d| d == "metadata"));
+    // `metadata` is not carried to the provider, so it is named too.
+    assert!(r.dropped.contains(&"metadata".to_string()));
     assert_eq!(r.reasoning_effort.as_deref(), Some("medium"));
     assert!(r.stream);
     assert!(r.tools.len() >= 10);
@@ -203,10 +203,11 @@ fn effort_comes_from_output_config() {
             .as_deref(),
         Some("high")
     );
-    // adaptive thinking without an effort leaves the provider default
+    // adaptive thinking without an effort leaves the provider default; the
+    // field itself is not carried and is named
     let r = eff("{}", r#"{"type":"adaptive"}"#);
     assert_eq!(r.reasoning_effort, None);
-    assert!(r.dropped.is_empty());
+    assert_eq!(r.dropped, vec!["thinking".to_string()]);
     // enabled thinking with a budget and no effort: no effort
     assert_eq!(
         eff("null", r#"{"type":"enabled","budget_tokens":2000}"#).reasoning_effort,
@@ -226,14 +227,12 @@ fn effort_comes_from_output_config() {
 }
 
 #[test]
-fn an_unknown_tool_choice_falls_back_to_auto() {
-    let r = req(
-        r#"[{"role":"user","content":"x"}]"#,
-        r#""tools":[{"name":"f","input_schema":{"type":"object"}}],"tool_choice":{"type":"x"},"#,
-    )
-    .unwrap();
-    assert_eq!(r.tool_choice, Some(ToolChoice::Auto));
-    assert_eq!(r.dropped, vec!["tool_choice:x".to_string()]);
+fn an_unknown_tool_choice_is_refused() {
+    let m = invalid(
+        br#"{"model":"m","max_tokens":1,"messages":[{"role":"user","content":"x"}],
+        "tools":[{"name":"f","input_schema":{"type":"object"}}],"tool_choice":{"type":"x"}}"#,
+    );
+    assert!(m.contains("tool_choice"), "{m}");
 }
 
 #[test]
@@ -288,10 +287,8 @@ fn renders_a_message() {
     assert_eq!(v["role"], "assistant");
     assert_eq!(v["content"][0], json!({"type":"text","text":"hello"}));
     assert_eq!(v["stop_reason"], "max_tokens");
-    assert_eq!(
-        v["usage"],
-        json!({"input_tokens":3,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0})
-    );
+    // Cache counts nobody reported are left out, not written as 0.
+    assert_eq!(v["usage"], json!({"input_tokens":3,"output_tokens":2}));
     let mut r = r;
     r.finish_reason = Some(FinishReason::Stop);
     assert_eq!(render_response(&r)["stop_reason"], "end_turn");
@@ -406,10 +403,11 @@ fn renders_the_event_sequence() {
     let start = c.find("event: content_block_start").expect(&c);
     let stop = c.find("event: content_block_stop").expect(&c);
     assert!(start < stop, "{c}");
-    assert!(
-        c.contains(r#""content_block":{"type":"text","text":""}"#),
-        "{c}"
-    );
+    let (_, block) = events(&c)
+        .into_iter()
+        .find(|(name, _)| name == "content_block_start")
+        .unwrap();
+    assert_eq!(block["content_block"], json!({"type":"text","text":""}));
     assert_eq!(c.matches("event: content_block_start").count(), 1, "{c}");
 }
 
@@ -582,7 +580,7 @@ fn renders_tool_use_blocks() {
         id: "msg_1".into(),
         model: "m".into(),
         content: "let me".into(),
-        tool_calls: vec![call("t1", "w", r#"{"q":"x"}"#), call("t2", "n", "oops")],
+        tool_calls: vec![call("t1", "w", r#"{"q":"x"}"#), call("t2", "n", "{}")],
         finish_reason: Some(FinishReason::ToolCalls),
         usage: None,
     };
@@ -592,7 +590,6 @@ fn renders_tool_use_blocks() {
         v["content"][1],
         json!({"type":"tool_use","id":"t1","name":"w","input":{"q":"x"}})
     );
-    // Not a JSON object: an empty object, never the raw text.
     assert_eq!(
         v["content"][2],
         json!({"type":"tool_use","id":"t2","name":"n","input":{}})
@@ -605,6 +602,26 @@ fn renders_tool_use_blocks() {
     r.tool_calls.clear();
     let v = render_response(&r);
     assert_eq!(v["content"], json!([{"type":"text","text":""}]));
+}
+
+#[test]
+fn tool_arguments_that_are_not_an_object_are_an_error() {
+    for arguments in ["oops", "[1]", "3"] {
+        let r = ChatResponse {
+            id: "msg_1".into(),
+            model: "m".into(),
+            content: String::new(),
+            tool_calls: vec![call("t1", "n", arguments)],
+            finish_reason: Some(FinishReason::ToolCalls),
+            usage: None,
+        };
+        match super::render_response(&r, &reply("msg_1", "m", 0)) {
+            Err(TranslateError::Malformed(m)) => {
+                assert!(m.contains("not a JSON object"), "{m}");
+            }
+            other => panic!("{arguments}: {other:?}"),
+        }
+    }
 }
 
 fn events(s: &str) -> Vec<(String, Value)> {
