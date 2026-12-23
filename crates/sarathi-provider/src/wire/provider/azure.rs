@@ -4,10 +4,8 @@
 //! Written from the API description Microsoft publishes (`Azure/azure-rest-api-specs`, `OpenAIInference`). Answers and
 //! streams are OpenAI's; the content-filter fields Azure adds are not read.
 
-use std::fmt::Write as _;
-
 use super::openai::{self, Dialect};
-use super::{HttpRequest, Target};
+use super::{HttpRequest, Target, path_segment, percent_encoded};
 use crate::wire::error::TranslateError;
 use crate::wire::types::ChatRequest;
 
@@ -48,34 +46,6 @@ pub(super) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
 fn has_stream_options(version: &str) -> bool {
     let dated = version.starts_with(|c: char| c.is_ascii_digit());
     !dated || (version >= "2024-09-01" && version != "2024-10-21")
-}
-
-/// `value` escaped as one path segment, so that it cannot reach another path. `.` and `..` are refused: URL parsers
-/// resolve them even when they are escaped.
-fn path_segment(what: &str, value: Option<&str>) -> Result<String, TranslateError> {
-    match value {
-        None | Some("") => Err(TranslateError::InvalidRequest(format!(
-            "an Azure target needs a {what}"
-        ))),
-        Some("." | "..") => Err(TranslateError::InvalidRequest(format!(
-            "the {what} must not be `.` or `..`"
-        ))),
-        Some(value) => Ok(percent_encoded(value)),
-    }
-}
-
-/// `value` with every byte but RFC 3986's unreserved characters escaped.
-fn percent_encoded(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            // Writing to a `String` cannot fail.
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -172,8 +142,8 @@ mod tests {
         let mut unversioned = target("d", "v");
         unversioned.api_version = None;
         for (target, message) in [
-            (bare, "an Azure target needs a deployment"),
-            (target("", "v"), "an Azure target needs a deployment"),
+            (bare, "the target needs a deployment"),
+            (target("", "v"), "the target needs a deployment"),
             (target(".", "v"), "the deployment must not be `.` or `..`"),
             (target("..", "v"), "the deployment must not be `.` or `..`"),
             (unversioned, "an Azure target needs an API version"),

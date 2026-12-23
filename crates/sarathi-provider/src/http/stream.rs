@@ -60,6 +60,10 @@ pub(crate) fn events(
                 return;
             }
         }
+        for event in decoder.finish() {
+            done |= matches!(event, StreamEvent::Done { .. });
+            yield Ok(event);
+        }
         if !done {
             // Cut before its end event: a network failure, retried like one (nothing of the turn is stored).
             yield Err(scrub(Error::new(

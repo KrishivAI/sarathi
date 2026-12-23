@@ -22,11 +22,12 @@ const FORMATS: [ClientFormat; 3] = [
     ClientFormat::Anthropic,
     ClientFormat::Responses,
 ];
-const PROVIDERS: [ProviderKind; 4] = [
+const PROVIDERS: [ProviderKind; 5] = [
     ProviderKind::OpenAi,
     ProviderKind::Anthropic,
     ProviderKind::Azure,
     ProviderKind::Responses,
+    ProviderKind::Gemini,
 ];
 
 const IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
@@ -38,6 +39,7 @@ fn stream_fixture(kind: ProviderKind) -> &'static [u8] {
         }
         ProviderKind::Anthropic => include_bytes!("fixtures/anthropic/stream_tool_use.txt"),
         ProviderKind::Responses => include_bytes!("fixtures/responses/stream_tool_calls.txt"),
+        ProviderKind::Gemini => include_bytes!("fixtures/gemini/stream_function_call.txt"),
         other => panic!("no fixture for {other:?}"),
     }
 }
@@ -100,9 +102,12 @@ fn reply(format: ClientFormat) -> Reply {
     Reply::new(&request(format), "id-1", 1_700_000_000)
 }
 
-/// The events of a provider's stream, read in one piece.
+/// The events of a provider's stream, read in one piece and closed.
 fn events(kind: ProviderKind, bytes: &[u8]) -> Vec<StreamEvent> {
-    StreamDecoder::new(kind).feed(bytes).unwrap()
+    let mut decoder = StreamDecoder::new(kind);
+    let mut events = decoder.feed(bytes).unwrap();
+    events.extend(decoder.finish());
+    events
 }
 
 /// What a gateway does: decode, write, end.
@@ -126,6 +131,9 @@ fn relay<'a>(
             }
             Err(e) => out.extend(stream.fail(&e.to_string())),
         }
+    }
+    for event in decoder.finish() {
+        out.extend(stream.push(&event));
     }
     out.extend(stream.finish());
     out
@@ -226,6 +234,28 @@ fn a_conversation_reaches_every_provider_from_every_format() {
                 body["model"] = json!("real");
             }
             let at = format!("{format:?} to {kind:?}: {body}");
+            if kind == ProviderKind::Gemini {
+                // No client speaks this format, so the parts are checked one by one.
+                assert_eq!(
+                    sent.url,
+                    "https://provider.test/v1beta/models/real:streamGenerateContent?alt=sse"
+                );
+                assert_eq!(body["systemInstruction"]["parts"][0]["text"], "be brief");
+                let contents = &body["contents"];
+                assert_eq!(contents[0]["parts"][0]["text"], "where is this?", "{at}");
+                let image = &contents[0]["parts"][1]["inlineData"];
+                assert_eq!(image["mimeType"], "image/png", "{at}");
+                assert_eq!(image["data"], "iVBORw0KGgo=", "{at}");
+                let call = &contents[1]["parts"][1]["functionCall"];
+                assert_eq!(call["args"], json!({"city": "Rome"}), "{at}");
+                let result = &contents[2]["parts"][1]["functionResponse"];
+                assert_eq!(result["name"], "look", "{at}");
+                assert!(result.to_string().contains("arena"), "{at}");
+                assert_eq!(body["generationConfig"]["maxOutputTokens"], 64, "{at}");
+                let tool = &body["tools"][0]["functionDeclarations"][0];
+                assert_eq!(tool["name"], "look", "{at}");
+                continue;
+            }
             assert_eq!(body["model"], "real", "{at}");
             assert_eq!(body["stream"], true, "{at}");
             // Sent in the provider's own format, the conversation reads back as the same request.
@@ -282,10 +312,17 @@ fn a_whole_answer_keeps_its_text_calls_reason_and_counts() {
         {"type": "function_call", "call_id": "a", "name": "f", "arguments": "{\"x\":1}"},
         {"type": "function_call", "call_id": "b", "name": "g", "arguments": "{}"}],
         "usage": {"input_tokens": 20, "output_tokens": 30}});
+    let gemini = json!({"responseId": "g", "modelVersion": "real", "candidates": [{"finishReason": "STOP",
+        "content": {"role": "model", "parts": [
+            {"text": "Let me check."},
+            {"functionCall": {"name": "f", "args": {"x": 1}}},
+            {"functionCall": {"name": "g", "args": {}}}]}}],
+        "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 30}});
     for (kind, body) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
         (ProviderKind::Responses, responses),
+        (ProviderKind::Gemini, gemini),
     ] {
         let answer = parse_response(kind, 200, body.to_string().as_bytes()).unwrap();
         for format in FORMATS {
@@ -418,10 +455,14 @@ fn a_provider_error_in_the_middle_ends_the_stream_with_that_error() {
     let responses = "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Hi\"}\n\n\
         event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"over \\\"capacity\\\"\"}\n\n\
         data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n";
+    let gemini = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}\n\n\
+        data: {\"error\":{\"code\":503,\"message\":\"over \\\"capacity\\\"\",\"status\":\"UNAVAILABLE\"}}\n\n\
+        data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"late\"}]},\"finishReason\":\"STOP\"}]}\n\n";
     for (kind, bytes) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
         (ProviderKind::Responses, responses),
+        (ProviderKind::Gemini, gemini),
     ] {
         for format in FORMATS {
             for chunks in [vec![bytes.as_bytes()], bytes.as_bytes().chunks(1).collect()] {

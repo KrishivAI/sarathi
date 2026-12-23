@@ -8,6 +8,7 @@ const KINDS: &[(ProviderKind, &str)] = &[
     (ProviderKind::Anthropic, "anthropic"),
     (ProviderKind::Azure, "azure"),
     (ProviderKind::Responses, "responses"),
+    (ProviderKind::Gemini, "gemini"),
 ];
 
 #[test]

@@ -11,11 +11,13 @@ pub const FORMATS: [ClientFormat; 3] = [
     ClientFormat::Responses,
 ];
 
-pub const KINDS: [ProviderKind; 4] = [
+pub const KINDS: [ProviderKind; 5] = [
     ProviderKind::OpenAi,
     ProviderKind::Anthropic,
     ProviderKind::Azure,
     ProviderKind::Responses,
+    // Last, so the digits of the older seeds keep their meaning.
+    ProviderKind::Gemini,
 ];
 
 /// A digit in a seed file picks the entry with that number (`b'0'` is 48).

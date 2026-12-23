@@ -5,6 +5,8 @@
 mod anthropic;
 #[cfg(feature = "server")]
 mod azure;
+#[cfg(feature = "server")]
+mod gemini;
 mod openai;
 #[cfg(feature = "server")]
 mod responses;
@@ -61,17 +63,20 @@ pub enum ProviderKind {
     /// Azure OpenAI: OpenAI's chat format under a deployment's address. Calls need the `server` feature; without it
     /// they are refused as unsupported.
     Azure,
+    /// Google Gemini's `generateContent` API. Calls need the `server` feature, as Azure's do.
+    Gemini,
     /// OpenAI's Responses API, without stored state. Calls need the `server` feature, as Azure's do.
     Responses,
 }
 
 impl ProviderKind {
-    /// The kind named `s` (`openai`, `anthropic`, `azure`, `responses`), or `None`.
+    /// The kind named `s` (`openai`, `anthropic`, `azure`, `gemini`, `responses`), or `None`.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "openai" => Some(ProviderKind::OpenAi),
             "anthropic" => Some(ProviderKind::Anthropic),
             "azure" => Some(ProviderKind::Azure),
+            "gemini" => Some(ProviderKind::Gemini),
             "responses" => Some(ProviderKind::Responses),
             _ => None,
         }
@@ -83,6 +88,7 @@ impl ProviderKind {
             ProviderKind::OpenAi => "openai",
             ProviderKind::Anthropic => "anthropic",
             ProviderKind::Azure => "azure",
+            ProviderKind::Gemini => "gemini",
             ProviderKind::Responses => "responses",
         }
     }
@@ -220,9 +226,13 @@ pub fn build_request(target: &Target, req: &ChatRequest) -> Result<HttpRequest, 
         #[cfg(feature = "server")]
         ProviderKind::Azure => azure::build(target, req),
         #[cfg(feature = "server")]
+        ProviderKind::Gemini => gemini::build(target, req),
+        #[cfg(feature = "server")]
         ProviderKind::Responses => responses::build(target, req),
         #[cfg(not(feature = "server"))]
-        ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(target.kind)),
+        ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+            Err(needs_server(target.kind))
+        }
     }
 }
 
@@ -254,9 +264,13 @@ pub fn parse_response(
         #[cfg(feature = "server")]
         ProviderKind::Azure => openai::parse(body),
         #[cfg(feature = "server")]
+        ProviderKind::Gemini => gemini::parse(body),
+        #[cfg(feature = "server")]
         ProviderKind::Responses => responses::parse(body),
         #[cfg(not(feature = "server"))]
-        ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(kind)),
+        ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+            Err(needs_server(kind))
+        }
     }
 }
 
@@ -297,6 +311,14 @@ pub(crate) struct StreamState {
     pub tool_blocks: Vec<(u64, u32)>,
     /// Anthropic: tool call indexes that have had argument text.
     pub tool_args_seen: Vec<u32>,
+    /// Gemini: the calls started so far.
+    #[cfg(feature = "server")]
+    pub tool_calls_started: u32,
+    /// Gemini: what the ids of this answer's calls start with.
+    #[cfg(feature = "server")]
+    pub call_prefix: Option<String>,
+    /// Gemini: the finish reason has come, and `Done` waits for the stream to close.
+    pub ended: bool,
 }
 
 impl StreamState {
@@ -359,9 +381,13 @@ impl StreamDecoder {
                 #[cfg(feature = "server")]
                 ProviderKind::Azure => openai::decode(&mut self.state, &ev, &mut out),
                 #[cfg(feature = "server")]
+                ProviderKind::Gemini => gemini::decode(&mut self.state, &ev, &mut out),
+                #[cfg(feature = "server")]
                 ProviderKind::Responses => responses::decode(&mut self.state, &ev, &mut out),
                 #[cfg(not(feature = "server"))]
-                ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(self.kind)),
+                ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+                    Err(needs_server(self.kind))
+                }
             };
             if let Err(e) = result {
                 self.failed = true;
@@ -384,6 +410,21 @@ impl StreamDecoder {
         Ok(out)
     }
 
+    /// The events held back until the stream closed; call it once the body has ended without an error.
+    ///
+    /// Gemini marks no last event: a chunk of usage may follow the one with the finish reason, so its `Done` comes
+    /// from here. Every other format gives `Done` in [`Self::feed`], and nothing here. A stream that closed before its
+    /// finish reason gives nothing either: it was cut.
+    pub fn finish(&mut self) -> Vec<StreamEvent> {
+        if self.failed || !std::mem::take(&mut self.state.ended) {
+            return Vec::new();
+        }
+        vec![StreamEvent::Done {
+            finish_reason: self.state.finish,
+            usage: self.state.usage(),
+        }]
+    }
+
     /// The usage reported so far (the input side usually comes first), for a
     /// stream that ends before its last event.
     pub fn usage_so_far(&self) -> Option<Usage> {
@@ -395,6 +436,38 @@ impl StreamDecoder {
     pub fn take_error(&mut self) -> Option<TranslateError> {
         self.pending_error.take()
     }
+}
+
+/// `value` escaped as one path segment, so that it cannot reach another path. `.` and `..` are refused: URL parsers
+/// resolve them even when they are escaped.
+#[cfg(feature = "server")]
+pub(crate) fn path_segment(what: &str, value: Option<&str>) -> Result<String, TranslateError> {
+    match value {
+        None | Some("") => Err(TranslateError::InvalidRequest(format!(
+            "the target needs a {what}"
+        ))),
+        Some("." | "..") => Err(TranslateError::InvalidRequest(format!(
+            "the {what} must not be `.` or `..`"
+        ))),
+        Some(value) => Ok(percent_encoded(value)),
+    }
+}
+
+/// `value` with every byte but RFC 3986's unreserved characters escaped.
+#[cfg(feature = "server")]
+pub(crate) fn percent_encoded(value: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            // Writing to a `String` cannot fail.
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -468,6 +541,8 @@ mod tests {
         #[cfg(feature = "server")]
         ProviderKind::Azure,
         #[cfg(feature = "server")]
+        ProviderKind::Gemini,
+        #[cfg(feature = "server")]
         ProviderKind::Responses,
     ];
 
@@ -477,13 +552,14 @@ mod tests {
             (ProviderKind::OpenAi, "openai"),
             (ProviderKind::Anthropic, "anthropic"),
             (ProviderKind::Azure, "azure"),
+            (ProviderKind::Gemini, "gemini"),
             (ProviderKind::Responses, "responses"),
         ] {
             assert_eq!(kind.as_str(), name);
             assert_eq!(ProviderKind::parse(name), Some(kind));
         }
         assert_eq!(ProviderKind::parse("Anthropic"), None);
-        assert_eq!(ProviderKind::parse("gemini"), None);
+        assert_eq!(ProviderKind::parse("Gemini"), None);
         assert_eq!(ProviderKind::parse("palm"), None);
     }
 
@@ -516,6 +592,12 @@ mod tests {
                 "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\"}}\n\n",
                 "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"never\"}}\n\n",
             ),
+            ProviderKind::Gemini => concat!(
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}]}\n\n",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"b\"}]}}]}\n\n",
+                "data: {\"error\":{\"code\":503,\"message\":\"overloaded\"}}\n\n",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"never\"}]}}]}\n\n",
+            ),
             ProviderKind::Responses => concat!(
                 "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"a\"}\n\n",
                 "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"b\"}\n\n",
@@ -535,6 +617,9 @@ mod tests {
             ProviderKind::Anthropic => {
                 b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n"
             }
+            ProviderKind::Gemini => {
+                b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"late\"}]}}]}\n\n"
+            }
             ProviderKind::Responses => {
                 b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n"
             }
@@ -544,7 +629,11 @@ mod tests {
     #[cfg(not(feature = "server"))]
     #[test]
     fn a_kind_that_needs_the_server_feature_is_refused_by_name() {
-        for kind in [ProviderKind::Azure, ProviderKind::Responses] {
+        for kind in [
+            ProviderKind::Azure,
+            ProviderKind::Gemini,
+            ProviderKind::Responses,
+        ] {
             let refused = |e: TranslateError| {
                 let expected = format!("calls to {} need the `server` feature", kind.as_str());
                 assert_eq!(e, TranslateError::Unsupported(expected));

@@ -24,17 +24,18 @@ The provider layer (`sarathi-provider`) is derived from the MIT-licensed Ultrafa
 | Copied to (`crates/sarathi-provider/`) | From (`crates/` at c9c3eaf) | Changes |
 |---|---|---|
 | `src/wire/{classify,error,sse,tags,types}.rs` | `translate/src/` | module paths; docs added; doc text naming removed providers or the gateway's other clients rewritten; `ErrorKind` is `sarathi_protocol::ErrorKind` (re-exported), and `ErrorKind::of_status` became `classify::kind_of_status`; `Usage` counts are `Option` (not reported is not zero) and gain `reasoning_tokens`; `ChatRequest::new`, `ChatResponse::new`; `ChatRequest`, `ChatResponse` and `Capabilities` are `#[non_exhaustive]` |
-| `src/wire/provider/mod.rs` | `translate/src/provider/mod.rs` | Gemini and Responses arms removed (the Gemini stream state and `StreamDecoder::finish`, which only Gemini used); the Azure and Responses arms are written here and run only with the `server` feature; docs |
+| `src/wire/provider/mod.rs` | `translate/src/provider/mod.rs` | the Azure and Responses arms are written here; Gemini, Azure and Responses run only with the `server` feature; docs |
+| `src/wire/provider/gemini.rs` | `translate/src/provider/` | behind the `server` feature; missing counts are `None`; `reasoning_tokens`; the prefix of the call ids is an FNV-1a hash written here; the model is escaped as one path segment; what the format cannot express is refused; tests |
 | `src/wire/provider/{anthropic,openai}.rs` | `translate/src/provider/` | the two ingress round-trip tests run only with the `server` feature; a key-order assertion compares values (no `preserve_order`) and two tests pin the sorted-key effect; `openai::body` takes a `Dialect` (what differs between OpenAI and Azure), written here; one index replaced by `get` |
 | `src/wire/ingress/{mod,openai,anthropic,responses}.rs`, `src/wire/ingress/{openai,anthropic,responses}/tests.rs` | `translate/src/ingress/` | behind the `server` feature; one entry point (`parse_request`, `write_response`, `write_error`, `ResponseStream`) over the three formats; a size limit on the body; prompt references removed; fields that are not carried over are named in `ChatRequest::dropped`; counts that were not reported are left out; a stream ends exactly once, with its end or an error; errors do not repeat the body; the tests moved to files of their own and follow these changes |
 | `tests/fixtures/agents/*` | `gateway/tests/fixtures/agents/` | the README says where the recording scripts are |
-| `src/http/{client,error,request,stream,target}.rs` | `client/src/` | `embed` removed; the Gemini target removed; the Azure target is written here; `Client::new` returns `Result` (a non-retryable `Network` error) instead of panicking; `Client::new` takes `https`, or `http` to this machine, and `new_allowing_http` any `http` host; `http` is reached directly; the stream no longer calls the removed `finish`; capability flags per target; `Target::provider` is public; a base URL with a user name or password is refused |
+| `src/http/{client,error,request,stream,target}.rs` | `client/src/` | `embed` removed; the Azure target is written here; `Client::new` returns `Result` (a non-retryable `Network` error) instead of panicking; `Client::new` takes `https`, or `http` to this machine, and `new_allowing_http` any `http` host; `http` is reached directly; capability flags per target; `Target::provider` is public; a base URL with a user name or password is refused |
 | `tests/{chat,errors,stream,fixtures}.rs`, `tests/common/mod.rs` | `client/tests/` | Gemini, Azure and embeddings cases removed; the redirect test counts 2 requests (no embed call); the embed size-cap half of a test removed (chat has its own); the key-scrub test's Gemini and embed cases become Anthropic `chat` and `chat_stream`; `Client::new(..).unwrap()`; lint attributes; helpers `pub(crate)` |
-| `tests/fixtures/{anthropic,openai}/*` | `translate/tests/fixtures/` | none |
+| `tests/fixtures/{anthropic,openai,gemini,azure}/*` | `translate/tests/fixtures/` | none |
 | `tests/fixtures/parity/*.json` | `clients/fixtures/` | Gemini, Azure and embeddings cases removed (re-serialised); the tags header is `x-krishiv-tags`; a stream that ends before its end event is `network`, retryable (was `malformed`), in `streams.json` |
 
-Not copied: `translate/src/{audio,images,embeddings}.rs`, `translate/src/provider/{gemini,azure,responses}.rs`,
-`translate/tests/fixtures/{gemini,azure}/`, `client-py`, `client-wasm`, `gateway`, `client/tests/{embed,parity}.rs`.
+Not copied: `translate/src/{audio,images,embeddings}.rs`, `translate/src/provider/{azure,responses}.rs`,
+`client-py`, `client-wasm`, `gateway`, `client/tests/{embed,parity}.rs`.
 The two crates' `lib.rs` files were replaced by `src/lib.rs`, `src/wire/mod.rs` and `src/http/mod.rs` (the client
 crate's doc moved into `lib.rs`). Written here, not copied: the Anthropic-native call (`src/wire/native/`,
 `src/http/native.rs`), the spliced OpenAI chat call (`src/{wire,http}/openai_chat.rs`), `src/resilience/{mod,retry}.rs`,
@@ -42,7 +43,7 @@ the pass-through (`src/wire/passthrough.rs`, `src/http/forward.rs`), the token e
 Azure provider (`src/wire/provider/azure.rs`, from Microsoft's published API description), the Responses provider
 (`src/wire/provider/responses.rs` and `responses/tests.rs`, from OpenAI's published API description; its stream fixture
 `tests/fixtures/responses/` was made by hand, not recorded) and
-`tests/{native,native_prop,openai_chat,resilience,passthrough,server_streams,azure,public_kinds}.rs` with
+`tests/{native,native_prop,openai_chat,resilience,passthrough,server_streams,azure,gemini,public_kinds}.rs` with
 `tests/fixtures/anthropic-native/`.
 
 Whole-copy changes: edition 2021 → 2024, so rustfmt and clippy rewrote some code mechanically (nested `if let`

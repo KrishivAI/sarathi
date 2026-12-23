@@ -29,7 +29,22 @@ fn decode(
             return (events, Some(e));
         }
     }
+    events.extend(decoder.finish());
     (events, None)
+}
+
+/// The events as text. Gemini sends no call ids, and the ones made for a stream without a `responseId` are random,
+/// so they are left out of the comparison.
+fn comparable(kind: ProviderKind, events: &[StreamEvent]) -> String {
+    let mut events = events.to_vec();
+    if kind == ProviderKind::Gemini {
+        for event in &mut events {
+            if let StreamEvent::ToolCallStart { id, .. } = event {
+                id.clear();
+            }
+        }
+    }
+    format!("{events:?}")
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -39,7 +54,7 @@ fuzz_target!(|data: &[u8]| {
     let kind = common::pick(common::KINDS, *kind);
     let (events, error) = decode(kind, stream, stream.len().max(1));
     let (cut_events, cut_error) = decode(kind, stream, common::piece(*piece));
-    assert_eq!(format!("{events:?}"), format!("{cut_events:?}"));
+    assert_eq!(comparable(kind, &events), comparable(kind, &cut_events));
     assert_eq!(format!("{error:?}"), format!("{cut_error:?}"));
 
     let request = ChatRequest::new("model", vec![Message::text(Role::User, "hi")]);
