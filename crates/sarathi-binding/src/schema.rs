@@ -114,8 +114,9 @@ fn whole(value: &Value) -> Option<Value> {
     if value.is_i64() || value.is_u64() {
         return Some(value.clone());
     }
-    // A float prints all its digits and no exponent, so this is exact.
-    let digits = value.as_f64()?.to_string();
+    let float = value.as_f64().filter(|f| f.fract() == 0.0)?;
+    // With a precision a float prints its exact value. Without one, the digits after the shortest that name it are 0.
+    let digits = format!("{float:.0}");
     let signed = digits.parse::<i64>().map(Value::from);
     signed
         .or_else(|_| digits.parse::<u64>().map(Value::from))
@@ -320,11 +321,20 @@ mod tests {
             (json!(-3.0), "-3"),
             (json!(-0.0), "0"),
             (json!(1e19), "10000000000000000000"),
+            (json!(2f64.powi(60)), "1152921504606846976"),
+            (json!(-(2f64.powi(63))), "-9223372036854775808"),
+            (json!(2f64.powi(63)), "9223372036854775808"),
             (json!(u64::MAX), "18446744073709551615"),
         ] {
             assert_eq!(read(given).as_deref(), Some(is));
         }
-        for no in [json!(0.5), json!(1e20), json!("1"), json!(true)] {
+        for no in [
+            json!(0.5),
+            json!(2f64.powi(64)),
+            json!(1e20),
+            json!("1"),
+            json!(true),
+        ] {
             assert_eq!(read(no), None);
         }
         let lines = params().read(&json!({"path": "p", "lines": [1.0]}));
@@ -338,6 +348,13 @@ mod tests {
         assert_eq!(read(json!(1.0)).as_deref(), Some("1"));
         assert_eq!(read(json!({"a": [2]})).as_deref(), Some(r#"{"a":[2.0]}"#));
         assert_eq!(read(json!(0.5)).as_deref(), Some("0.5"));
+        let large = Kind::Literal(vec![json!(1_u64 << 60)]);
+        assert!(large.read(&json!(2f64.powi(60)), "x").is_ok());
+        assert!(
+            large
+                .read(&json!(1_152_921_504_606_847_000_u64), "x")
+                .is_err()
+        );
         for no in [
             json!(true),
             json!("1"),

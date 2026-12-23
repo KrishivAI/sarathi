@@ -288,6 +288,26 @@ async fn a_turn_of_another_session_is_not_abandoned() {
     }
 }
 
+#[tokio::test]
+async fn an_earlier_turn_abandoned_again_leaves_the_running_one_alone() {
+    let gate = Gate::new();
+    let replies = vec![call_gate(), call_gate(), json!("two")];
+    let session = Session::start(config(replies), vec![Box::new(gate.clone())])
+        .await
+        .unwrap();
+    let first = session.run("go").unwrap();
+    gate.entered().await;
+    session.abandon(&first);
+    let second = session.run("more").unwrap();
+    session.abandon(&first);
+    gate.entered().await;
+    session.abandon(&first);
+    gate.open.add_permits(2);
+    let end = drain(&second).await.1.unwrap();
+    assert_eq!(end.outcome, Outcome::Finished);
+    assert_eq!(end.reply.as_deref(), Some("two"));
+}
+
 #[test]
 fn a_runtime_that_goes_away_ends_the_turn() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
