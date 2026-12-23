@@ -92,6 +92,7 @@ pub(crate) fn saturate(n: u64) -> u32 {
 
 /// A resolved call target: format, address, key and model. `Debug` never prints the key.
 #[derive(Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Target {
     /// The wire format.
     pub kind: ProviderKind,
@@ -101,6 +102,23 @@ pub struct Target {
     pub api_key: Option<String>,
     /// The model the call names.
     pub model: String,
+}
+
+impl Target {
+    /// A target for calls to `model` at `base_url`, in `kind`'s format.
+    pub fn new(
+        kind: ProviderKind,
+        base_url: impl Into<String>,
+        api_key: Option<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        Target {
+            kind,
+            base_url: base_url.into(),
+            api_key,
+            model: model.into(),
+        }
+    }
 }
 
 /// Never prints the API key.
@@ -340,12 +358,12 @@ mod tests {
 
     #[test]
     fn target_debug_never_prints_the_api_key() {
-        let mut t = Target {
-            kind: ProviderKind::Anthropic,
-            base_url: "https://api.anthropic.com".into(),
-            api_key: Some("sk-secret-value".into()),
-            model: "m".into(),
-        };
+        let mut t = Target::new(
+            ProviderKind::Anthropic,
+            "https://api.anthropic.com",
+            Some("sk-secret-value".into()),
+            "m",
+        );
         let s = format!("{t:?}");
         assert!(!s.contains("sk-secret-value"), "{s}");
         assert!(s.contains("Some(\"[redacted]\")"), "{s}");
