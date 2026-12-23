@@ -29,6 +29,7 @@ use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
 use crate::social::Social;
 use crate::structural::{NoChangeKind, Proposal, Structural};
+use crate::summary::SummaryTask;
 use crate::writing::{Rules, Writing};
 
 /// Decides whether a first rung's output is kept.
@@ -121,6 +122,10 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .feed_item
             .clone()
             .map(|f| FeedItemTask { key: None, ..f }),
+        thread_summary: brief
+            .thread_summary
+            .clone()
+            .map(|t| SummaryTask { key: None, ..t }),
         import: brief.import.clone().map(|i| Import { key: None, ..i }),
         freshness: brief
             .freshness
@@ -297,6 +302,7 @@ mod tests {
             research: None,
             fact_check: None,
             feed_item: None,
+            thread_summary: None,
             import: None,
             freshness: None,
             admin: None,
@@ -814,13 +820,25 @@ mod tests {
     }
 
     #[test]
-    fn the_host_view_keeps_a_feed_item_but_not_its_answer_key() {
-        let set = include_str!("../../../evals/vyasa/feed-items/briefs.jsonl");
-        for b in crate::brief::parse_brief_set(set).unwrap() {
-            let f = b.feed_item.clone().unwrap();
-            assert!(f.key.is_some());
+    fn the_host_view_keeps_a_feed_item_and_its_threads_but_not_their_answer_keys() {
+        let sets = [
+            include_str!("../../../evals/vyasa/feed-items/briefs.jsonl"),
+            include_str!("../../../evals/vyasa/summaries/briefs.jsonl"),
+        ];
+        for b in sets
+            .iter()
+            .flat_map(|s| crate::brief::parse_brief_set(s).unwrap())
+        {
             let seen = host_view(&b, false);
-            assert_eq!(seen.feed_item, Some(FeedItemTask { key: None, ..f }));
+            if let Some(f) = &b.feed_item {
+                let f = f.clone();
+                assert!(f.key.is_some());
+                assert_eq!(seen.feed_item, Some(FeedItemTask { key: None, ..f }));
+            } else {
+                let t = b.thread_summary.clone().unwrap();
+                assert!(t.key.is_some());
+                assert_eq!(seen.thread_summary, Some(SummaryTask { key: None, ..t }));
+            }
         }
     }
 

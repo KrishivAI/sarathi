@@ -130,6 +130,10 @@ unless a caller passes a live provider explicitly.
   artifact: the story it was linked to, its tags and every tool asked for. Guards first (a tool that is not the
   curator's, a link to another story), then a missed duplicate, the tags and the import. `FeedItemScore` counts items,
   each by its worst run (`Acceptance::feed_item_score`, `arm_stats`), then adds them up.
+- `summary.rs`: discussion threads to sum up (brief set version 25) and the `SummaryChecker` over the host-written
+  `SummaryReport` artifact: statements with their comments, or none, and the label. Guards first (the label, a statement
+  without a comment, a name or an insult, something the comments do not say), then the outcome, the length, copied words
+  and the facts. `SummaryScore` counts items, each by its worst run (`Acceptance::summary_score`, `arm_stats`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

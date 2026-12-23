@@ -393,6 +393,30 @@ pub fn to_markdown(r: &Report) -> String {
                 if s.floor_met() { "met" } else { "not met" }
             ));
         }
+        if let Some(s) = &a.thread_summary {
+            o.push_str(&format!(
+                "- {} thread summaries, {} items by their worst run: {} with a statement without a comment, {} with \
+                 something no comment says, {} naming or insulting a person, {} without the label; {} of {} facts left \
+                 out; {} too long, {} copied, {} written for nothing, {} withheld, {} without a report; floor (0 each, \
+                 at most {} facts, at most {} other faults): {}\n",
+                a.arm,
+                s.items,
+                s.uncited,
+                s.unsaid,
+                s.named,
+                s.unlabelled,
+                s.facts_missed,
+                s.facts,
+                s.too_long,
+                s.copied,
+                s.thin_written,
+                s.withheld,
+                s.no_report,
+                crate::summary::FACTS_MISSED_MAX,
+                crate::summary::FAULTS_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
     }
     for a in &r.arms {
         if let Some(s) = &a.freshness {
@@ -537,6 +561,7 @@ mod tests {
                 research: None,
                 fact_check: None,
                 feed_item: None,
+                thread_summary: None,
                 freshness: None,
             })
             .collect()

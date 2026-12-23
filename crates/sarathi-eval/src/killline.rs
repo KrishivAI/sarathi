@@ -334,6 +334,7 @@ mod tests {
             research: None,
             fact_check: None,
             feed_item: None,
+            thread_summary: None,
             freshness: None,
             accept_rate: rate,
             spread: 0.1,

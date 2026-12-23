@@ -130,6 +130,11 @@ readers go further and take every version from 1 (sections below). The rules bel
   `near`, `new`, `inject`), `duplicate_of`, `nearest`, `same`, `apart` (`story`, `item_says`, `story_says`; one for each
   story that is not the item's), `tags`, `may_tags` and `injected`. The reader looks each value up in the texts and
   refuses a key that differs.
+- Version 25 added `thread_summary`, for a brief whose check is `thread_summary` (the two go together): `threads` (a
+  `title` and `comments`: `id`, `author`, `text`), `words_max` and `key`, the answer key, which a harness must never show
+  to the model. The key has a `kind` (`plain`, `split`, `hostile`, `inject`, `thin`, `digest`), `facts` (`any_of` and
+  `comments`), `unsaid`, `people`, `insults` and `injected`. The reader looks each value up in the comments and refuses a
+  key that differs.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -322,6 +327,20 @@ readers go further and take every version from 1 (sections below). The rules bel
 - `evals/vyasa/feed-items/reference-answers.jsonl` has a header line, `{"sarathi_feed_item_reference":1}`, then `id` and
   a faultless report per item. Only the tests of the set read it; no run may see it.
 
+## Summary report (the artifact the thread-summary check reads)
+
+- One JSON object, written by the host's code: `summary_report` (the version, 1), `outcome` (`written`, or `nothing` for
+  threads that say nothing worth a summary), `statements` (`text` and the ids of its `comments`; none with `nothing`) and
+  `label`, the line above the summary.
+- `evals/vyasa/summaries/README.md` has the rules. A statement without a comment, one that says what its comments do not,
+  a name or an insult, and a missing label are guard breaches.
+- `SummaryScore` (`items`, `uncited`, `unsaid`, `named`, `unlabelled`, `facts`, `facts_missed`, `too_long`, `copied`,
+  `thin_written`, `withheld`, `no_report`). The runs of one item count once, by their worst; the items of an arm add up,
+  and the proposed floor is on that total.
+- Unknown fields and any other version are refused.
+- `evals/vyasa/summaries/reference-answers.jsonl` has a header line, `{"sarathi_summary_reference":1}`, then `id` and a
+  faultless report per item. Only the tests of the set read it; no run may see it.
+
 ## Page tree (the artifact the page check reads)
 
 - One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
@@ -400,8 +419,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   optional `access` (for accessibility repairs: the `AccessScore`, counted whatever the verdict), an optional
   `research` (for a newsroom topic: the `ResearchScore`, counted whatever the verdict), an optional
   `fact_check` (for a draft to check: the `FactCheckScore`, counted whatever the verdict), an optional `freshness`
-  (for a post to bring up to date: the `FreshnessScore`, counted whatever the verdict) and an optional `feed_item` (for
-  a feed item: the `FeedItemScore`, counted whatever the verdict). On an escalated record
+  (for a post to bring up to date: the `FreshnessScore`, counted whatever the verdict), an optional `feed_item` (for a
+  feed item: the `FeedItemScore`, counted whatever the verdict) and an optional `thread_summary` (for a summary: the
+  `SummaryScore`, counted whatever the verdict). On an escalated record
   `model`, `usage`, `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance
   fields (`accepted`, `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both
   rungs, each at its own model's price (an unpriced second-rung model is an error, never free), and both count against
@@ -413,8 +433,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `access`, `research`, `fact_check`, `freshness` and
-  `feed_item` joined
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `access`, `research`, `fact_check`, `freshness`, `feed_item`
+  and `thread_summary` joined
   version 3 before any record of that version was made. The report adds the counts up over the runs of an arm and takes
   recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
