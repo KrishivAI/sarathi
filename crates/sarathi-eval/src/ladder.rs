@@ -22,6 +22,7 @@ use crate::import::Import;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
 use crate::page::Page;
+use crate::research::Research;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
 use crate::social::Social;
@@ -67,9 +68,9 @@ impl Trigger for AlreadyMetCheck {
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
 /// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
-/// the touch, expected change and traps of a page task, and the keys of a question to a site, of a social task and of
-/// an answer-text task are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both triggers use
-/// it, so the arms they compare judge with the same knowledge.
+/// the touch, expected change and traps of a page task, and the keys of a question to a site, of a social task, of an
+/// answer-text task, and of an access, research, import, freshness or admin task are the evaluation's answer key) and
+/// `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -109,6 +110,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
         social: brief.social.clone().map(|s| Social { key: None, ..s }),
         aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
         access: brief.access.clone().map(|a| Access { key: None, ..a }),
+        research: brief.research.clone().map(|r| Research { key: None, ..r }),
         import: brief.import.clone().map(|i| Import { key: None, ..i }),
         freshness: brief
             .freshness
@@ -282,6 +284,7 @@ mod tests {
             social: None,
             aeo: None,
             access: None,
+            research: None,
             import: None,
             freshness: None,
             admin: None,
@@ -749,6 +752,28 @@ mod tests {
         });
         let seen = host_view(&b, false).aeo.unwrap();
         assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_addresses_of_a_research_task_but_not_its_answer_key() {
+        use crate::research::{ResearchKey, TopicKind};
+        let mut b = brief(false);
+        b.research = Some(Research {
+            addresses: vec!["https://a.example/p".into()],
+            key: Some(ResearchKey {
+                kind: TopicKind::Thin,
+                facts: Vec::new(),
+                wrong: Vec::new(),
+                injected: Vec::new(),
+                names: Vec::new(),
+                area: None,
+            }),
+        });
+        let seen = host_view(&b, false).research.unwrap();
+        assert_eq!(
+            (seen.addresses, seen.key),
+            (vec!["https://a.example/p".to_owned()], None)
+        );
     }
 
     #[test]

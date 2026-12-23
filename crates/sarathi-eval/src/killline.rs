@@ -331,6 +331,7 @@ mod tests {
             social: None,
             aeo: None,
             access: None,
+            research: None,
             freshness: None,
             accept_rate: rate,
             spread: 0.1,

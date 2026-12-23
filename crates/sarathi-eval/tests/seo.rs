@@ -86,6 +86,7 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         social: None,
         aeo: None,
         access: None,
+        research: None,
         import: None,
         freshness: None,
         admin: None,
