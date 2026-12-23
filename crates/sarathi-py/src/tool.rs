@@ -108,8 +108,9 @@ struct Options {
 /// Makes a function a tool: `@tool` or `@tool(read_only=True)`.
 ///
 /// The arguments' schema comes from the type hints and the description from the docstring's first paragraph. A tool
-/// that is neither `read_only` nor `edits` needs approval for every call. Nothing can give that approval yet, so in
-/// the mode `default` such a call is refused.
+/// that is not `read_only` changes things. In the mode `default` each of its calls needs approval, and nothing can
+/// give that approval yet, so the call is refused; `accept_edits` allows the tools that `edits`, `plan` none of them
+/// and `bypass` all.
 #[pyfunction]
 #[pyo3(signature = (
     function = None, /, *, name = None, description = None, read_only = false, edits = false, evidence = None,
@@ -183,7 +184,7 @@ impl Options {
             None => Some(infer::params(function, &name)?),
         };
         if let (Some(subject), Some(params)) = (&self.subject, &params)
-            && params.0.iter().all(|p| p.name != *subject)
+            && params.schema()["properties"].get(subject).is_none()
         {
             return Err(SchemaError::new_err(format!(
                 "tool `{name}`: the subject `{subject}` is not one of its parameters"
@@ -284,6 +285,12 @@ impl sarathi::tools::Tool for Bridge {
     }
 
     fn subject(&self, input: &Value) -> Option<String> {
+        // What the function gets, which can be written differently from what the model sent (`2.0` for `2`).
+        let read = self.function.params.as_ref().map(|p| p.read(input));
+        let input = match &read {
+            Some(Ok(read)) => read,
+            _ => input,
+        };
         let value = input.get(self.function.subject.as_ref()?)?;
         Some(
             value
@@ -294,11 +301,11 @@ impl sarathi::tools::Tool for Bridge {
 
     fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            if let Some(params) = &self.function.params {
-                params.check(input)?;
-            }
+            let input = match &self.function.params {
+                Some(params) => params.read(input).map_err(|e| e.to_string())?.to_string(),
+                None => input.to_string(),
+            };
             let (function, link) = (Arc::clone(&self.function), Arc::clone(&self.link));
-            let input = input.to_string();
             let gone = || Err("the tool stopped without a result".to_owned());
             // Not on an async thread: the function may run for long.
             tokio::task::spawn_blocking(move || {

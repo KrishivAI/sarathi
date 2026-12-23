@@ -94,6 +94,19 @@ def test_what_the_tool_gets_is_checked_first():
     assert calls == [4]
 
 
+def test_a_whole_float_is_an_integer_for_the_tool():
+    seen = []
+
+    @sarathi.tool(read_only=True)
+    def show(n: int):
+        """Show."""
+        seen.append(n)
+
+    [(is_error, _)] = results([use("show", n=2.0)], show)
+    assert not is_error
+    assert [(type(n), n) for n in seen] == [(int, 2)]
+
+
 def test_a_tool_needs_approval_unless_it_only_reads():
     calls = []
 

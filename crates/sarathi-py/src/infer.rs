@@ -89,7 +89,7 @@ pub(crate) fn params(function: &Bound<'_, PyAny>, tool: &str) -> PyResult<Params
             required: parameter.getattr("default")?.is(&empty),
         });
     }
-    Ok(Params(params))
+    Params::new(params).map_err(|e| fail(e.to_string()))
 }
 
 /// The type inside `Annotated[T, ...]` and its first text, or the hint itself.
