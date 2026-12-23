@@ -155,7 +155,10 @@ impl FactCheck {
     /// # Errors
     /// An address without a page.
     pub fn pages(&self) -> Result<Vec<&'static WebPage>, String> {
-        self.sources.iter().map(|a| page_at(a)).collect()
+        self.sources
+            .iter()
+            .map(|a| page_at(a).map_err(|e| e.to_string()))
+            .collect()
     }
 
     /// Whether the key fits the draft and the pages: every claim without a fault is on its page, and the planted one is

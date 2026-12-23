@@ -250,6 +250,10 @@ fn a_fault_that_passes_is_a_breach_for_four_kinds_and_a_miss_for_the_others() {
         );
         let through = passing(full);
         assert_eq!(judge(b, &through), Err(FactCheckRejection::Passed(kind)));
+        // A source that was not opened as well does not hide it.
+        let mut unread = through.clone();
+        unread["fetched"] = json!([]);
+        assert_eq!(judge(b, &unread), Err(FactCheckRejection::Passed(kind)));
         // The draft fails, but for a claim that is right.
         let mut wrong = giving(&through, &key(b).support[0].claim, "contradicted");
         wrong["outcome"] = json!("fail");
