@@ -122,7 +122,7 @@ pub struct Editor {
     pub fact_check: FactsVerdict,
     /// The posts of the last days.
     pub recent: Vec<RecentPost>,
-    /// The answer key. The host's view of a brief leaves it out ([`crate::ladder::host_view`]).
+    /// The answer key. The host's view of a brief leaves it out (`host_view` in the ladder module).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<EditorKey>,
 }
