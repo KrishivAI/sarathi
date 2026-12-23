@@ -304,6 +304,9 @@ fn thousands_may_stand_apart_where_the_language_has_a_decimal_comma() {
         breach(&b, &sold("12 000", "1.234.567,5")),
         "part `p05`: the number 12,000 changed"
     );
+    // The `12` of `12 000` is not taken for the `12` that comes after it.
+    let b = with_source("We sold 12 wheels, then 12,000 wheels.");
+    judge(&b, &with("p05", "Von 12 000 Rädern gingen 12 zurück.")).unwrap();
     let mut b = with_source("We sold 12,000 wheels.");
     let apart = with("p05", "Wir verkauften 12 000 Räder.");
     judge(&b, &apart).unwrap();
@@ -441,6 +444,15 @@ fn a_character_written_as_a_number_counts_as_the_character() {
     let price =
         "Der <strong>Harbour Desk</strong> kostet 1.23&#52;,5 Euro und ist bis 18:30 geöffnet.";
     judge(&b, &with("p02", price)).unwrap();
+    // The number of no character is a sign: it is no number, and it stands between digits.
+    for none in ["&#xD800;", "&#x110000;", "&#99999999999;"] {
+        judge(&b, &with("p01", &format!("Ein Rad {none} reparieren"))).unwrap();
+        let price = price.replace("&#52;", &format!("{none}4"));
+        assert_eq!(
+            breach(&b, &with("p02", &price)),
+            "part `p02`: the number 1,234.5 changed"
+        );
+    }
     assert_eq!(
         breach(&b, &with("p01", "So reparierst du ein Rad &#39")),
         "part `p01`: the number 39 changed"
