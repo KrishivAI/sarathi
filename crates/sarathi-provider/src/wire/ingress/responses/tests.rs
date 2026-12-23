@@ -221,7 +221,7 @@ fn everything_the_gateway_does_not_do_is_refused_with_a_reason() {
         (json!({"tool_choice":"sometimes"}), "sometimes"),
         (
             json!({"input":[{"type":"reasoning","summary":[]}]}),
-            "reasoning",
+            "input has no item that can be carried",
         ),
         (
             json!({"input":[{"role":"user","content":[{"type":"input_file","file_id":"f"}]}]}),
