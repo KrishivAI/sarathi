@@ -4,7 +4,7 @@
 //! The provider answers are the crate's existing fixtures. What is written for each format is read
 //! back with this crate's own provider side, so each side checks the other; Responses is also checked field by field.
 #![cfg(feature = "server")]
-#![expect(clippy::unwrap_used, reason = "test code")]
+#![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
 use sarathi_provider::wire::estimate::{request_tokens, text_tokens};
 use sarathi_provider::wire::ingress::{
