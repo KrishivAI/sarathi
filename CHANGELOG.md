@@ -42,6 +42,7 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
 - A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
   would cover.
 - `GateHost` is the trait a host implements to answer permission asks.
+- A call receives a `CallContext`: its call id and a stop signal that fires on an interrupt.
 
 ### `sarathi-context`
 
