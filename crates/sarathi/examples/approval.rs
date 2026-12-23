@@ -47,7 +47,7 @@ impl Tool for SendNote {
 struct Answers(Mutex<VecDeque<Decision>>);
 
 impl PermissionHost for Answers {
-    fn ask(&self, _call: &CallId, tool: &str, input: &RawJson) -> AskReply {
+    fn ask(&self, _call: &CallId, tool: &str, input: &RawJson, _subject: Option<&str>) -> AskReply {
         let decision = self
             .0
             .lock()
