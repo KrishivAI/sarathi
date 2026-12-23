@@ -243,7 +243,8 @@ mod tests {
             std::thread::spawn(move || turn.wait(Duration::from_secs(30)))
         };
         drop(Running(Arc::clone(&turn)));
-        assert!(matches!(reader.join().unwrap(), Next::End(Err(_))));
+        let stopped = TurnError("the session stopped before the turn ended".into());
+        assert_eq!(reader.join().unwrap(), Next::End(Err(stopped)));
         assert!(turn.ended());
     }
 
@@ -288,6 +289,6 @@ mod tests {
             writer.finish(Err(TurnError("over".into())));
         });
         assert_eq!(turn.next().await, Next::Event(delta(0, "a")));
-        assert!(matches!(turn.next().await, Next::End(Err(_))));
+        assert_eq!(turn.next().await, Next::End(Err(TurnError("over".into()))));
     }
 }

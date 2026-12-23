@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The models a binding can name, and the one caller type a session is built with.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::ops::Range;
 use std::sync::{Mutex, PoisonError};
@@ -82,8 +82,17 @@ impl Model {
     /// # Errors
     /// A reply has another shape; the message names it by its place.
     pub fn scripted(replies: Vec<Value>) -> Result<Self, ModelError> {
+        let replies = replies.into_iter().enumerate();
+        let replies: Vec<_> = replies
+            .map(|(at, reply)| blocks(at, reply))
+            .collect::<Result<_, _>>()?;
+        let mut ids = replies
+            .iter()
+            .flatten()
+            .filter_map(|block| block.get("id")?.as_str().map(str::to_owned))
+            .collect();
         let answers = replies.into_iter().enumerate();
-        let answers: Result<_, _> = answers.map(|(at, reply)| answer(at, reply)).collect();
+        let answers: Result<_, _> = answers.map(|(at, b)| answer(at, b, &mut ids)).collect();
         answers.map(|a| Self(Kind::Scripted(a)))
     }
 
@@ -147,15 +156,27 @@ fn hosted(
     }))
 }
 
-/// The answer body of the scripted reply at place `at`.
-fn answer(at: usize, reply: Value) -> Result<RawJson, ModelError> {
-    let wrong = |what: &str| ModelError(format!("reply {at} of the script {what}"));
-    let mut blocks = match reply {
-        Value::String(text) => vec![json!({"type": "text", "text": text})],
-        Value::Object(_) => vec![reply],
-        Value::Array(blocks) if !blocks.is_empty() => blocks,
-        _ => return Err(wrong("is not a string, a block or a list of blocks")),
-    };
+fn wrong(at: usize, what: &str) -> ModelError {
+    ModelError(format!("reply {at} of the script {what}"))
+}
+
+/// The content blocks of the scripted reply at place `at`.
+fn blocks(at: usize, reply: Value) -> Result<Vec<Value>, ModelError> {
+    match reply {
+        Value::String(text) => Ok(vec![json!({"type": "text", "text": text})]),
+        Value::Object(_) => Ok(vec![reply]),
+        Value::Array(blocks) if !blocks.is_empty() => Ok(blocks),
+        _ => Err(wrong(at, "is not a string, a block or a list of blocks")),
+    }
+}
+
+/// The answer body of the scripted reply at place `at`. `ids` are the ids in use; a call without one gets another.
+fn answer(
+    at: usize,
+    mut blocks: Vec<Value>,
+    ids: &mut HashSet<String>,
+) -> Result<RawJson, ModelError> {
+    let wrong = |what: &str| wrong(at, what);
     let mut calls = false;
     for (n, block) in blocks.iter_mut().enumerate() {
         let Some(fields) = block.as_object_mut() else {
@@ -167,10 +188,17 @@ fn answer(at: usize, reply: Value) -> Result<RawJson, ModelError> {
             if !fields.get("name").is_some_and(Value::is_string) {
                 return Err(wrong("has a tool_use block without a name"));
             }
-            fields
-                .entry("id")
-                .or_insert_with(|| json!(format!("toolu_{at}_{n}")));
+            fields.entry("id").or_insert_with(|| {
+                let mut id = format!("toolu_{at}_{n}");
+                while !ids.insert(id.clone()) {
+                    id.push('_');
+                }
+                json!(id)
+            });
             fields.entry("input").or_insert_with(|| json!({}));
+        } else if kind == Some("text") && !fields.get("text").is_some_and(Value::is_string) {
+            // The driver would read it as no text.
+            return Err(wrong("has a text block without text"));
         } else if kind.is_none() {
             return Err(wrong("has a block without a type"));
         }
@@ -180,7 +208,10 @@ fn answer(at: usize, reply: Value) -> Result<RawJson, ModelError> {
         "content": blocks, "stop_reason": if calls { "tool_use" } else { "end_turn" },
         "usage": {"input_tokens": 0, "output_tokens": 0},
     });
-    RawJson::from_string(body.to_string()).map_err(|e| ModelError(e.to_string()))
+    let body = RawJson::from_string(body.to_string()).map_err(|e| wrong(&e.to_string()))?;
+    // Read once here, so a block the driver could not read fails now and not in the middle of a turn.
+    anthropic::answer(&body).map_err(|e| wrong(&format!("cannot be read: {}", e.detail)))?;
+    Ok(body)
 }
 
 /// The caller of any [`Model`]: a session has one type whatever its model is.
@@ -336,5 +367,34 @@ mod tests {
             assert!(error.to_string().starts_with("reply 1 "), "{error}");
         }
         assert!(Model::scripted(vec![json!({"type": "tool_use"})]).is_err());
+    }
+
+    #[test]
+    fn a_block_the_driver_cannot_read_is_refused_by_place() {
+        let call = |id, input| json!({"type": "tool_use", "name": "t", "id": id, "input": input});
+        for bad in [
+            call(json!(7), json!({})),
+            call(json!("a"), json!(null)),
+            json!({"type": "text", "text": 1}),
+        ] {
+            let error = Model::scripted(vec![json!("ok"), bad.clone()]).unwrap_err();
+            assert!(error.to_string().starts_with("reply 1 "), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_made_up_id_is_not_one_of_the_script() {
+        let call = json!({"type": "tool_use", "name": "t"});
+        let mut named = call.clone();
+        named["id"] = json!("toolu_0_0");
+        let model = Model::scripted(vec![call, named]).unwrap();
+        let Kind::Scripted(answers) = &model.0 else {
+            panic!("a script");
+        };
+        let ids: Vec<_> = answers
+            .iter()
+            .map(|a| serde_json::from_str::<Value>(a.as_str()).unwrap()["content"][0]["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("toolu_0_0_"), json!("toolu_0_0")]);
     }
 }

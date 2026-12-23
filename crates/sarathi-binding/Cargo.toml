@@ -10,7 +10,7 @@ publish.workspace = true
 exclude = ["CLAUDE.md"]
 
 [dependencies]
-sarathi.workspace = true
+sarathi = { workspace = true, features = ["anthropic", "openai", "jsonl"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }

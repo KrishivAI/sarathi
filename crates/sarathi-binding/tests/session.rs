@@ -191,25 +191,35 @@ async fn a_steer_reaches_the_new_turn_and_not_the_abandoned_one() {
     assert_eq!(end.outcome, Outcome::Finished);
     assert!(first.end().unwrap().unwrap().unsent.is_empty());
     // It came before or after the second turn's last model call: in the log behind the question, or handed back.
-    let log = files(dir.path());
-    let asked = log.find("second question").unwrap();
-    let logged = log.find("more detail").is_some_and(|at| at > asked);
+    let log = records(dir.path());
+    let place = |text: &str| {
+        log.iter()
+            .position(|l| l["kind"] == "message.user" && l["content"] == text)
+    };
+    let asked = place("second question").unwrap();
+    let steer = place("more detail");
+    let logged = steer.is_some_and(|at| at > asked && log[at]["steer"] == true);
     let returned = end.unsent == [RawJson::string("more detail")];
-    assert!(logged != returned, "{log}\n{:?}", end.unsent);
+    assert!(logged != returned, "{log:?}\n{:?}", end.unsent);
+    let ends = log.iter().filter(|l| l["kind"] == "turn.end");
+    let ends: Vec<_> = ends.map(|l| &l["outcome"]).collect();
+    assert_eq!(ends, ["interrupted", "finished"]);
 }
 
-/// The text of every file under `dir`.
-fn files(dir: &std::path::Path) -> String {
-    let mut text = String::new();
+/// The entries of the logs under `dir`, without their header lines.
+fn records(dir: &std::path::Path) -> Vec<Value> {
+    let mut entries = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            text += &files(&path);
-        } else {
-            text += &String::from_utf8_lossy(&std::fs::read(&path).unwrap());
+            entries.extend(records(&path));
+        } else if path.extension().is_some_and(|e| e == "jsonl") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines = text.lines().skip(1);
+            entries.extend(lines.map(|l| serde_json::from_str::<Value>(l).unwrap()));
         }
     }
-    text
+    entries
 }
 
 #[tokio::test]
@@ -243,7 +253,59 @@ async fn a_store_keeps_the_log_in_files() {
     config.store = Some(dir.path().to_owned());
     let session = Session::start(config, vec![]).await.unwrap();
     drain(&session.run("go").unwrap()).await.1.unwrap();
-    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_some());
+    let log = records(dir.path());
+    let entry = |kind: &str| {
+        let mut found = log.iter().filter(|l| l["kind"] == kind);
+        let one = found
+            .next()
+            .unwrap_or_else(|| panic!("no {kind} in {log:?}"));
+        assert!(found.next().is_none(), "two {kind} in {log:?}");
+        one
+    };
+    assert_eq!(entry("message.user")["content"], "go");
+    let answer = entry("model.response");
+    assert_eq!(answer["body"]["content"][0]["text"], "hi");
+    assert_eq!(entry("message.assistant")["from"], answer["seq"]);
+    assert_eq!(entry("turn.end")["outcome"], "finished");
+}
+
+#[tokio::test]
+async fn a_turn_of_another_session_is_not_abandoned() {
+    let gate = Gate::new();
+    let script = || config(vec![call_gate(), json!("one")]);
+    let tool = || -> Vec<Box<dyn Tool>> { vec![Box::new(gate.clone())] };
+    let one = Session::start(script(), tool()).await.unwrap();
+    let other = Session::start(script(), tool()).await.unwrap();
+    let turns = [one.run("go").unwrap(), other.run("go").unwrap()];
+    gate.entered().await;
+    gate.entered().await;
+    one.abandon(&turns[1]);
+    gate.open.add_permits(2);
+    for turn in &turns {
+        let (events, end) = drain(turn).await;
+        assert_eq!(end.unwrap().outcome, Outcome::Finished);
+        assert!(!events.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn an_earlier_turn_abandoned_again_leaves_the_running_one_alone() {
+    let gate = Gate::new();
+    let replies = vec![call_gate(), call_gate(), json!("two")];
+    let session = Session::start(config(replies), vec![Box::new(gate.clone())])
+        .await
+        .unwrap();
+    let first = session.run("go").unwrap();
+    gate.entered().await;
+    session.abandon(&first);
+    let second = session.run("more").unwrap();
+    session.abandon(&first);
+    gate.entered().await;
+    session.abandon(&first);
+    gate.open.add_permits(2);
+    let end = drain(&second).await.1.unwrap();
+    assert_eq!(end.outcome, Outcome::Finished);
+    assert_eq!(end.reply.as_deref(), Some("two"));
 }
 
 #[test]

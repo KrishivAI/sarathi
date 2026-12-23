@@ -147,9 +147,17 @@ impl Session {
         }
     }
 
-    /// Interrupts `turn` for a reader that goes away: no more events are kept for it.
+    /// Interrupts `turn` for a reader that goes away: no more events are kept for it. A turn that is not this
+    /// session's current one is left alone.
     pub fn abandon(&self, turn: &Turn) {
-        self.stop(turn, true);
+        // Held until the interrupt is sent, so that it cannot reach a turn started meanwhile.
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        if current
+            .as_ref()
+            .is_some_and(|t| std::ptr::eq(Arc::as_ptr(t), turn))
+        {
+            self.stop(turn, true);
+        }
     }
 
     fn stop(&self, turn: &Turn, abandon: bool) {
