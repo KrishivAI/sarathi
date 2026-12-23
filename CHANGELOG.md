@@ -37,6 +37,7 @@ The first version. The API is unstable.
   host, and hooks before and after a call.
 - A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
   would cover.
+- A call receives a `CallContext`: its call id and a stop signal that fires on an interrupt.
 
 ### `sarathi-context`
 

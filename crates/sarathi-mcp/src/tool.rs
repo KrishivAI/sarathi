@@ -34,7 +34,8 @@ pub struct Skipped {
     pub reason: &'static str,
 }
 
-/// A server tool, offered as `mcp__<server>__<tool>`.
+/// A server tool, offered as `mcp__<server>__<tool>`. A stopped or timed-out call asks the server to cancel;
+/// whether the server did the work is then unknown.
 #[derive(Clone)]
 pub struct McpTool {
     client: Arc<RunningService<RoleClient, ()>>,
@@ -53,7 +54,7 @@ impl Tool for McpTool {
     fn call<'a>(
         &'a self,
         input: &'a Value,
-        _cx: &'a CallContext,
+        cx: &'a CallContext,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let mut params = CallToolRequestParams::new(self.remote.clone());
@@ -62,9 +63,19 @@ impl Tool for McpTool {
                 Value::Null => {}
                 _ => return Err("the input must be a JSON object".to_owned()),
             }
-            // Dropping the request future tells the server it is cancelled.
-            let result = tokio::time::timeout(self.timeout, self.client.peer().call_tool(params))
-                .await
+            // Dropping the request future tells the server it is cancelled, on a stop or a timeout.
+            let request = tokio::time::timeout(self.timeout, self.client.peer().call_tool(params));
+            let result = tokio::select! {
+                biased;
+                () = cx.stop.stopped() => {
+                    return Err(format!(
+                        "stopped: MCP server `{}` was asked to cancel the call; its effect is unknown",
+                        self.server
+                    ));
+                }
+                result = request => result,
+            };
+            let result = result
                 .map_err(|_| format!("MCP server `{}` did not answer in time", self.server))?
                 .map_err(|e| {
                     cap(

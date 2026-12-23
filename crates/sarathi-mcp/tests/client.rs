@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use sarathi_mcp::{McpError, McpServer, ServerOptions};
-use sarathi_tools::{CallContext, ToolSet, Toolbox};
+use sarathi_tools::{CallContext, StopSignal, ToolSet, Toolbox};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
@@ -223,4 +223,17 @@ fn plain_http_does_not_go_through_a_proxy() {
         proxy.accept().map(|_| ()).map_err(|e| e.kind()),
         Err(ErrorKind::WouldBlock)
     );
+}
+
+#[tokio::test]
+async fn a_stopped_call_returns_without_waiting_for_the_server() {
+    let server = connect(ServerOptions::new("db")).await;
+    let mut set = ToolSet::new();
+    server.add_to(&mut set).unwrap();
+    // Far inside the default call timeout: only the stop signal can end this.
+    let stopped = cx().with_stop(StopSignal::fired());
+    let input = json!({});
+    let call = set.call("mcp__db__hang", &input, &stopped);
+    let out = tokio::time::timeout(Duration::from_secs(10), call).await;
+    assert!(out.unwrap().unwrap_err().starts_with("stopped:"));
 }
