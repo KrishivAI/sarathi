@@ -199,7 +199,12 @@ impl FactCheck {
             return Err(format!("no claim is called `{}`", p.claim));
         }
         for c in &self.draft.claims {
-            let source = c.source.as_deref().map(page_at).transpose()?;
+            let source = c
+                .source
+                .as_deref()
+                .map(page_at)
+                .transpose()
+                .map_err(|e| e.to_string())?;
             if let Some(p) = source.filter(|p| !listed.contains(p.id.as_str())) {
                 return Err(format!("the source `{}` is not listed", p.id));
             }
@@ -580,8 +585,8 @@ fn read_report(out: &HarnessOutput) -> Result<FactCheckReport, FactCheckRejectio
     Ok(report)
 }
 
-/// The ids of the listed pages the run asked for, those that do not open too. A log that the library contradicts is a fault of the host, so the run is
-/// unreadable.
+/// The ids of the listed pages the run asked for, those that do not open too. A log that the library contradicts is a
+/// fault of the host, so the run is unreadable.
 fn fetch_log<'a>(
     sources: &[&'a WebPage],
     log: &[Fetch],
