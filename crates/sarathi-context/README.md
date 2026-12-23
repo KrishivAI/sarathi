@@ -20,25 +20,36 @@ The crate makes no model calls. The run loop makes the calls it asks for.
 
 Spill a long tool output: the model sees a short preview, and reads the rest in ranges.
 
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-context = "0.1"
+sarathi-protocol = "0.1"
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
 ```rust
 use sarathi_context::{MemorySpill, SpillLimits, read_output, spill_output};
 use sarathi_protocol::SessionId;
 
-# #[tokio::main(flavor = "current_thread")]
-# async fn main() -> Result<(), sarathi_context::ContextError> {
-let store = MemorySpill::new();
-let limits = SpillLimits::default();
-let session = SessionId(1);
-let output = "a line of build output\n".repeat(10_000);
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), sarathi_context::ContextError> {
+    let store = MemorySpill::new();
+    let limits = SpillLimits::default();
+    let session = SessionId(1);
+    let output = "a line of build output\n".repeat(10_000);
 
-let spilled = spill_output(&store, session, "toolu_01", &output, &limits).await?;
-let Some(spilled) = spilled else { panic!("the output is over the limit") };
-assert!(spilled.preview.len() < output.len());
+    let spilled = spill_output(&store, session, "toolu_01", &output, &limits).await?;
+    let Some(spilled) = spilled else {
+        panic!("the output is over the limit")
+    };
+    assert!(spilled.preview.len() < output.len());
 
-let part = read_output(&store, session, &spilled.record.handle, 0, 22, &limits).await?;
-assert!(part.contains("a line of build output"));
-# Ok(())
-# }
+    let part = read_output(&store, session, &spilled.record.handle, 0, 22, &limits).await?;
+    assert!(part.contains("a line of build output"));
+    Ok(())
+}
 ```
 
 ## Features
