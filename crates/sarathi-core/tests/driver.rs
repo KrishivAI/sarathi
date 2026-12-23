@@ -1141,21 +1141,28 @@ async fn a_cancelled_calls_late_pieces_are_not_reported() {
     ];
     let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
     let handle = d.handle();
+    let mut seen = Vec::new();
+    // A task of the caller's that outlived the call still holds its sink, and pushes during the rest of the turn.
+    let late = |model: &Scripted| {
+        let kept = model.0.sinks.lock().unwrap().clone();
+        for sink in &kept {
+            sink.push(0, DeltaKind::Text, "late");
+        }
+        kept.len()
+    };
     let end = d
         .run_turn(user("Go."), &mut |e| {
             if let Event::TurnStarted { .. } = e {
                 handle.send(Op::Interrupt);
             }
+            late(&model);
+            streamed(&mut seen)(e);
         })
         .await
         .unwrap();
     assert_eq!(end.outcome, Outcome::Interrupted);
-    // A task of the caller's that outlived the call still holds its sink.
-    let kept = model.0.sinks.lock().unwrap().clone();
-    for sink in &kept {
-        sink.push(0, DeltaKind::Text, "late");
-    }
-    let mut seen = Vec::new();
+    assert_eq!(late(&model), 1, "the interrupted turn called the model");
+    assert_eq!(seen, Vec::<String>::new());
     d.run_turn(user("Two?"), &mut streamed(&mut seen))
         .await
         .unwrap();

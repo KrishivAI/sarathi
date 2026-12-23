@@ -382,7 +382,7 @@ mod toolbox_tests {
     use super::*;
     use crate::policy::Policy;
     use crate::testutil::block_on;
-    use crate::tool::BoxFuture;
+    use crate::tool::{BoxFuture, Tool, ToolSet};
     use serde_json::json;
 
     /// The shape of a host's own toolbox: one object, mutable state shared by its tools.
@@ -445,12 +445,8 @@ mod toolbox_tests {
     fn a_runner_hands_the_tool_the_context_it_was_given() {
         let mut tools = ToolSet::new();
         tools.add(Context).unwrap();
-        let mut r = ToolRunner::new(
-            Box::new(tools),
-            Gate::new(Policy::default()),
-            Hooks::default(),
-        );
-        let cx = cx();
+        let mut r = ToolRunner::new(tools, Gate::new(Policy::default(), None), Hooks::new());
+        let cx = CallContext::new("c".into());
         cx.stop.fire();
         let out = block_on(r.run(&cx, "context", json!({})));
         assert_eq!(out.text, format!("{:?} true", cx.call));
