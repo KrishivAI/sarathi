@@ -984,3 +984,26 @@ async fn a_steer_sent_before_a_turn_dropped_during_its_compaction_reaches_the_ne
     assert_eq!(end.reply.as_deref(), Some("Red it is."));
     check_log(d.log());
 }
+
+#[tokio::test]
+async fn the_compaction_summary_call_reports_no_pieces() {
+    let replies = vec![
+        said("Hello.", 700),
+        Reply::Streamed(vec!["summary"], body_of(compacted())),
+        said("Second.", 50),
+    ];
+    let (mut d, _, _) =
+        driver_with(profile(Compactor::Server), replies, TestTools::default()).await;
+    d.run_turn(user("Say hello first."), &mut |_| {})
+        .await
+        .unwrap();
+    let mut events = Vec::new();
+    d.run_turn(user("Now the next thing."), &mut sink(&mut events))
+        .await
+        .unwrap();
+    assert_eq!(segment_starts(d.log()).len(), 1, "the call was made");
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Delta { .. })),
+        "{events:#?}"
+    );
+}

@@ -36,7 +36,7 @@ use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received, Send
 use sarathi::protocol::{CallId, ErrorKind, Op, RawJson};
 use sarathi::provider::Endpoint;
 use sarathi::session_log::RequestParts;
-use sarathi::tools::{CallContext, BoxFuture as ToolFuture, Tool, ToolSpec};
+use sarathi::tools::{BoxFuture as ToolFuture, CallContext, Tool, ToolSpec};
 use serde_json::{Value, json};
 ```
 
@@ -59,7 +59,11 @@ impl Tool for WordCount {
         .read_only()
     }
 
-    fn call<'a>(&'a self, input: &'a Value, _: &'a CallContext) -> ToolFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> ToolFuture<'a, Result<String, String>> {
         let out = input
             .get("text")
             .and_then(Value::as_str)

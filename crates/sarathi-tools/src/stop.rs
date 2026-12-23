@@ -47,7 +47,8 @@ impl StopSignal {
         }
     }
 
-    /// Asks the call to stop. Only the one who runs the call fires it: the core on an interrupt, a host in a test.
+    /// Asks the call to stop. Only the one who runs the call fires it: the core on an interrupt, or a host that
+    /// uses `ToolRunner` or tests a tool. A tool that fires its own call's signal only tells itself.
     pub fn fire(&self) {
         self.0.fired.store(true, Ordering::Release);
         self.0.notify.notify_waiters();

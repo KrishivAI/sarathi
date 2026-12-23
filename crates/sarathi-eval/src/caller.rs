@@ -332,7 +332,9 @@ impl<C: ModelCaller> ModelCaller for Scripted<C> {
 mod tests {
     use super::*;
     use sarathi_core::anthropic::{AnthropicCaller, answer};
+    use sarathi_core::driver::DeltaSink;
     use sarathi_log::Slice;
+    use sarathi_protocol::DeltaKind;
     use sarathi_protocol::Seq;
     use sarathi_provider::{Chain, Client, Slot, Target};
 
@@ -359,7 +361,8 @@ mod tests {
         fn prepare(&self, _: &RequestParts<'_>) -> Result<(Vec<u8>, ()), CallFailure> {
             Err(CallFailure::new(ErrorKind::InvalidRequest, "unused"))
         }
-        fn send(&self, (): (), _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
+        fn send(&self, (): (), cx: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
+            cx.deltas.push(0, DeltaKind::Text, "piece");
             let r = lock(&self.0).pop_front();
             Box::pin(async move {
                 r.unwrap_or_else(|| Err(CallFailure::new(ErrorKind::Upstream, "empty")))
@@ -509,6 +512,18 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn a_recording_hands_the_inner_caller_its_context() {
+        let rec = Recording::new(Live(Mutex::new(vec![ok()].into())));
+        let pieces = Arc::new(Mutex::new(Vec::new()));
+        let seen = pieces.clone();
+        let sink = DeltaSink::new(move |d| lock(&seen).push(d.text.to_owned()));
+        rec.send(sent(r#"{"n":1}"#), SendContext::new(sink))
+            .await
+            .unwrap();
+        assert_eq!(*lock(&pieces), ["piece"]);
     }
 
     #[tokio::test]

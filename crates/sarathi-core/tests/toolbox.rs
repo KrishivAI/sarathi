@@ -393,3 +393,66 @@ async fn an_interrupted_turn_reaches_the_tool_that_is_running() {
     assert!(results[0].0.contains("nothing was built"), "{results:?}");
     check_log(d.log());
 }
+
+/// One read that never returns, and says when its future is dropped.
+#[derive(Debug, Clone, Default)]
+struct Stuck {
+    dropped: Arc<Mutex<u32>>,
+}
+
+struct OnDrop(Arc<Mutex<u32>>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+impl Toolbox for Stuck {
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec::new("wait", "waits", json!({"type":"object"})).read_only()]
+    }
+
+    fn call<'a>(
+        &'a mut self,
+        _: &'a str,
+        _: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let guard = OnDrop(self.dropped.clone());
+        Box::pin(async move {
+            let _guard = guard;
+            std::future::pending().await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_read_is_dropped_at_once() {
+    let tool = Stuck::default();
+    let tools = ToolboxTools::new(tool.clone(), Policy::new(Mode::AcceptEdits), Hooks::new());
+    let config = DriverConfig::new(
+        ModelProfile::native(),
+        tools.defs().unwrap(),
+        "You are a test.",
+    )
+    .with_limits(limits(10));
+    let model = Scripted::new(vec![native(None, &[("toolu_1", "wait", "{}")], "tool_use")]);
+    let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
+        .await
+        .unwrap();
+    let handle = d.handle();
+    let started = tokio::time::Instant::now();
+    let end = d
+        .run_turn(user("Wait."), &mut |e| {
+            if let Event::ToolStarted { .. } = e {
+                handle.send(Op::Interrupt);
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(*tool.dropped.lock().unwrap(), 1);
+    check_log(d.log());
+}

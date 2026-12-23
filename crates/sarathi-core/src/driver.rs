@@ -25,7 +25,7 @@ use tokio::time::Instant;
 
 use self::entries::{Held, Start};
 pub use self::seams::{
-    AskByOp, AskContext, AskReply, BoxFuture, CallFailure, DeltaSink, DenyAsks, ModelCaller,
+    AskByOp, AskContext, AskReply, BoxFuture, CallFailure, Delta, DeltaSink, DenyAsks, ModelCaller,
     PermissionHost, Received, SendContext, Spill, Tools,
 };
 use crate::core::{
@@ -661,6 +661,7 @@ where
                         };
                         if let Err(detail) = written {
                             flight = None;
+                            deltas = None;
                             failed = true;
                             abort(core, &mut queue, w.aborted(detail), turn);
                         }
@@ -1066,7 +1067,7 @@ enum Landed {
 /// A sink for one model call, and where the driver reads what was pushed into it.
 fn delta_channel() -> (DeltaSink, mpsc::UnboundedReceiver<Event>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let sink = DeltaSink::new(move |block, kind, text| {
+    let sink = DeltaSink::new(move |Delta { block, kind, text }| {
         // Nobody listens once the call is over.
         let _ = tx.send(Event::Delta {
             block,

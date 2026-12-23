@@ -12,8 +12,8 @@ gate.
 - `src/step.rs`: reading a JSON step, cutting native text and inputs from the answer body, the wordings the model reads.
 - `src/driver.rs`: `Driver` (`new`, `resume`, `run_turn`, `continue_turn`, `handle`), the action loop over one flight
   (a model call or a tool call) and the op channel, the failed-write and dropped-future handling.
-  `src/driver/seams.rs`: `ModelCaller` (with `count_tokens`, default none), `Tools`, `PermissionHost`,
-  `Received`, `CallFailure`, `Spill` (any `SpillStore`, type-erased).
+  `src/driver/seams.rs`: `ModelCaller` (with `count_tokens`, default none), `SendContext`, `DeltaSink`,
+  `Delta`, `Tools`, `PermissionHost`, `AskContext`, `Received`, `CallFailure`, `Spill` (any `SpillStore`, type-erased).
   `src/driver/context.rs`: the context check before a model call (between turns and inside a turn), the compaction
   call, a compaction left open by a restart, the overflow seed, the tool-output spill.
   `src/driver/entries.rs`: records as log entries, the session prefix, a core rebuilt from a log (resume), the

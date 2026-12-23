@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
-    AskContext, BoxFuture, CallFailure, Driver, DriverConfig, Handle, ModelCaller, PermissionHost,
-    Received, SendContext, StopSignal, Tools,
+    AskContext, BoxFuture, CallFailure, DeltaSink, Driver, DriverConfig, Handle, ModelCaller,
+    PermissionHost, Received, SendContext, StopSignal, Tools,
 };
 use sarathi_core::{Effect, Limits, ModelProfile, ToolDef, Verdict};
 use sarathi_log::{
@@ -89,6 +89,10 @@ pub fn message(content: &str, stop: &str) -> String {
 pub struct Script {
     replies: Mutex<VecDeque<Reply>>,
     pub bodies: Mutex<Vec<Vec<u8>>>,
+    /// The sink of every send, kept past the call.
+    pub sinks: Mutex<Vec<DeltaSink>>,
+    /// Sent while the first answer is polled.
+    pub sends: OnceLock<(Handle, Op)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -98,7 +102,7 @@ impl Scripted {
     pub fn new(replies: Vec<Reply>) -> Self {
         Scripted(Arc::new(Script {
             replies: Mutex::new(replies.into()),
-            bodies: Mutex::new(Vec::new()),
+            ..Script::default()
         }))
     }
 
@@ -138,6 +142,7 @@ impl ModelCaller for Scripted {
     fn send(&self, body: Vec<u8>, cx: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         self.0.bodies.lock().unwrap().push(body);
         let reply = self.0.replies.lock().unwrap().pop_front();
+        self.0.sinks.lock().unwrap().push(cx.deltas.clone());
         Box::pin(async move {
             match reply {
                 None => Err(CallFailure::new(ErrorKind::Upstream, "script exhausted")),
@@ -146,6 +151,9 @@ impl ModelCaller for Scripted {
                 Some(Reply::Streamed(pieces, b)) => {
                     for p in pieces {
                         cx.deltas.push(0, DeltaKind::Text, p);
+                    }
+                    if let Some((handle, op)) = self.0.sends.get() {
+                        handle.send(op.clone());
                     }
                     anthropic::answer(&raw(&b))
                 }

@@ -103,24 +103,39 @@ impl CallFailure {
     }
 }
 
+/// One piece of a streamed answer, as a [`DeltaSink`] receives it.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy)]
+pub struct Delta<'a> {
+    /// The content block of the answer the piece belongs to.
+    pub block: u32,
+    /// What the piece is.
+    pub kind: DeltaKind,
+    /// The piece itself.
+    pub text: &'a str,
+}
+
 /// Where [`ModelCaller::send`] puts the pieces of a streamed answer. Cloneable, so a caller can move it into the
 /// task that reads the stream. The default drops them.
 #[derive(Clone, Default)]
 pub struct DeltaSink(Option<Arc<DeltaFn>>);
 
-type DeltaFn = dyn Fn(u32, DeltaKind, &str) + Send + Sync;
+type DeltaFn = dyn Fn(Delta<'_>) + Send + Sync;
 
 impl DeltaSink {
-    /// A sink that hands each piece to `f`, as `(block, kind, text)`.
-    pub fn new(f: impl Fn(u32, DeltaKind, &str) + Send + Sync + 'static) -> Self {
+    /// A sink that hands each piece to `f`.
+    pub fn new(f: impl Fn(Delta<'_>) + Send + Sync + 'static) -> Self {
         DeltaSink(Some(Arc::new(f)))
     }
 
     /// Pushes one piece of the content block `block` of the answer. The pieces are for display: a caller that sends
     /// a request again after a failure may push some twice, and the answer it returns is the one that counts.
+    ///
+    /// The driver drops what is pushed after [`ModelCaller::send`] has returned or after the call was cancelled, and
+    /// it holds the pieces it has not reported yet without a limit.
     pub fn push(&self, block: u32, kind: DeltaKind, text: &str) {
         if let Some(f) = &self.0 {
-            f(block, kind, text);
+            f(Delta { block, kind, text });
         }
     }
 }
@@ -358,7 +373,7 @@ pub enum AskReply {
 
 /// What a [`PermissionHost`] is asked.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct AskContext<'a> {
     /// The call that needs a decision.
     pub call: &'a CallId,

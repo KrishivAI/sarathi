@@ -131,9 +131,11 @@ pub trait Toolbox: Send {
 
     /// Runs one tool. `Err` is an observation, not a run failure. The core runs every call through this.
     ///
-    /// [`CallContext::stop`] fires when the host interrupts the turn. The result of a call that writes is still read
-    /// for a short time after that, so it should return soon and say what it did; a read-only call is dropped at
-    /// once. A tool that ignores the signal runs until then. A toolbox that wraps another one passes `cx` on.
+    /// [`CallContext::stop`] fires when the one who runs the call interrupts it: the core on an interrupted turn, or a
+    /// host that uses [`ToolRunner`](crate::ToolRunner) with a signal it kept. Under the core, the result of a call
+    /// that writes is still read for a short time after that, so it should return soon and say what it did. A
+    /// read-only call is dropped without being polled again: clean up in `Drop`, not on the signal. A toolbox that
+    /// wraps another one passes `cx` on.
     fn call<'a>(
         &'a mut self,
         name: &'a str,
