@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Provider format translation. No IO.
 
+#[cfg(feature = "server")]
+pub mod audio;
 pub mod classify;
 #[cfg(feature = "server")]
 pub mod embeddings;
