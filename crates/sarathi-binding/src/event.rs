@@ -62,11 +62,13 @@ mod tests {
             call: serde_json::from_value::<CallId>(json!("toolu_1")).unwrap(),
             tool: "t".into(),
             input: RawJson::from_text("{\"n\": 12345678901234567890123, \"x\": 1.50}").unwrap(),
+            subject: Some("notes.md".into()),
         };
         let text = event_json(&event).unwrap();
         assert!(
             text.contains("{\"n\": 12345678901234567890123, \"x\": 1.50}"),
             "{text}"
         );
+        assert!(text.contains("\"subject\":\"notes.md\""), "{text}");
     }
 }
