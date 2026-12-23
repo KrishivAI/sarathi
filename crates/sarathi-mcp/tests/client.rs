@@ -11,6 +11,7 @@ use sarathi_mcp::{McpError, McpServer, ServerOptions};
 use sarathi_tools::{CallContext, StopSignal, ToolSet, Toolbox};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 fn tool(name: &str) -> Value {
     json!({
@@ -33,12 +34,16 @@ fn usual_list() -> Value {
 }
 
 /// Answers as a server of the legacy handshake, `listing` to `tools/list`. A call of `hang` is
-/// never answered.
-async fn serve(pipe: DuplexStream, listing: Value) {
+/// never answered. Every method received goes to `seen`.
+async fn serve(pipe: DuplexStream, listing: Value, seen: UnboundedSender<String>) {
     let (read, mut write) = tokio::io::split(pipe);
     let mut lines = BufReader::new(read).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let request: Value = serde_json::from_str(&line).unwrap();
+        if let Some(method) = request["method"].as_str() {
+            // Only some tests listen.
+            let _ = seen.send(method.to_owned());
+        }
         let Some(id) = request.get("id").cloned() else {
             continue;
         };
@@ -74,7 +79,7 @@ async fn serve(pipe: DuplexStream, listing: Value) {
 
 async fn connect_listing(options: ServerOptions, listing: Value) -> Result<McpServer, McpError> {
     let (ours, theirs) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(serve(theirs, listing));
+    tokio::spawn(serve(theirs, listing, unbounded_channel().0));
     McpServer::connect(options, tokio::io::split(ours)).await
 }
 
@@ -225,15 +230,36 @@ fn plain_http_does_not_go_through_a_proxy() {
     );
 }
 
+async fn until_received(seen: &mut UnboundedReceiver<String>, method: &str) {
+    let wait = async { while seen.recv().await.unwrap() != method {} };
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
-async fn a_stopped_call_returns_without_waiting_for_the_server() {
-    let server = connect(ServerOptions::new("db")).await;
+async fn a_stopped_call_returns_and_the_server_is_told_to_cancel() {
+    let (sender, mut seen) = unbounded_channel();
+    let (ours, theirs) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(serve(theirs, usual_list(), sender));
+    let options = ServerOptions::new("db");
+    let server = McpServer::connect(options, tokio::io::split(ours))
+        .await
+        .unwrap();
     let mut set = ToolSet::new();
     server.add_to(&mut set).unwrap();
-    // Far inside the default call timeout: only the stop signal can end this.
-    let stopped = cx().with_stop(StopSignal::fired());
+
+    let stop = StopSignal::new();
+    let running = cx().with_stop(stop.clone());
     let input = json!({});
-    let call = set.call("mcp__db__hang", &input, &stopped);
-    let out = tokio::time::timeout(Duration::from_secs(10), call).await;
-    assert!(out.unwrap().unwrap_err().starts_with("stopped:"));
+    // Fired once the server holds the call: far inside the call timeout, so only the stop ends it.
+    let (out, ()) = tokio::join!(set.call("mcp__db__hang", &input, &running), async {
+        until_received(&mut seen, "tools/call").await;
+        stop.fire();
+    });
+    assert!(out.unwrap_err().contains("effect is unknown"));
+    until_received(&mut seen, "notifications/cancelled").await;
+
+    let out = set.call("mcp__db__hang", &input, &running).await;
+    assert_eq!(out.unwrap_err(), "stopped: the call was not sent");
 }

@@ -63,6 +63,9 @@ impl Tool for McpTool {
                 Value::Null => {}
                 _ => return Err("the input must be a JSON object".to_owned()),
             }
+            if cx.stop.is_stopped() {
+                return Err("stopped: the call was not sent".to_owned());
+            }
             // Dropping the request future tells the server it is cancelled, on a stop or a timeout.
             let request = tokio::time::timeout(self.timeout, self.client.peer().call_tool(params));
             let result = tokio::select! {
