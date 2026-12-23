@@ -1561,7 +1561,8 @@ mod tests {
             input_tokens: Some(20),
             output_tokens: Some(5),
             cache_read_input_tokens: Some(100),
-            cache_write_input_tokens: Some(0),
+            cache_write_input_tokens: None,
+            reasoning_tokens: None,
         };
         let usage = r#""usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":5,"cachedContentTokenCount":100}"#;
         let body = format!(
