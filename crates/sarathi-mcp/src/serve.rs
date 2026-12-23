@@ -29,7 +29,7 @@ pub struct ServeOptions {
     /// The writing tools to serve, by name. A tool that is not read-only and not named here is
     /// neither listed nor callable. Naming it does not allow it: the gate still decides.
     pub writing_tools: Vec<String>,
-    /// Limit for one call, a permission question included.
+    /// Limit for one call, the wait for its turn and a permission question included.
     pub call_timeout: Duration,
     /// Calls that may wait while one runs; the next is refused.
     pub max_waiting: usize,

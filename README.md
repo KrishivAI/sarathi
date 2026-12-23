@@ -7,8 +7,9 @@ session log, completion checks and evals. Sarathi runs agents safely with **your
 It is not a workflow framework and not a model gateway.
 
 > **Status: pre-release.** The run loop, session log, provider clients, tools and permissions, context management and
-> evals work and are tested offline. `sarathi-mcp` (MCP client and server) and `sarathi-skills`
-> (skill and agent definition loaders) are in too. The API is unstable until 1.0. Nothing is published to crates.io yet; see [CHANGELOG.md](CHANGELOG.md) for what 0.1.0 will contain.
+> evals work and are tested offline. `sarathi-mcp` (MCP client and server) and `sarathi-skills` (skill and agent
+> definition loaders) are in too. The API is unstable until 1.0. Nothing is published to crates.io yet; see
+> [CHANGELOG.md](CHANGELOG.md) for what 0.1.0 will contain.
 
 ## Design principles
 
