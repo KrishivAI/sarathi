@@ -332,6 +332,7 @@ mod tests {
             aeo: None,
             access: None,
             freshness: None,
+            translation: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

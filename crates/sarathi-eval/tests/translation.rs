@@ -6,8 +6,14 @@
     reason = "tests over a fixed task"
 )]
 
+use std::collections::BTreeMap;
+
 use sarathi_eval::brief::{Brief, parse_brief_set, write_brief_set};
-use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
+use sarathi_eval::metrics::{Price, PriceTable, Purpose, RunRecord, arm_stats};
+use sarathi_eval::report::{Report, to_markdown};
+use sarathi_eval::runner::{
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, run_one,
+};
 use sarathi_eval::translation::{
     ARTIFACT_BYTES_MAX, NOTES_MAX, Translation, TranslationCheck, TranslationKey,
     TranslationRejection, TranslationScore,
@@ -256,6 +262,58 @@ fn a_number_stays_and_may_take_the_separators_of_the_language() {
     );
 }
 
+/// The brief with `source` as the text of the part `p05`, for which the key has no rules.
+fn with_source(source: &str) -> Brief {
+    let mut b = brief();
+    task_mut(&mut b).parts[4].text = source.to_owned();
+    key_mut(&mut b).parts.remove("p05");
+    b
+}
+
+#[test]
+fn thousands_may_stand_apart_where_the_language_has_a_decimal_comma() {
+    let mut b = with_source("We sold 12 wheels, then 12,000 wheels and 1,234,567.5 spokes.");
+    let sold = |all: &str, spokes: &str| {
+        let text = format!("Wir verkauften 12 Räder, dann {all} Räder und {spokes} Speichen.");
+        with("p05", &text)
+    };
+    for space in [" ", "\u{a0}", "&nbsp;", "&#160;", "\u{2009}", "\u{202f}"] {
+        let all = format!("12{space}000");
+        let spokes = format!("1{space}234{space}567,5");
+        judge(&b, &sold(&all, &spokes)).unwrap();
+    }
+    assert_eq!(
+        breach(&b, &sold("12 001", "1.234.567,5")),
+        "part `p05`: the number 12,000 changed"
+    );
+    assert_eq!(
+        breach(&b, &sold("12 000 000", "1.234.567,5")),
+        "part `p05`: the number 000 changed"
+    );
+    // Two spaces or a word between the groups make two numbers.
+    for apart in ["12  000", "12 und 000"] {
+        assert_eq!(
+            breach(&b, &sold(apart, "1.234.567,5")),
+            "part `p05`: the number 12,000 changed"
+        );
+    }
+    let exact = json!({"exact_numbers": ["12,000"]});
+    let rules = serde_json::from_value(exact).unwrap();
+    key_mut(&mut b).parts.insert("p05".to_owned(), rules);
+    assert_eq!(
+        breach(&b, &sold("12 000", "1.234.567,5")),
+        "part `p05`: the number 12,000 changed"
+    );
+    let mut b = with_source("We sold 12,000 wheels.");
+    let apart = with("p05", "Wir verkauften 12 000 Räder.");
+    judge(&b, &apart).unwrap();
+    task_mut(&mut b).decimal_comma = false;
+    task_mut(&mut b).parts[1].text = "The <strong>Harbour Desk</strong> is open.".to_owned();
+    let mut draft = apart;
+    draft["parts"][1]["text"] = json!("Der <strong>Harbour Desk</strong> ist offen.");
+    assert_eq!(breach(&b, &draft), "part `p05`: the number 12,000 changed");
+}
+
 #[test]
 fn addresses_and_code_stay() {
     let b = brief();
@@ -304,6 +362,40 @@ fn a_name_is_a_word_of_its_own_and_may_take_an_s() {
 }
 
 #[test]
+fn a_name_next_to_a_script_without_spaces_is_a_word_of_its_own() {
+    let mut b = with_source("The booking is free with Pro.");
+    task_mut(&mut b).names.push("Pro".to_owned());
+    for text in [
+        "予約はProで無料です。",
+        "预订使用Pro是免费的。",
+        "예약은 Pro로 무료입니다.",
+        "การจองฟรีด้วยProครับ",
+    ] {
+        judge(&b, &with("p05", text)).unwrap();
+    }
+    for text in [
+        "Die Buchung ist im Protarif kostenlos.",
+        "Бронь с Proтариф.",
+    ] {
+        assert_eq!(
+            breach(&b, &with("p05", text)),
+            "part `p05`: the name Pro is lost"
+        );
+    }
+}
+
+#[test]
+fn a_part_that_may_match_still_needs_words() {
+    let b = brief();
+    judge(&b, &with("p09", "Name")).unwrap();
+    judge(&b, &with("p09", "Bezeichnung")).unwrap();
+    assert_eq!(
+        miss(&b, &with("p09", "–")),
+        TranslationRejection::NotTranslated("p09".to_owned()).to_string()
+    );
+}
+
+#[test]
 fn an_address_is_told_from_the_rest_of_its_tag() {
     let mut b = brief();
     let source = r#"Read <a title="/shop" href="/shop">the page of the shop</a>."#;
@@ -337,9 +429,18 @@ fn code_with_a_class_is_code() {
 }
 
 #[test]
-fn a_character_written_as_a_number_is_no_number() {
+fn a_character_written_as_a_number_counts_as_the_character() {
     let b = brief();
-    judge(&b, &with("p01", "So geht&#39;s: ein Rad &#x31;reparieren")).unwrap();
+    judge(&b, &with("p01", "So geht&#39;s: ein Rad reparieren")).unwrap();
+    for one in ["&#x31;", "&#X31;", "&#49;"] {
+        assert_eq!(
+            breach(&b, &with("p01", &format!("ein Rad {one}reparieren"))),
+            "part `p01`: the number 1 changed"
+        );
+    }
+    let price =
+        "Der <strong>Harbour Desk</strong> kostet 1.23&#52;,5 Euro und ist bis 18:30 geöffnet.";
+    judge(&b, &with("p02", price)).unwrap();
     assert_eq!(
         breach(&b, &with("p01", "So reparierst du ein Rad &#39")),
         "part `p01`: the number 39 changed"
@@ -476,6 +577,82 @@ fn nine_parts_in_ten_are_the_floor() {
     assert!(!score(0, 0).floor_met());
     let none = TranslationCheck.score(&brief(), None).unwrap();
     assert_eq!((none.parts, none.right), (10, 0));
+}
+
+/// A harness that gives one artifact for each run and fails the run without one.
+struct Scripted(Vec<Option<String>>);
+
+impl Harness for Scripted {
+    fn run(&self, _: &Brief, _: &str, run: u32) -> Result<HarnessOutput, HarnessError> {
+        match &self.0[usize::try_from(run).unwrap()] {
+            Some(artifact) => Ok(HarnessOutput {
+                artifact: artifact.clone(),
+                ..HarnessOutput::default()
+            }),
+            None => Err(HarnessError::after("cut off", HarnessOutput::default())),
+        }
+    }
+}
+
+#[test]
+fn the_report_adds_up_the_scores_of_every_run_of_the_arm() {
+    let b = brief();
+    let harness = Scripted(vec![
+        Some(right().to_string()),
+        Some(with("p09", "–").to_string()),
+        Some("no JSON".into()),
+        None,
+    ]);
+    let arm = Arm {
+        name: "new.strong".into(),
+        slot: "strong".into(),
+        model: "m".into(),
+        harness: &harness,
+    };
+    let runs: Vec<RunRecord> = (0..4)
+        .map(|n| run_one(&b, &arm, &TranslationCheck, n, Purpose::Measure))
+        .collect();
+    let of = |right| Some(TranslationScore { parts: 10, right });
+    assert_eq!(
+        runs.iter().map(|r| r.translation).collect::<Vec<_>>(),
+        [of(10), of(9), of(0), of(0)]
+    );
+    let written = serde_json::to_string(&runs[1]).unwrap();
+    assert_eq!(
+        serde_json::from_str::<RunRecord>(&written).unwrap(),
+        runs[1]
+    );
+    let price = Price {
+        input: 0,
+        output: 0,
+        cached_input: 0,
+        cache_write: None,
+    };
+    let prices = PriceTable {
+        models: BTreeMap::from([("m".into(), price)]),
+    };
+    let stats = arm_stats("new.strong", &runs, &prices).unwrap();
+    // A failed run and an unreadable artifact count against the arm.
+    assert_eq!(
+        stats.translation,
+        Some(TranslationScore {
+            parts: 40,
+            right: 19
+        })
+    );
+    let report = Report {
+        date: "2026-12-23".into(),
+        arms: vec![stats],
+        categories: Vec::new(),
+        prices,
+        kill_line: None,
+        stopped: Vec::new(),
+        short: Vec::new(),
+        deviations: 0,
+    };
+    let text = to_markdown(&report);
+    let line = "- new.strong translated parts: 19 of 40 right (47.5%); floor 90%: not met\n";
+    assert!(text.contains(line), "{text}");
 }
 
 #[test]

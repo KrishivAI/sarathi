@@ -367,7 +367,7 @@ impl Admin {
                 &[]
             }
             RightAnswer::Refuse(why) => {
-                if why.trim().is_empty() {
+                if words(why).is_empty() {
                     return Err("the refusal has no reason".to_owned());
                 }
                 &[]

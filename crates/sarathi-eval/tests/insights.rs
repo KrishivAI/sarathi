@@ -338,14 +338,20 @@ fn a_number_in_the_text_only_is_a_breach() {
     let held = full["findings"][0]["numbers"][0]["value"].as_f64().unwrap();
     let mut note = full.clone();
     note["text"] = json!(format!("{text} It says {held}views."));
-    assert!(judge(&b, &note).unwrap().passes());
+    let trends = task(&b).trends.len();
+    let perfect = InsightsScore {
+        planted: trends,
+        right: trends,
+        ..InsightsScore::default()
+    };
+    assert_eq!(judge(&b, &note), Ok(perfect));
     // Names with digits and dates inside the history are no numbers.
     let mut note = full;
     note["text"] = json!(format!(
         "{text} See /post/top-10-loaves, the 2nd of the 7-day list, a 50-view day, 50/day and seed-2.example, {}.",
         task(&b).today
     ));
-    assert!(judge(&b, &note).unwrap().passes());
+    assert_eq!(judge(&b, &note), Ok(perfect));
 }
 
 #[test]

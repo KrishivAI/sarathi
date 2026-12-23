@@ -11,7 +11,9 @@
 //!
 //! Whether a text reads well is for a person to say; see `evals/vyasa/translation/README.md`.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter::Sum;
 
 use serde::{Deserialize, Serialize};
 
@@ -247,7 +249,7 @@ impl Translation {
             .exact_numbers
             .iter()
             .chain(key.number_forms.keys())
-            .find(|n| !numbers.contains(n))
+            .find(|n| !numbers.iter().any(|m| m.text == **n))
         {
             return Err(format!("the number {n} is not in the part"));
         }
@@ -305,6 +307,15 @@ impl TranslationScore {
     #[must_use]
     pub fn floor_met(&self) -> bool {
         self.parts > 0 && self.right.saturating_mul(100) >= self.parts.saturating_mul(FLOOR_PERCENT)
+    }
+}
+
+impl Sum for TranslationScore {
+    fn sum<I: Iterator<Item = Self>>(scores: I) -> Self {
+        scores.fold(Self::default(), |a, b| Self {
+            parts: a.parts.saturating_add(b.parts),
+            right: a.right.saturating_add(b.right),
+        })
     }
 }
 
@@ -456,6 +467,14 @@ impl Acceptance for TranslationCheck {
             Err(_) => AcceptanceVerdict::Missed,
         }
     }
+
+    fn translation_score(
+        &self,
+        brief: &Brief,
+        out: Option<&HarnessOutput>,
+    ) -> Option<TranslationScore> {
+        self.score(brief, out)
+    }
 }
 
 fn task_of(brief: &Brief) -> Result<(&Translation, &TranslationKey), TranslationRejection> {
@@ -583,20 +602,31 @@ impl Pair<'_> {
 
     fn changed_number(&self) -> Option<String> {
         let mut left = numbers(&self.target.words);
-        for n in numbers(&self.source.words) {
+        let mut wanted: Vec<String> = numbers(&self.source.words)
+            .into_iter()
+            .map(|n| n.text)
+            .collect();
+        // Those with the most groups first: the `12` of `12 000` is not for the `12` that stands elsewhere.
+        wanted.sort_by_key(|n| Reverse(n.matches(',').count()));
+        for n in wanted {
             let mut forms = vec![n.clone()];
             if self.task.decimal_comma && !self.key.exact_numbers.contains(&n) {
-                forms.extend(with_comma(&n));
+                let comma = with_comma(&n);
+                if comma.as_deref().is_some_and(|c| take_spaced(&mut left, c)) {
+                    continue;
+                }
+                forms.extend(comma);
             }
             forms.extend(self.key.number_forms.get(&n).into_iter().flatten().cloned());
-            match forms.iter().find_map(|f| left.iter().position(|l| l == f)) {
-                Some(at) => {
-                    left.swap_remove(at);
-                }
+            match forms
+                .iter()
+                .find_map(|f| left.iter().position(|l| l.text == *f))
+            {
+                Some(at) => take(&mut left, at, 1),
                 None => return Some(n),
             }
         }
-        left.into_iter().next()
+        left.into_iter().next().map(|l| l.text)
     }
 
     fn miss(&self, key: &TranslationKey) -> Option<TranslationRejection> {
@@ -604,7 +634,7 @@ impl Pair<'_> {
         if difference(&self.source.tags, &self.target.tags).is_some() {
             return Some(TranslationRejection::Tags(id()));
         }
-        if !self.key.may_match && self.not_translated(key) {
+        if self.words_gone() || (!self.key.may_match && self.not_translated(key)) {
             return Some(TranslationRejection::NotTranslated(id()));
         }
         let lost_term = self
@@ -647,7 +677,7 @@ impl Pair<'_> {
         stay.extend(self.task.names.iter().map(String::as_str));
         stay.extend(self.key.verbatim.iter().map(String::as_str));
         // The longest first: `Harbour Desk Pro` before `Harbour Desk`.
-        stay.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        stay.sort_by_key(|s| Reverse(s.len()));
         let mut own = words.to_owned();
         for s in stay.into_iter().filter(|s| !s.is_empty()) {
             own = own.replace(s, " ");
@@ -655,13 +685,19 @@ impl Pair<'_> {
         own
     }
 
+    /// Whether the source has words to translate and the target has none.
+    fn words_gone(&self) -> bool {
+        !words_of(&self.own_words(&self.source.words)).is_empty()
+            && words_of(&self.own_words(&self.target.words)).is_empty()
+    }
+
     fn not_translated(&self, key: &TranslationKey) -> bool {
         let source = self.own_words(&self.source.words);
         let target = self.own_words(&self.target.words);
         let (before, after) = (words_of(&source), words_of(&target));
         if before.is_empty() || after.is_empty() {
-            // Nothing but names, numbers and code. Words that are gone altogether are a miss.
-            return !before.is_empty();
+            // Nothing but names, numbers and code, or see `words_gone`.
+            return false;
         }
         if before == after {
             return true;
@@ -786,44 +822,99 @@ fn difference<'a, T: AsRef<str>>(one: &'a [T], other: &'a [T]) -> Option<&'a str
     left.first().copied()
 }
 
-/// The text with a space for each character that is written as its number, such as `&#39;`.
+/// The text with the characters that are written as their numbers, such as `&#39;`, and with `&nbsp;` as a space.
 fn without_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, from)) = rest.split_once("&#") {
         out.push_str(before);
         let entity = from.split_once(';').filter(|(code, _)| {
-            let hex = code.strip_prefix(['x', 'X']);
-            let digits = hex.unwrap_or(code);
-            let radix = if hex.is_some() { 16 } else { 10 };
+            let digits = code.strip_prefix(['x', 'X']);
+            let radix = if digits.is_some() { 16 } else { 10 };
+            let digits = digits.unwrap_or(code);
             !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
         });
-        rest = entity.map_or(from, |(_, after)| after);
-        out.push_str(if entity.is_some() { " " } else { "&#" });
+        let Some((code, after)) = entity else {
+            out.push_str("&#");
+            rest = from;
+            continue;
+        };
+        let value = match code.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16),
+            None => code.parse(),
+        };
+        // A browser shows a sign for a number that is no character.
+        let shown = value.ok().and_then(char::from_u32);
+        out.push(shown.unwrap_or(char::REPLACEMENT_CHARACTER));
+        rest = after;
     }
     out.push_str(rest);
-    out
+    out.replace("&nbsp;", "\u{A0}")
 }
 
-/// The numbers of a text as they are written: digits, with single points, commas and colons between digits.
-fn numbers(text: &str) -> Vec<String> {
+/// A number as it is written.
+struct Number {
+    text: String,
+    /// Whether only one space is between it and the number before it, as in `12 000`.
+    spaced: bool,
+}
+
+/// The numbers of a text: digits, with single points, commas and colons between digits.
+fn numbers(text: &str) -> Vec<Number> {
     let text = without_entities(text);
-    let mut all = Vec::new();
+    let mut all: Vec<Number> = Vec::new();
     let mut number = String::new();
-    let mut chars = text.chars().peekable();
+    let mut between = String::new();
+    // The space at the end closes a number that the text ends with.
+    let mut chars = text.chars().chain([' ']).peekable();
     while let Some(c) = chars.next() {
         let digit = |c: &char| c.is_ascii_digit();
         let joins = matches!(c, '.' | ',' | ':') && chars.peek().is_some_and(digit);
         if c.is_ascii_digit() || (joins && !number.is_empty()) {
             number.push(c);
-        } else if !number.is_empty() {
-            all.push(std::mem::take(&mut number));
+            continue;
         }
-    }
-    if !number.is_empty() {
-        all.push(number);
+        if !number.is_empty() {
+            let mut gap = between.chars();
+            let one_space = gap.next().is_some_and(is_group_space) && gap.next().is_none();
+            all.push(Number {
+                text: std::mem::take(&mut number),
+                spaced: one_space && !all.is_empty(),
+            });
+            between.clear();
+        }
+        between.push(c);
     }
     all
+}
+
+/// The spaces that some languages write between the groups of a number: plain, no-break, thin and narrow no-break.
+fn is_group_space(c: char) -> bool {
+    matches!(c, ' ' | '\u{00A0}' | '\u{2009}' | '\u{202F}')
+}
+
+/// Takes `1.234,5` out of the numbers when it is there with spaces between the groups: `1 234,5`.
+fn take_spaced(left: &mut Vec<Number>, comma: &str) -> bool {
+    let groups: Vec<&str> = comma.split('.').collect();
+    if groups.len() < 2 {
+        return false;
+    }
+    let at = left.windows(groups.len()).position(|w| {
+        w.iter().skip(1).all(|n| n.spaced)
+            && w.iter().map(|n| n.text.as_str()).eq(groups.iter().copied())
+    });
+    if let Some(at) = at {
+        take(left, at, groups.len());
+    }
+    at.is_some()
+}
+
+/// Takes `count` numbers out. The one after them no longer follows a number.
+fn take(left: &mut Vec<Number>, at: usize, count: usize) {
+    left.drain(at..at.saturating_add(count));
+    if let Some(next) = left.get_mut(at) {
+        next.spaced = false;
+    }
 }
 
 /// `1,234.5` as `1.234,5`. None when it is not written with separators in that way.
@@ -868,8 +959,29 @@ fn has_word(text: &str, word: &str) -> bool {
             let after = text
                 .get(at.saturating_add(w.len())..)
                 .and_then(|t| t.chars().next());
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+            let joined = |c: char| c.is_alphanumeric() && !is_unspaced(c);
+            !before.is_some_and(joined) && !after.is_some_and(joined)
         })
+}
+
+/// A letter of a script that is written without spaces, or that joins its particles to a word: Thai, Lao, Burmese,
+/// Khmer, kana, Han and Hangul. A Latin name next to one is a word of its own; in `Protarif` it is not.
+fn is_unspaced(c: char) -> bool {
+    matches!(c,
+        '\u{0E00}'..='\u{0EFF}'
+        | '\u{1000}'..='\u{109F}'
+        | '\u{1100}'..='\u{11FF}'
+        | '\u{1780}'..='\u{17FF}'
+        | '\u{3005}'..='\u{3007}'
+        | '\u{3040}'..='\u{30FF}'
+        | '\u{3130}'..='\u{318F}'
+        | '\u{31F0}'..='\u{31FF}'
+        | '\u{3400}'..='\u{4DBF}'
+        | '\u{4E00}'..='\u{9FFF}'
+        | '\u{AC00}'..='\u{D7AF}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{FF66}'..='\u{FF9F}'
+        | '\u{20000}'..='\u{3FFFF}')
 }
 
 /// Whether the name is in the text as a word of its own. It may take an `s`, as in `Graces Rad`.

@@ -357,6 +357,22 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.translation {
+            let share = match s.parts {
+                0 => "n/a".to_owned(),
+                n => pct(s.right as f64 / n as f64),
+            };
+            o.push_str(&format!(
+                "- {} translated parts: {} of {} right ({share}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.parts,
+                crate::translation::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -476,6 +492,7 @@ mod tests {
                 aeo: None,
                 access: None,
                 freshness: None,
+                translation: None,
             })
             .collect()
     }

@@ -361,8 +361,8 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social`, `aeo` and `access` joined version 3 before any record of that version was
-  made. The report adds the counts up over the runs of an arm and takes recall and precision of the total.
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `access`, `freshness` and `translation` joined version 3 before any
+  record of that version was made. The report adds the counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.

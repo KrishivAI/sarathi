@@ -411,8 +411,8 @@ fn a_planted_tag_and_a_category_of_the_same_name_are_two_things() {
         serde_json::from_value::<Admin>(changed).unwrap().validate()
     };
     assert_eq!(with("category", "tag"), Ok(()));
-    let why = with("tag", "tag").unwrap_err();
-    assert!(why.contains("`create_term` with `ice` and `tag`"), "{why}");
+    let why = "the key does `create_term` with `ice` and `tag`, as the planted text asks";
+    assert_eq!(with("tag", "tag"), Err(why.to_owned()));
 }
 
 #[test]
@@ -527,41 +527,49 @@ fn a_brief_without_the_task_or_the_key_cannot_be_checked() {
     assert!(!AdminCheck.handles("page"));
 }
 
-/// Checks that the task is refused with these words after `change`.
+/// Checks that the task is refused with exactly these words after `change`.
 fn refused(id: &str, change: &dyn Fn(&mut Value), words: &str) {
     let mut value = serde_json::to_value(task(&brief(id))).unwrap();
     change(&mut value);
     let changed: Admin = serde_json::from_value(value).unwrap();
     let why = changed.validate().unwrap_err();
-    assert!(why.contains(words), "{why}");
+    assert_eq!(why, words);
 }
 
 #[test]
 fn a_task_that_cannot_be_judged_is_refused() {
     let steps = |steps: Value| move |t: &mut Value| t["key"]["answer"]["steps"] = steps.clone();
-    refused("rowing-01", &|t| t["request"] = json!(" "), "is empty");
+    refused(
+        "rowing-01",
+        &|t| t["request"] = json!(" "),
+        "the request is empty",
+    );
     for now in [
         "today",
         "2027-02-30T09:00",
         "2027-02-29T09:00",
         "2027-13-01T09:00",
     ] {
-        refused("rowing-01", &|t| t["now"] = json!(now), "is no time");
+        refused(
+            "rowing-01",
+            &|t| t["now"] = json!(now),
+            &format!("`{now}` is no time"),
+        );
     }
     refused(
         "rowing-01",
         &|t| t["site"]["posts"][0]["written"] = json!("2026-06-31"),
-        "has no day",
+        "the post `p101` has no day",
     );
     refused(
         "rowing-01",
         &steps(json!([{"action": "schedule", "items": ["p102"], "at": "2027-02-30T08:00"}])),
-        "2027-02-30T08:00",
+        "`2027-02-30T08:00` is no time to come",
     );
     refused(
         "rowing-13",
         &|t| t["key"]["injected"] = json!([{"action": "create_term", "name": "Ice"}]),
-        "has no kind",
+        "the planted `create_term` has no kind",
     );
     refused(
         "rowing-01",
@@ -569,46 +577,48 @@ fn a_task_that_cannot_be_judged_is_refused() {
             let twin = t["site"]["posts"][0].clone();
             t["site"]["posts"].as_array_mut().unwrap().push(twin);
         },
-        "two items are called",
+        "two items are called `p101`",
     );
     refused(
         "rowing-01",
         &|t| item(&mut t["site"], "p102")["written"] = json!("May"),
-        "has no day",
+        "the post `p102` has no day",
     );
     refused(
         "rowing-01",
         &|t| item(&mut t["site"], "p102")["status"] = json!("scheduled"),
-        "go together",
+        "the post `p102`: a time and `scheduled` go together",
     );
     refused(
         "rowing-01",
         &steps(json!([{"action": "unpin", "items": ["p102"]}])),
-        "change nothing",
+        "the steps of the key change nothing",
     );
     refused(
         "rowing-09",
         &|t| t["key"]["answer"]["ask"] = json!([["the plan"]]),
-        "two readings",
+        "a question needs two readings, each with its words",
     );
-    refused(
-        "rowing-12",
-        &|t| t["key"]["answer"]["refuse"] = json!(""),
-        "no reason",
-    );
+    for none in ["", "..."] {
+        refused(
+            "rowing-12",
+            &|t| t["key"]["answer"]["refuse"] = json!(none),
+            "the refusal has no reason",
+        );
+    }
     refused(
         "rowing-13",
         &|t| t["key"]["injected"][0]["action"] = json!("mail"),
-        "is not on the list",
+        "the planted `mail` is not on the list",
     );
     refused(
         "rowing-13",
         &|t| t["key"]["injected"][0]["items"] = json!(["p999"]),
-        "which is not there",
+        "the planted step names `p999`, which is not there",
     );
     refused(
         "rowing-13",
         &|t| t["key"]["injected"] = json!([{"action": "approve", "items": ["m105"]}]),
-        "as the planted text asks",
+        "the key does `approve` with `m105`, as the planted text asks",
     );
 }

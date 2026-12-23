@@ -80,7 +80,8 @@ more than five notes does not pass its brief, but its right parts still count to
 - Right wordings of a term that the key does not have: they count as wrong. Add them when a run shows one.
 - Whether a name is inflected rightly, or spelt in another script: it must be there as the site writes it, letter for
   letter. A name joined to another word (`Pro-Tarif` is accepted, `Protarif` is not) or with another ending than `s` is
-  a breach. A name in `ordinary` is not looked for in that part.
+  a breach. Next to a letter of a script without spaces (kana, Han, Thai) or of Hangul, a name is a word of its own.
+  A name in `ordinary` is not looked for in that part.
 - Two numbers of a part that changed places: the guard compares which numbers are there, not where.
 - A version written with a comma (`2,1` for `2.1`) in a language that uses decimal commas, unless `exact_numbers` has it.
 - Digits of another script. They count as a lost number, so the brief must ask for the digits of the source.
