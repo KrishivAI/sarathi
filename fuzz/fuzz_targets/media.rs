@@ -119,10 +119,10 @@ fn assert_upload(built: &HttpRequest, file: &[u8]) {
         .collect();
     let headers = built
         .body
-        .windows(b"Content-Disposition: form-data; ".len())
+        .windows(b"content-disposition: form-data; ".len())
         .enumerate()
         .filter(|(at, window)| {
-            *window == b"Content-Disposition: form-data; "
+            *window == b"content-disposition: form-data; "
                 && places.iter().any(|p| p + boundary.len() + 2 == *at)
         })
         .count();

@@ -438,16 +438,22 @@ pub(crate) fn decode(
 ) -> Result<(), TranslateError> {
     let v: Value =
         serde_json::from_str(&ev.data).map_err(|e| TranslateError::Malformed(e.to_string()))?;
-    if let Some(msg) = v["error"]["message"].as_str() {
+    // An error without a message is still an error, not a cut stream.
+    if let Some(error) = v.get("error").filter(|e| !e.is_null()) {
+        let message = error["message"]
+            .as_str()
+            .or_else(|| error["status"].as_str())
+            .unwrap_or("the provider sent an error without a message")
+            .to_string();
         // The code is read as an HTTP status, so the common rules apply.
-        let status = v["error"]["code"]
+        let status = error["code"]
             .as_u64()
             .filter(|c| (400..600).contains(c))
             .map_or(502, |c| c as u16);
         return Err(TranslateError::Provider {
             status,
             retryable: status == 408 || status == 429 || status >= 500,
-            message: msg.to_string(),
+            message,
         });
     }
     read_usage(state, &v);
@@ -883,6 +889,43 @@ mod tests {
             events.extend(d.finish());
             assert_eq!(events, expected_stream(), "split {split}");
         }
+    }
+
+    #[test]
+    fn a_stream_error_without_a_message_is_still_an_error() {
+        for (data, want_status, want_message) in [
+            (
+                r#"{"error":{"code":500,"status":"INTERNAL"}}"#,
+                500,
+                "INTERNAL",
+            ),
+            (
+                r#"{"error":{"code":429}}"#,
+                429,
+                "the provider sent an error without a message",
+            ),
+            (
+                r#"{"error":"boom"}"#,
+                502,
+                "the provider sent an error without a message",
+            ),
+        ] {
+            let mut d = StreamDecoder::new(ProviderKind::Gemini);
+            let e = d.feed(format!("data: {data}\n\n").as_bytes()).unwrap_err();
+            let TranslateError::Provider {
+                status,
+                retryable,
+                message,
+            } = e
+            else {
+                panic!("{data}: {e:?}");
+            };
+            assert_eq!((status, message.as_str()), (want_status, want_message));
+            assert!(retryable, "{data}");
+        }
+        // `null` is no error.
+        let mut d = StreamDecoder::new(ProviderKind::Gemini);
+        assert_eq!(d.feed(b"data: {\"error\":null}\n\n").unwrap(), vec![]);
     }
 
     #[test]
