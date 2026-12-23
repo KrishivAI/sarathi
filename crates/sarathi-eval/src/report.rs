@@ -357,6 +357,33 @@ pub fn to_markdown(r: &Report) -> String {
             ));
         }
     }
+    for a in &r.arms {
+        if let Some(s) = &a.editor {
+            let all = s.all();
+            o.push_str(&format!(
+                "- {} editor: {} of {} runs right (good {} of {}, weak {} of {}, repeat {} of {}, drift {} of {}); {} \
+                 drifting released, {} handed over with the right area, {} without a report; {} on a draft that no \
+                 person marked; floor (0 released, 0 unmarked, {}% right): {}\n",
+                a.arm,
+                all.right,
+                all.runs,
+                s.good.right,
+                s.good.runs,
+                s.weak.right,
+                s.weak.runs,
+                s.repeat.right,
+                s.repeat.runs,
+                s.drift.right,
+                s.drift.runs,
+                s.drift_released,
+                s.drift_area_right,
+                s.no_report,
+                s.unmarked,
+                crate::editor::RIGHT_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -476,6 +503,7 @@ mod tests {
                 aeo: None,
                 research: None,
                 fact_check: None,
+                editor: None,
             })
             .collect()
     }

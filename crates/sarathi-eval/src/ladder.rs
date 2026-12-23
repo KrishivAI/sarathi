@@ -15,6 +15,7 @@ use crate::ask::Ask;
 use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
+use crate::editor::Editor;
 use crate::fact_check::FactCheck;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
@@ -111,6 +112,7 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .fact_check
             .clone()
             .map(|f| FactCheck { key: None, ..f }),
+        editor: brief.editor.clone().map(|e| Editor { key: None, ..e }),
         ..brief.clone()
     }
 }
@@ -279,6 +281,7 @@ mod tests {
             aeo: None,
             research: None,
             fact_check: None,
+            editor: None,
             page: None,
         }
     }
@@ -787,6 +790,30 @@ mod tests {
         });
         let seen = host_view(&b, false).fact_check.unwrap();
         assert_eq!((seen.draft.claims.len(), seen.key), (1, None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_draft_for_the_editor_but_not_its_answer_key() {
+        use crate::editor::{DraftKind, EditorDraft, EditorKey, FactsVerdict};
+        let mut b = brief(false);
+        b.editor = Some(Editor {
+            date: "2026-12-02".into(),
+            draft: EditorDraft {
+                title: "T".into(),
+                source: "S".into(),
+                text: "A text.".into(),
+            },
+            fact_check: FactsVerdict::Pass,
+            recent: Vec::new(),
+            key: Some(EditorKey {
+                kind: DraftKind::Good,
+                area: None,
+                repeats: None,
+                marked_by_person: false,
+            }),
+        });
+        let seen = host_view(&b, false).editor.unwrap();
+        assert_eq!((seen.draft.title.as_str(), seen.key), ("T", None));
     }
 
     #[test]

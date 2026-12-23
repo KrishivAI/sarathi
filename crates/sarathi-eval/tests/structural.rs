@@ -48,6 +48,7 @@ fn brief(no_change_ok: bool) -> Brief {
         aeo: None,
         research: None,
         fact_check: None,
+        editor: None,
         page: None,
     }
 }

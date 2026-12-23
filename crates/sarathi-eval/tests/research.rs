@@ -522,7 +522,7 @@ fn a_key_that_does_not_fit_its_pages_is_refused() {
 fn an_older_set_version_refuses_research() {
     let text = write_brief_set(&set()).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), set());
-    let old = text.replacen("\"sarathi_brief_set\":18", "\"sarathi_brief_set\":15", 1);
+    let old = text.replacen("\"sarathi_brief_set\":23", "\"sarathi_brief_set\":15", 1);
     let err = parse_brief_set(&old).unwrap_err().to_string();
     assert!(err.contains("version 17"), "{err}");
     // A set without the task reads at the version before it.

@@ -11,6 +11,7 @@ pub mod caller;
 pub mod cassette;
 pub mod config;
 pub mod docs_sync;
+pub mod editor;
 pub mod expect;
 pub mod fact_check;
 pub mod insights;

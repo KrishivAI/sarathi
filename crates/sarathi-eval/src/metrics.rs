@@ -10,6 +10,7 @@ use crate::aeo::AeoScore;
 use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
+use crate::editor::EditorScore;
 use crate::fact_check::FactCheckScore;
 use crate::insights::InsightsScore;
 use crate::research::ResearchScore;
@@ -36,8 +37,8 @@ pub struct TokenUsage {
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
-/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::research`] and [`RunRecord::fact_check`] joined version 3
-/// before any record of it was made.
+/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::research`], [`RunRecord::fact_check`] and
+/// [`RunRecord::editor`] joined version 3 before any record of it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -157,6 +158,10 @@ pub struct RunRecord {
     /// no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact_check: Option<FactCheckScore>,
+    /// Whether the newsroom editor decided right ([`crate::runner::Acceptance::editor_score`]). Absent for a brief that
+    /// is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorScore>,
 }
 
 impl RunRecord {
@@ -346,6 +351,10 @@ pub struct ArmStats {
     /// out of a report without such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact_check: Option<FactCheckScore>,
+    /// The arm's decisions as newsroom editor, added up over all runs; the floor holds for the total. Left out of a
+    /// report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -541,6 +550,10 @@ pub fn arm_stats(
                     .reduce(FactCheckScore::worst)
             })
             .reduce(|a, b| [a, b].into_iter().sum()),
+        editor: own
+            .iter()
+            .filter_map(|r| r.editor)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -598,6 +611,7 @@ mod tests {
             aeo: None,
             research: None,
             fact_check: None,
+            editor: None,
         }
     }
 

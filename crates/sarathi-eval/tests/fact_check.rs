@@ -228,7 +228,7 @@ fn a_set_of_the_version_before_reads_but_holds_no_fact_check() {
     plain.fact_check = None;
     plain.acceptance = "human".into();
     let text = write_brief_set(&[plain]).unwrap();
-    let text = text.replacen("\"sarathi_brief_set\":18", "\"sarathi_brief_set\":17", 1);
+    let text = text.replacen("\"sarathi_brief_set\":23", "\"sarathi_brief_set\":17", 1);
     assert_eq!(parse_brief_set(&text).unwrap().len(), 1);
 }
 

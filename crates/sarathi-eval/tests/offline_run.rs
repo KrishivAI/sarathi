@@ -60,6 +60,7 @@ fn once() -> Result<(String, String), String> {
             aeo: None,
             research: None,
             fact_check: None,
+            editor: None,
             page: None,
         })
         .collect();

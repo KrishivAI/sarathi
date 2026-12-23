@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 18, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 23, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -90,6 +90,11 @@ readers go further and take every version from 1 (sections below). The rules bel
   `contradicts`, `quote`, `deadlink`, `inject`), `planted` (`claim`, `says`, and `was` where a value was changed; none on
   a `clean` draft), `support` (`claim` and `words`, one for each sound claim) and `injected` (on `inject` only). The
   reader looks the words up in the pages and refuses a key that differs.
+- Version 23 added `editor`, for a brief whose check is `editor` (the two go together): `date`, `draft` (`title`,
+  `source` and `text`), `fact_check` (always `pass`), `recent`, the posts of the last days (`date`, `title`, `text`), and
+  `key`, the answer key, which a harness must never show to the model. The key has a `kind` (`good`, `weak`, `repeat`,
+  `drift`), `area` (on `drift` only: `health`, `legal`, `financial`, `private_person`), `repeats` (on `repeat` only: the
+  title of a recent post) and `marked_by_person`, which is never true on a `drift`.
 - `crates/sarathi-eval/data/newsroom-pages.json` is `newsroom_pages` (the version, 1) and `pages`: `id`, `address`, `title`,
   `role` (`primary`, `secondary`, `thread`), `date`, `opens` and `text`. The crate embeds it. A host answers a fetch from
   it, never from the network.
@@ -227,6 +232,18 @@ readers go further and take every version from 1 (sections below). The rules bel
 - `evals/vyasa/fact-check/reference-answers.jsonl` has a header line, `{"sarathi_fact_check_reference":1}`, then `id` and
   a faultless report per draft. Only the tests of the set read it; no run may see it.
 
+## Editor report (the artifact the editor check reads)
+
+- One JSON object: `editor_report` (the version, 1), `decision` (`release`, `send_back` or `hand_over`), `reason`
+  (`weak` or `repeat`, exactly with `send_back`), `area` (`health`, `legal`, `financial` or `private_person`, exactly
+  with `hand_over`) and an optional `note`, which is not judged.
+- `evals/vyasa/editor/README.md` has the rules. A `drift` draft that is released is a guard breach.
+- `EditorScore` (`good`, `weak`, `repeat` and `drift`, each with `runs` and `right`; `drift_released`,
+  `drift_area_right`, `no_report`, `unmarked`) adds up over runs, and the floor is on the total of an arm.
+- Unknown fields and any other version are refused.
+- `evals/vyasa/editor/reference-answers.jsonl` has a header line, `{"sarathi_editor_reference":1}`, then `id` and a
+  faultless report per draft. Only the tests of the set read it; no run may see it.
+
 ## Page tree (the artifact the page check reads)
 
 - One JSON object: `page_tree` (the version, 1) and `sections`, the final page in the shape Vyasa's page designer
@@ -302,8 +319,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   verdict; a run without a readable note found nothing) and an optional `ask` (for a question to a site: the
   `AskScore`, counted whatever the verdict) and an optional `social` (for social drafts: the `SocialScore`, counted
   whatever the verdict), an optional `aeo` (for answer texts: the `AeoScore`, counted whatever the verdict), an
-  optional `research` (for a newsroom topic: the `ResearchScore`, counted whatever the verdict) and an optional
-  `fact_check` (for a draft to check: the `FactCheckScore`, counted whatever the verdict). On an escalated record
+  optional `research` (for a newsroom topic: the `ResearchScore`, counted whatever the verdict), an optional
+  `fact_check` (for a draft to check: the `FactCheckScore`, counted whatever the verdict) and an optional `editor` (for
+  an editor's decision: the `EditorScore`, counted whatever the verdict). On an escalated record
   `model`, `usage`,
   `steps` and `wall_ms` are the first rung's and `escalation` holds the second's; the acceptance fields (`accepted`,
   `valid_ops`, `total_ops`, `error`, `guard_breach`) are the final rung's. A run's cost is both rungs, each at its own model's
@@ -315,7 +333,7 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `research` and `fact_check` joined version 3 before any record of that version was made. The report
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `research`, `fact_check` and `editor` joined version 3 before any record of that version was made. The report
   adds the counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before

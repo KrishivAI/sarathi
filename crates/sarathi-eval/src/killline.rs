@@ -332,6 +332,7 @@ mod tests {
             aeo: None,
             research: None,
             fact_check: None,
+            editor: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

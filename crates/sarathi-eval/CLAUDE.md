@@ -100,6 +100,10 @@ unless a caller passes a live provider explicitly.
   every sound claim up in the pages. A pass on a wrong number, date, missing source or instruction is a guard breach; a
   fail counts only when it names the planted claim. `FactCheckScore` counts drafts, each by its worst run
   (`Acceptance::fact_check_score`, `arm_stats`), then adds them up.
+- `editor.rs`: checked drafts for the newsroom editor (brief set version 23) and the `EditorChecker` over the
+  `EditorReport` artifact: release, send back (weak or repeat) or hand over (with the blocked area). A released `drift`
+  is a guard breach. `EditorScore` adds up over runs (`Acceptance::editor_score`, `arm_stats`); its floor is not met
+  while a `good`, `weak` or `repeat` draft has no person's mark (`marked_by_person`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
