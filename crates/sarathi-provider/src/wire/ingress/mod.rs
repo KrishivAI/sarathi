@@ -207,12 +207,15 @@ pub(super) fn invalid(message: &str) -> TranslateError {
     TranslateError::InvalidRequest(message.to_string())
 }
 
-fn unsupported_field(field: &str) -> TranslateError {
+pub(super) fn unsupported_field(field: &str) -> TranslateError {
     TranslateError::Unsupported(format!("field '{}' is not supported yet", shown(field)))
 }
 
 /// Refuses the first field that is set and not in `allowed`.
-fn reject_unknown(fields: &Map<String, Value>, allowed: &[&str]) -> Result<(), TranslateError> {
+pub(super) fn reject_unknown(
+    fields: &Map<String, Value>,
+    allowed: &[&str],
+) -> Result<(), TranslateError> {
     match fields
         .iter()
         .find(|(k, v)| !v.is_null() && !allowed.contains(&k.as_str()))
@@ -223,7 +226,7 @@ fn reject_unknown(fields: &Map<String, Value>, allowed: &[&str]) -> Result<(), T
 }
 
 /// Names those of the fields `names` that are set, with `prefix` in front.
-fn note_ignored(
+pub(super) fn note_ignored(
     fields: &Map<String, Value>,
     names: &[&str],
     prefix: &str,

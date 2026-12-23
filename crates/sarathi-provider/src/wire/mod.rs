@@ -2,6 +2,8 @@
 //! Provider format translation. No IO.
 
 pub mod classify;
+#[cfg(feature = "server")]
+pub mod embeddings;
 /// The translation error type.
 pub mod error;
 #[cfg(feature = "server")]

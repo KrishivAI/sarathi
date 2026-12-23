@@ -438,6 +438,29 @@ impl StreamDecoder {
     }
 }
 
+/// A request to `path` of an API in OpenAI's format, OpenAI's own or Azure's, with an empty body. `None` for a target of
+/// another format.
+#[cfg(feature = "server")]
+pub(crate) fn openai_post(
+    target: &Target,
+    path: &str,
+) -> Option<Result<HttpRequest, TranslateError>> {
+    match target.kind {
+        ProviderKind::OpenAi => Some(Ok(openai::post(target, path))),
+        ProviderKind::Azure => Some(azure::post(target, path)),
+        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Responses => None,
+    }
+}
+
+/// A request to `method` of a Gemini target's model with an empty body, and the model's name.
+#[cfg(feature = "server")]
+pub(crate) fn gemini_post<'a>(
+    target: &'a Target,
+    method: &str,
+) -> Result<(HttpRequest, &'a str), TranslateError> {
+    Ok((gemini::post(target, method)?, gemini::model_name(target)))
+}
+
 /// `value` escaped as one path segment, so that it cannot reach another path. `.` and `..` are refused: URL parsers
 /// resolve them even when they are escaped.
 #[cfg(feature = "server")]

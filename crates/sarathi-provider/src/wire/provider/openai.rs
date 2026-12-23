@@ -163,13 +163,18 @@ pub(crate) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
 
 /// The chat-completions request for `target` with an empty body: URL, content type and key.
 pub(crate) fn endpoint(target: &Target) -> HttpRequest {
+    post(target, "chat/completions")
+}
+
+/// A request to `path` of the target's API with an empty body: URL, JSON content type and key.
+pub(super) fn post(target: &Target, path: &str) -> HttpRequest {
     let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
     if let Some(k) = &target.api_key {
         headers.push(("authorization".to_string(), format!("Bearer {k}")));
     }
     HttpRequest {
         method: "POST",
-        url: format!("{}/chat/completions", target.base_url.trim_end_matches('/')),
+        url: format!("{}/{path}", target.base_url.trim_end_matches('/')),
         headers,
         body: Vec::new(),
     }

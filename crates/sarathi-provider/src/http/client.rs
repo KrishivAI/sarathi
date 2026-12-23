@@ -185,7 +185,7 @@ impl Client {
     }
 
     /// The tags header, for a gateway target only; providers never see tags.
-    fn tags(
+    pub(super) fn tags(
         &self,
         tags: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<String>, Error> {

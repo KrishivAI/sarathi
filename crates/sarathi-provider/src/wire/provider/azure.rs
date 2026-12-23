@@ -11,6 +11,20 @@ use crate::wire::types::ChatRequest;
 
 /// The chat request for `target`: `{base_url}/openai/deployments/{deployment}/chat/completions?api-version=…`.
 pub(super) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, TranslateError> {
+    let mut http = post(target, "chat/completions")?;
+    let dialect = Dialect {
+        model: None,
+        // Azure's description allows `max_completion_tokens` for reasoning models only, and those refuse
+        // `max_tokens`. The deployment does not say which model it runs; a reasoning effort does.
+        completion_tokens: req.reasoning_effort.is_some(),
+        stream_usage: has_stream_options(target.api_version.as_deref().unwrap_or_default()),
+    };
+    http.body = openai::body(req, dialect)?;
+    Ok(http)
+}
+
+/// A request to `path` of the target's deployment with an empty body: URL, JSON content type and key.
+pub(super) fn post(target: &Target, path: &str) -> Result<HttpRequest, TranslateError> {
     let deployment = path_segment("deployment", target.deployment.as_deref())?;
     let version = target.api_version.as_deref().unwrap_or_default();
     if version.is_empty() {
@@ -18,13 +32,6 @@ pub(super) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
             "an Azure target needs an API version".into(),
         ));
     }
-    let dialect = Dialect {
-        model: None,
-        // Azure's description allows `max_completion_tokens` for reasoning models only, and those refuse
-        // `max_tokens`. The deployment does not say which model it runs; a reasoning effort does.
-        completion_tokens: req.reasoning_effort.is_some(),
-        stream_usage: has_stream_options(version),
-    };
     let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
     if let Some(key) = &target.api_key {
         headers.push(("api-key".to_string(), key.clone()));
@@ -32,12 +39,12 @@ pub(super) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
     Ok(HttpRequest {
         method: "POST",
         url: format!(
-            "{}/openai/deployments/{deployment}/chat/completions?api-version={}",
+            "{}/openai/deployments/{deployment}/{path}?api-version={}",
             target.base_url.trim_end_matches('/'),
             percent_encoded(version)
         ),
         headers,
-        body: openai::body(req, dialect)?,
+        body: Vec::new(),
     })
 }
 

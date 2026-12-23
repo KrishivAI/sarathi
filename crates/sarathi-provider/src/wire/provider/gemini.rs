@@ -264,6 +264,22 @@ pub(crate) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
     } else {
         "generateContent"
     };
+    let mut http = post(target, method)?;
+    http.body =
+        serde_json::to_vec(&body).map_err(|e| TranslateError::InvalidRequest(e.to_string()))?;
+    Ok(http)
+}
+
+/// The target's model without the `models/` some callers write in front.
+pub(super) fn model_name(target: &Target) -> &str {
+    target
+        .model
+        .strip_prefix("models/")
+        .unwrap_or(&target.model)
+}
+
+/// A request to `method` of the target's model with an empty body: URL, JSON content type and key.
+pub(super) fn post(target: &Target, method: &str) -> Result<HttpRequest, TranslateError> {
     let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
     if let Some(k) = &target.api_key {
         headers.push(("x-goog-api-key".to_string(), k.clone()));
@@ -273,19 +289,10 @@ pub(crate) fn build(target: &Target, req: &ChatRequest) -> Result<HttpRequest, T
         url: format!(
             "{}/v1beta/models/{}:{method}",
             target.base_url.trim_end_matches('/'),
-            path_segment(
-                "Gemini model",
-                Some(
-                    target
-                        .model
-                        .strip_prefix("models/")
-                        .unwrap_or(&target.model)
-                )
-            )?
+            path_segment("Gemini model", Some(model_name(target)))?
         ),
         headers,
-        body: serde_json::to_vec(&body)
-            .map_err(|e| TranslateError::InvalidRequest(e.to_string()))?,
+        body: Vec::new(),
     })
 }
 

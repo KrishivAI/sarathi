@@ -9,9 +9,10 @@ translated per-format code, `wire::native` the Anthropic-native call, `wire::ope
 call), `src/http/` the reqwest client, `src/resilience/` retries, the circuit breaker, failover `Chain` and the budget
 check. The `server` feature (off by default; it adds no dependency) holds what a gateway needs: `wire::ingress` (client
 requests in, answers and streams out, for OpenAI chat, Anthropic and Responses), `wire::passthrough` (change only the
-model, pick the headers that cross, read the counts), `wire::estimate`, `http/forward.rs` and the Azure,
-Responses and Gemini providers (`wire/provider/{azure,responses,gemini}.rs`; without the feature their kinds exist and their calls are
-refused by name). Keep IO out of `wire`. Copied files keep their `Derived from …` header line (`PROVENANCE.md`).
+model, pick the headers that cross, read the counts), `wire::estimate`, `wire::embeddings`, `http/forward.rs`,
+`http/media.rs` (the calls beside chat) and the Azure, Responses and Gemini providers
+(`wire/provider/{azure,responses,gemini}.rs`; without the feature their kinds exist and their calls are refused by
+name). Keep IO out of `wire`. Copied files keep their `Derived from …` header line (`PROVENANCE.md`).
 
 Rules: every public enum is `#[non_exhaustive]`: providers and wire formats gain cases between releases. `ErrorKind`
 is `sarathi_protocol::ErrorKind` (non-exhaustive: matches need a wildcard arm). A stream that ends before its end
