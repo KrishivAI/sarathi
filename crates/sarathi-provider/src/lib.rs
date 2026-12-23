@@ -14,6 +14,8 @@
 //! For those providers a harness keeps its turns with [`Client::chat_spliced`], whose body is spliced from slices
 //! rendered once ([`wire::openai_chat`]).
 //!
+//! [`Client::embed`] asks an OpenAI-style API for embeddings; Anthropic has none.
+//!
 //! Derived from Ultrafast Gateway's `ufaigw-translate` and `ufaigw-client`; see `PROVENANCE.md`.
 
 pub mod http;
@@ -24,8 +26,9 @@ pub use http::{
     Capabilities, Client, DEFAULT_MAX_RESPONSE_BYTES, Error, ErrorKind, NativeEvent, Target,
     TokenCount,
 };
-pub use http::{ChatRequest, MAX_TAGS_BYTES};
+pub use http::{ChatRequest, EmbeddingsRequest, MAX_TAGS_BYTES};
 pub use resilience::{Chain, CircuitBreaker, RetryPolicy, Slot};
+pub use wire::embeddings::EmbeddingsResponse;
 pub use wire::native::{
     Assembler, CallParams, Endpoint, MessagesRequest, MessagesResponse, NativeError,
     RateLimitHeaders, SessionPrefix,

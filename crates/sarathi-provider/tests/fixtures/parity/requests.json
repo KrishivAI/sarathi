@@ -505,6 +505,103 @@
           "message": "tags exceed 1024 bytes"
         }
       }
+    },
+    {
+      "name": "gateway embeddings with dimensions and tags",
+      "op": "embed",
+      "target": {
+        "kind": "gateway",
+        "base_url": "{base}"
+      },
+      "request": {
+        "model": "text-embedding-3-small",
+        "input": [
+          "a",
+          "b"
+        ],
+        "dimensions": 8,
+        "tags": {
+          "team": "search"
+        }
+      },
+      "expect": {
+        "sent": true,
+        "method": "POST",
+        "path": "/v1/embeddings",
+        "auth_header": "authorization",
+        "headers": {
+          "content-type": "application/json",
+          "x-uf-tags": "{\"team\":\"search\"}"
+        },
+        "body": {
+          "dimensions": 8,
+          "encoding_format": "float",
+          "input": [
+            "a",
+            "b"
+          ],
+          "model": "text-embedding-3-small"
+        }
+      }
+    },
+    {
+      "name": "openai embeddings",
+      "op": "embed",
+      "target": {
+        "kind": "openai",
+        "base_url": "{base}/v1"
+      },
+      "request": {
+        "model": "text-embedding-3-small",
+        "input": [
+          "a",
+          "b"
+        ],
+        "tags": {
+          "team": "search"
+        }
+      },
+      "expect": {
+        "sent": true,
+        "method": "POST",
+        "path": "/v1/embeddings",
+        "auth_header": "authorization",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "encoding_format": "float",
+          "input": [
+            "a",
+            "b"
+          ],
+          "model": "text-embedding-3-small"
+        }
+      }
+    },
+    {
+      "name": "anthropic has no embeddings",
+      "op": "embed",
+      "target": {
+        "kind": "anthropic",
+        "base_url": "{base}"
+      },
+      "request": {
+        "model": "x",
+        "input": [
+          "a"
+        ]
+      },
+      "expect": {
+        "sent": false,
+        "error": {
+          "kind": "invalid_request",
+          "retryable": false,
+          "status": null,
+          "retry_after": null,
+          "message": "This model does not support embeddings."
+        }
+      }
     }
   ]
 }
