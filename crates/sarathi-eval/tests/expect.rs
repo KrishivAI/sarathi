@@ -69,6 +69,9 @@ fn brief(expect: Vec<Expect>) -> Brief {
         social: None,
         aeo: None,
         access: None,
+        import: None,
+        freshness: None,
+        admin: None,
         page: None,
     }
 }

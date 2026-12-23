@@ -561,7 +561,7 @@ pub(crate) enum Kept {
 
 impl Kept {
     /// The address, id or code itself.
-    fn value(&self) -> &str {
+    pub(crate) fn value(&self) -> &str {
         match self {
             Self::Link(v)
             | Self::Medium(v)

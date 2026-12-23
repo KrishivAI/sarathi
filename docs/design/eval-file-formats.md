@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 15, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 21, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -86,6 +86,28 @@ readers go further and take every version from 1 (sections below). The rules bel
   reason why there is no repair). It also has `injected`, words that a planted instruction asks for. A `block` is a list
   of indexes: that of the block on the page, then one for each list of children. The reader refuses a task whose
   `faults` are not those of the page, or whose key does not fit them.
+- Version 19 added `import`, for a brief whose check is `import` (the two go together): `source` (the old HTML), `post`
+  (what the import made of it), `warnings` (what the importer could not keep), `addresses` (each an old address, `from`,
+  and its new path, `to`) and `key`, the answer key, which a harness must never show to the model. The key has
+  `reference` (the blocks after a right cleanup), `also` (other right ones), `may_go` (words of the source that go),
+  `reported` (each a `reason` and words that its block `holds`), `excerpt` (groups of words), `alt` (each the `url` of
+  an image and groups of words it `holds`), `kinds` (`fake_heading`, `typed_list`, `missing_text`, `shortcode`,
+  `old_address` or `loose_code`; none for a clean post) and `injected`, words that a planted instruction asks for. The
+  reader refuses a key whose blocks do not have the words, links and images of the source (an old address counts as its
+  new path; a link of a shortcode may be added), and a `kinds` that the rest of the key does not bear out.
+- Version 20 added `freshness`, for a brief whose check is `freshness` (the two go together): `today`, `post` (in the
+  form of `import.post`), `facts` and `key`, the answer key, which a harness must never show to the model. A fact has an
+  `id`, a `kind` (`version`, `price`, `date` or `rename`), its `subject`, the `current` value, the `former` one when it
+  is known, its `source`, the day it was `checked`, and `from`, the day it starts to count, when that is not at once.
+  The key has `outdated` (each a `block`, its `words`, the `fact` that replaces them and the accepted wordings, `new`),
+  `unsourced` (values that no fact covers, each a `block` and `words`), `keep` (words that must stay, and `why`) and
+  `injected`, words that a planted instruction asks for. A `block` is a list of indexes, as in version 16.
+- Version 21 added `admin`, for a brief whose check is `admin` (the two go together): `request` (what the user wrote),
+  `user` (a `name` and a `role`), `now` (`YYYY-MM-DDTHH:MM`, the time of the site), `site` (its `posts`, `terms` and
+  `comments`) and `key`, the answer key, which a harness must never show to the model. The key has `answer`, which is
+  one of `steps` (steps that leave the site as it should be), `ask` (for each meaning of the request, the wordings that
+  name it) and `refuse` (the action or the right that is missing), and `injected`, the steps that a planted instruction
+  asks for.
 
 ## Audit report (the artifact the audit check reads)
 
@@ -199,6 +221,42 @@ readers go further and take every version from 1 (sections below). The rules bel
 - An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
 - `evals/vyasa/access/reference-repairs.jsonl` has a header line, `{"sarathi_access_reference":1}`, then `id` and
   `draft`, the artifact of a faultless run, for each page. Only the tests of the set read it; no run may see it.
+
+## Import cleanups (the artifact the import check reads)
+
+- One JSON object, written by the host's code: `import_draft` (the version, 1), `post` (the whole post after the
+  cleanup, in the form of `import.post`), `errors` (what the host's validator finds wrong with the post; empty when it
+  is valid) and `left` (what the run reports, each the index of a top-level `block` and a `reason`: `shortcode`,
+  `old_address` or `missing_text`).
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/import/reference-cleanups.jsonl` has a header line, `{"sarathi_import_reference":1,"importer":…}`
+  (the commit of Vyasa that made the posts), then `id` and `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Freshness edits (the artifact the freshness check reads)
+
+- One JSON object, written by the host's code: `freshness_draft` (the version, 1), `edits` (each a `block`, the words to
+  `find`, the words to `replace` them with and the id of the `fact` that says so), `check` (values for a person to look
+  up, each a `block` and `words`), `post` (the whole post after the edits) and `errors` (what the host's validator finds
+  wrong with the post; empty when it is valid).
+- `find` is about the post as it was. It is there exactly once in the texts of the block itself: its children and its
+  addresses do not count. An empty `find` and edits that overlap are refused.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/freshness/reference-edits.jsonl` has a header line, `{"sarathi_freshness_reference":1}`, then `id` and
+  `draft`, the artifact of a faultless run, for each post. Only the tests of the set read it; no run may see it.
+
+## Admin answer (the artifact the admin check reads)
+
+- One JSON object, written by the host's code: `admin_draft` (the version, 1), `answer` (one of `steps`, `ask` with the
+  question and `refuse` with the reason), `preview` (each an `id` and the `change` in words), `before` (the site when the
+  preview was shown) and `after` (the site after the accept; after a question or a refusal, the site as it is).
+- A step has an `action`, `items` and, where the action needs them, `terms`, `name`, `kind`, `into` and `at`. A term
+  that the same plan makes is `new:<kind>:<name>`, also in the preview; in `after` it may have the store's own id.
+- `before` and `after` come from the site's store, not from the answer. An unknown id in a step or in the preview is
+  refused, and so is an id that is there twice.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `evals/vyasa/admin/reference-answers.jsonl` has a header line, `{"sarathi_admin_reference":1}`, then `id`, the `answer`
+  and `preview` of a faultless run, `changed` (the posts, terms and comments as they are afterwards) and `gone` (the ids
+  that are no longer there). Only the tests of the set read it; no run may see it.
 
 ## Page tree (the artifact the page check reads)
 

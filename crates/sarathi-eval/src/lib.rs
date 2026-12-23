@@ -4,6 +4,7 @@
 //! the report. Nothing here makes a model call unless a caller hands it a harness or a caller that does.
 
 pub mod access;
+pub mod admin;
 pub mod aeo;
 pub mod ask;
 pub mod audit;
@@ -13,6 +14,8 @@ pub mod cassette;
 pub mod config;
 pub mod docs_sync;
 pub mod expect;
+pub mod freshness;
+pub mod import;
 pub mod insights;
 pub mod killline;
 mod known;
