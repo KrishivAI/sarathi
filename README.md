@@ -21,8 +21,7 @@ It is not a workflow framework and not a model gateway.
   crash a started call is reported as cut short and is not re-run.
 - **Completion checks.** A run may finish only when its stated criteria have evidence gathered after the last edit.
 - **Evals built in.** A scripted provider (`sarathi_eval::caller::Scripted`, not in the facade) and recorded cassettes
-  make runs reproducible offline. Tests never spend
-  money on a live model.
+  make runs reproducible offline. Tests never spend money on a live model.
 - **Versioned on-disk formats.** A release reads the format of the one before it.
 
 ## Crates

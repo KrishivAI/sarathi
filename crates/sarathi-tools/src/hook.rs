@@ -20,6 +20,13 @@ pub struct PreTool<'a> {
     pub input: &'a Value,
 }
 
+impl<'a> PreTool<'a> {
+    /// The event for a call of `tool` with `input`, for a host testing its own hook.
+    pub fn new(call: &'a CallId, tool: &'a str, input: &'a Value) -> Self {
+        PreTool { call, tool, input }
+    }
+}
+
 /// What a pre-tool hook decides.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +55,26 @@ pub struct PostTool<'a> {
     pub is_error: bool,
 }
 
+impl<'a> PostTool<'a> {
+    /// The event for a call that succeeded, for a host testing its own hook.
+    pub fn new(call: &'a CallId, tool: &'a str, input: &'a Value, output: &'a str) -> Self {
+        PostTool {
+            call,
+            tool,
+            input,
+            output,
+            is_error: false,
+        }
+    }
+
+    /// Sets whether the call failed.
+    #[must_use]
+    pub fn with_is_error(mut self, is_error: bool) -> Self {
+        self.is_error = is_error;
+        self
+    }
+}
+
 /// What a post-tool hook decides.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +91,13 @@ pub enum PostAction {
 pub struct StopEvent<'a> {
     /// The model's closing reply.
     pub reply: &'a str,
+}
+
+impl<'a> StopEvent<'a> {
+    /// The event for a closing `reply`, for a host testing its own hook.
+    pub fn new(reply: &'a str) -> Self {
+        StopEvent { reply }
+    }
 }
 
 /// What a stop hook decides.

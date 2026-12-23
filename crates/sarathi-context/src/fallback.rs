@@ -57,9 +57,27 @@ pub struct Keep {
 }
 
 impl Keep {
-    /// Keeps up to `turns` turns before the last one; `last` and `head` as the fields say.
-    pub fn new(turns: usize, last: bool, head: bool) -> Self {
-        Keep { turns, last, head }
+    /// Keeps up to `turns` turns before the last one, with the last turn and the segment's head.
+    pub fn new(turns: usize) -> Self {
+        Keep {
+            turns,
+            last: true,
+            head: true,
+        }
+    }
+
+    /// Sets [`Keep::last`].
+    #[must_use]
+    pub fn with_last(mut self, last: bool) -> Self {
+        self.last = last;
+        self
+    }
+
+    /// Sets [`Keep::head`].
+    #[must_use]
+    pub fn with_head(mut self, head: bool) -> Self {
+        self.head = head;
+        self
     }
 }
 

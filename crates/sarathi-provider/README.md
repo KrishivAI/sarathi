@@ -17,7 +17,8 @@ once, so their bytes go out unchanged; `chat` builds the body as a JSON value an
 
 `wire` is hidden from the docs and outside the version promise: it may change in any release. The types re-exported at
 the crate root and `types` are the public surface; build them with their constructors and `with_*` methods.
-`sarathi-core` and `sarathi-eval` use `wire`, so they pin this crate to their own exact version.
+`sarathi-core` and `sarathi-eval` use `wire`, so the workspace pins this crate exactly: they and the `sarathi` facade
+take its matching version.
 
 Parts are derived from Ultrafast Gateway; see `PROVENANCE.md` in the repository and `NOTICE` in this package.
 

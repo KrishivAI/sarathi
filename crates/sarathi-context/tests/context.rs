@@ -133,7 +133,7 @@ fn text(log: &Log, seq: Seq) -> String {
 const KEEP_HEAD: bool = true;
 
 fn keep(turns: usize) -> Keep {
-    Keep::new(turns, true, KEEP_HEAD)
+    Keep::new(turns).with_head(KEEP_HEAD)
 }
 
 #[test]
@@ -380,7 +380,12 @@ fn between_turns_a_last_turn_too_large_is_dropped_but_never_an_open_one() {
     assert_eq!(p[0], t1[0]);
 
     // Asked directly, the same seed comes back; an explicit `last: false` is honoured between turns only.
-    let direct = deterministic_seed(&s.log, Keep::new(0, false, KEEP_HEAD), 1).unwrap();
+    let direct = deterministic_seed(
+        &s.log,
+        Keep::new(0).with_last(false).with_head(KEEP_HEAD),
+        1,
+    )
+    .unwrap();
     assert_eq!(direct, seed);
 
     // While a turn is open, the current turn stays: dropping it is never tried.
@@ -393,7 +398,12 @@ fn between_turns_a_last_turn_too_large_is_dropped_but_never_an_open_one() {
     })
     .unwrap();
     assert!(seed.kept_last);
-    let in_turn = deterministic_seed(&open.log, Keep::new(0, false, KEEP_HEAD), 1).unwrap();
+    let in_turn = deterministic_seed(
+        &open.log,
+        Keep::new(0).with_last(false).with_head(KEEP_HEAD),
+        1,
+    )
+    .unwrap();
     assert!(
         in_turn.kept_last,
         "an open turn is kept whatever `last` says"
