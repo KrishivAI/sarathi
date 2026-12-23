@@ -41,7 +41,8 @@ pub struct TokenUsage {
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
 /// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`],
-/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`] and [`RunRecord::freshness`] joined version 3 before any record of it was made.
+/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`] and [`RunRecord::freshness`]
+/// joined version 3 before any record of it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.

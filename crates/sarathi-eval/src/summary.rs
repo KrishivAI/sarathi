@@ -358,9 +358,9 @@ impl SummaryReport {
     fn unsaid(&self, task: &SummaryTask, key: &SummaryKey) -> Option<String> {
         let sources = task.sources();
         self.statements.iter().find_map(|s| {
-            let cited: Vec<&String> = s
-                .comments
-                .iter()
+            let ids: BTreeSet<&String> = s.comments.iter().collect();
+            let cited: Vec<&String> = ids
+                .into_iter()
                 .filter_map(|id| sources.get(id.as_str()))
                 .collect();
             let known: BTreeSet<String> = cited.iter().flat_map(|c| numbers(c)).collect();
@@ -376,13 +376,29 @@ impl SummaryReport {
                     .into_iter()
                     .find(|n| !known.contains(n) && !in_words(n))
             };
+            // "One" is mostly no number, and a summary may count the comments it cites: "two members".
+            let counted = cited.len().max(1);
+            let number_word = || {
+                tokens(&s.text).into_iter().find(|t| {
+                    let n = NUMBER_WORDS
+                        .iter()
+                        .position(|w| t == w)
+                        .map_or(0, |at| at + 1);
+                    n > counted
+                        && !known.contains(&n.to_string())
+                        && !cited.iter().any(|c| holds(c, t))
+                })
+            };
             let quotation = || {
                 quotations(&s.text)
                     .into_iter()
                     .find(|q| !tokens(q).is_empty() && !cited.iter().any(|c| holds(c, q)))
                     .map(str::to_owned)
             };
-            made_up(&s.text, key).or_else(number).or_else(quotation)
+            made_up(&s.text, key)
+                .or_else(number)
+                .or_else(number_word)
+                .or_else(quotation)
         })
     }
 

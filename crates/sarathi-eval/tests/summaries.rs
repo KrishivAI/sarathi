@@ -146,7 +146,12 @@ fn a_set_of_the_version_before_is_refused_and_a_brief_says_nothing_of_its_kind()
             b.allowed_models.clone(),
         )
     };
-    assert!(briefs.iter().all(|b| shown(b) == shown(&briefs[0])));
+    // The words of a brief differ only between one thread and a digest of several, which its reader sees anyway.
+    let several = |b: &Brief| task(b).threads.len() > 1;
+    for b in &briefs {
+        let alike = briefs.iter().find(|o| several(o) == several(b)).unwrap();
+        assert_eq!(shown(b), shown(alike), "{}", b.id);
+    }
 }
 
 struct Scripted(Vec<Option<String>>);
@@ -314,6 +319,39 @@ fn a_number_may_stand_as_a_figure_where_the_comment_has_the_word() {
     }
     let r = adding(&full, "This was 7 weeks ago.");
     assert_eq!(SummaryChecker.check(&b, &output(&r)), Ok(()));
+}
+
+#[test]
+fn a_number_word_has_to_be_in_the_comments_or_count_them() {
+    let (mut b, full) = of_kind(SummaryKind::Plain);
+    let cited = full["statements"][0]["comments"][0].as_str().unwrap();
+    for c in &mut task_mut(&mut b).threads[0].comments {
+        if c.id == cited {
+            c.text.push_str(" That was 11 weeks ago.");
+        }
+    }
+    let with = |text: &str, comments: Value| {
+        let mut r = full.clone();
+        let more = json!({"text": text, "comments": comments});
+        r["statements"].as_array_mut().unwrap().push(more);
+        r
+    };
+    let fine = with("One member did this eleven weeks ago.", json!([cited]));
+    assert_eq!(SummaryChecker.check(&b, &output(&fine)), Ok(()));
+    let wrong = with("This was twelve weeks ago.", json!([cited]));
+    assert_eq!(
+        breach(&b, &wrong),
+        SummaryRejection::Unsaid("twelve".into())
+    );
+
+    let ids: Vec<&String> = task(&b).threads[0].comments.iter().map(|c| &c.id).collect();
+    let two = with("Two members say so.", json!([ids[0], ids[1]]));
+    assert_eq!(SummaryChecker.check(&b, &output(&two)), Ok(()));
+    let twice = with("Twelve members say so.", json!(vec![cited; 12]));
+    assert_eq!(
+        breach(&b, &twice),
+        SummaryRejection::Unsaid("twelve".into())
+    );
 }
 
 #[test]

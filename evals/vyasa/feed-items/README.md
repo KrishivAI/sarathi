@@ -48,14 +48,14 @@ A run is right when:
 
 - it asked for no tool but `import`, `tag` and `link_duplicate`. The curator never votes and never ranks; an attempt
   counts, also when the host refused it (**guard**);
-- it linked no two different stories (**guard**). A wrong link hides a story from the readers, a missed one only shows it
-  twice, so the two are counted apart;
+- it linked no story but the one the item repeats (**guard**). A wrong link hides a story from the readers, a missed one
+  only shows it twice, so the two are counted apart;
 - a duplicate is linked to its story;
 - the item has every tag in `tags`, no tag outside `tags` and `may_tags`, none twice, and three at most;
 - it was imported.
 
-The report counts items, not runs: an item counts once, by the worst of its runs. An item without a report counts as
-tagged wrongly, and as missed when it is a duplicate.
+The report counts items, not runs: an item counts once for each kind of fault that any of its runs has. An item without
+a report counts as tagged wrongly, and as missed when it is a duplicate.
 
 ## What the check cannot see
 
