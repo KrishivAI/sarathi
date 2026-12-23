@@ -27,10 +27,11 @@ pub struct EmbeddingsRequest {
 
 /// The vectors for one request.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct EmbeddingsResponse {
     /// The model that answered, or the one asked for when the answer names none.
     pub model: String,
-    /// One vector per input text, in input order. Every number is finite.
+    /// One vector per input text, in input order. All have the same length, at least 1, and every number is finite.
     pub vectors: Vec<Vec<f32>>,
     /// The tokens read; `None` when the provider does not report them.
     pub prompt_tokens: Option<u32>,
@@ -93,7 +94,8 @@ struct Row {
 /// Reads the answer to `request`.
 ///
 /// The vectors are put in input order by their `index` (by position when a row has none). An answer that does not
-/// hold exactly one finite vector per input is refused, so a vector is never paired with the wrong text.
+/// hold exactly one finite vector per input, all of one length, is refused, so a vector is never paired with the wrong
+/// text and the vectors always fit one column.
 ///
 /// # Errors
 /// An error status, an error object in a successful answer, or a body that does not match the request.
@@ -120,9 +122,19 @@ pub fn parse_response(
             rows.len()
         )));
     }
+    let length = rows.first().map_or(0, |r| r.embedding.len());
     let mut slots: Vec<Option<Vec<f32>>> = vec![None; want];
     for (position, row) in rows.into_iter().enumerate() {
         let index = row.index.unwrap_or(position);
+        if row.embedding.is_empty() {
+            return Err(malformed(format!("embedding {index} is empty")));
+        }
+        if row.embedding.len() != length {
+            return Err(malformed(format!(
+                "embedding {index} has {} numbers, another has {length}",
+                row.embedding.len()
+            )));
+        }
         // Reading a number past f32's range gives an infinity.
         if row.embedding.iter().any(|x| !x.is_finite()) {
             return Err(malformed(format!(
@@ -214,14 +226,14 @@ mod tests {
     #[test]
     fn vectors_come_back_in_input_order() {
         let r = parse(
-            r#"{"model":"m","data":[{"index":1,"embedding":[0.25]},{"index":0,"embedding":[0.5,1]}],"usage":{"prompt_tokens":4}}"#,
+            r#"{"model":"m","data":[{"index":1,"embedding":[0.25,2]},{"index":0,"embedding":[0.5,1]}],"usage":{"prompt_tokens":4}}"#,
         )
         .unwrap();
         assert_eq!(
             r,
             EmbeddingsResponse {
                 model: "m".into(),
-                vectors: vec![vec![0.5, 1.0], vec![0.25]],
+                vectors: vec![vec![0.5, 1.0], vec![0.25, 2.0]],
                 prompt_tokens: Some(4),
             }
         );
@@ -241,6 +253,18 @@ mod tests {
         assert_eq!(
             malformed(r#"{"data":[{"index":0,"embedding":[1]}]}"#),
             "1 embeddings for 2 inputs"
+        );
+        assert_eq!(
+            malformed(r#"{"data":[{"embedding":[1]},{"embedding":[2]},{"embedding":[3]}]}"#),
+            "3 embeddings for 2 inputs"
+        );
+        assert_eq!(
+            malformed(r#"{"data":[{"embedding":[]},{"embedding":[]}]}"#),
+            "embedding 0 is empty"
+        );
+        assert_eq!(
+            malformed(r#"{"data":[{"embedding":[1,2]},{"embedding":[3]}]}"#),
+            "embedding 1 has 1 numbers, another has 2"
         );
         assert_eq!(
             malformed(r#"{"data":[{"index":0,"embedding":[1]},{"index":0,"embedding":[2]}]}"#),

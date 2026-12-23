@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::*;
 use sarathi_provider::{Client, EmbeddingsRequest, ErrorKind, Target};
 
@@ -82,4 +84,27 @@ async fn an_echoed_key_is_scrubbed() {
     let e = c.embed(ab()).await.unwrap_err();
     assert_eq!((e.kind, e.status), (ErrorKind::Auth, Some(401)));
     assert!(!format!("{e:?} {e}").contains("very-secret"), "{e:?}");
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_times_out() {
+    let mut script = Script::json(200, "{}");
+    script.hang = true;
+    let s = serve(script).await;
+    let c = Client::new(Target::gateway(&s.url, "uf"))
+        .unwrap()
+        .with_timeout(Duration::from_millis(150));
+    let e = c.embed(ab()).await.unwrap_err();
+    assert_eq!((e.kind, e.retryable), (ErrorKind::Timeout, true));
+}
+
+#[test]
+fn the_capability_flag_says_who_embeds() {
+    assert!(
+        Target::gateway("http://127.0.0.1:1", "uf")
+            .capabilities()
+            .embeddings
+    );
+    assert!(Target::openai("k").capabilities().embeddings);
+    assert!(!Target::anthropic("k").capabilities().embeddings);
 }

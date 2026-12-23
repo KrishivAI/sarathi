@@ -19,6 +19,9 @@ pub struct Capabilities {
     /// spellings may change, and an input guardrail may redact earlier turns. A caller comparing what
     /// was sent with what it stored compares JSON values, not bytes, when this is false.
     pub byte_exact_request: bool,
+    /// [`Client::embed`](crate::Client::embed) is available. A gateway takes the call for any model; whether the model
+    /// behind it embeds is known only from its answer.
+    pub embeddings: bool,
 }
 
 impl Target {
@@ -28,10 +31,12 @@ impl Target {
             Target::Gateway { .. } => Capabilities {
                 native_messages: true,
                 byte_exact_request: false,
+                embeddings: true,
             },
             Target::Provider { kind, .. } => Capabilities {
                 native_messages: *kind == ProviderKind::Anthropic,
                 byte_exact_request: true,
+                embeddings: kind.supports_embeddings(),
             },
         }
     }

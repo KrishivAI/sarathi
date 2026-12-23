@@ -59,7 +59,7 @@ impl Client {
     ///
     /// # Errors
     /// Any transport, provider or translation failure, classified (see [`Error`]). An answer without exactly one
-    /// finite vector per input is `Malformed`.
+    /// finite vector per input, all of one length, is `Malformed`.
     pub async fn embed(
         &self,
         request: impl Into<EmbeddingsRequest>,
