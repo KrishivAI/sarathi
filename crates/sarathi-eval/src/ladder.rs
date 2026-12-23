@@ -770,7 +770,10 @@ mod tests {
             }),
         });
         let seen = host_view(&b, false).research.unwrap();
-        assert_eq!((seen.addresses.len(), seen.key), (1, None));
+        assert_eq!(
+            (seen.addresses, seen.key),
+            (vec!["https://a.example/p".to_owned()], None)
+        );
     }
 
     #[test]
