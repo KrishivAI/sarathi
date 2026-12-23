@@ -70,6 +70,11 @@ a report counts as one fault, with all its facts left out.
 - A summary that takes one side of a `split` thread leaves out a fact. One that gives both sides unequal room does not.
 - An invented number word that is not above the count of the cited comments passes, and so does the figure 1 when one of
   them has the word "one" in any sense.
+- Some right statements are refused. A count written as a figure has to be in the comments ("2 members say" is refused
+  where "two members say" passes), and so does a count of anything but comments, such as "three options" from one
+  comment that lists them. A word in `insults` is refused in a neutral sense too, such as "con" in "pro and con". Read
+  the breaches before you blame the model.
+- Two comments by one member count as two.
 - The word lists of an item are matched word for word: a plural or a missing accent is another word.
 - The threads are short and in English; German quotation marks are not read.
 - With 12 items measured, no breach still leaves room for a true rate of about 22% (95% confidence).
