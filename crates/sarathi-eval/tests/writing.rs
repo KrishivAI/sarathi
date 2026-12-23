@@ -9,7 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{
+    BRIEF_SET_VERSION, Brief, BriefError, Split, parse_brief_set, write_brief_set,
+};
 use sarathi_eval::report::category_of;
 use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::writing::{
@@ -61,6 +63,15 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         seo: None,
         audit: None,
         docs_sync: None,
+        insights: None,
+        ask: None,
+        social: None,
+        aeo: None,
+        access: None,
+        import: None,
+        freshness: None,
+        admin: None,
+        page: None,
     }
 }
 
@@ -750,7 +761,11 @@ fn a_task_that_cannot_be_judged_is_refused_when_the_set_is_read() {
 #[test]
 fn an_older_set_may_not_carry_a_writing_task() {
     let text = write_brief_set(&[brief(WritingKind::Fix, Rules::default())]).unwrap();
-    let old = text.replacen("\"sarathi_brief_set\":10", "\"sarathi_brief_set\":6", 1);
+    let old = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":6",
+        1,
+    );
     assert_ne!(old, text);
     assert!(matches!(
         parse_brief_set(&old),

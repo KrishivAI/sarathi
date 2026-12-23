@@ -1321,6 +1321,10 @@ dependencies = [
  "sarathi-protocol",
  "sarathi-provider",
  "sarathi-tools",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

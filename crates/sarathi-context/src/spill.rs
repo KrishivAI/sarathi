@@ -376,7 +376,7 @@ pub use fs::FsSpill;
 
 #[cfg(feature = "fs")]
 mod fs {
-    use std::fs::{self, File, OpenOptions};
+    use std::fs::{self, DirBuilder, File, OpenOptions};
     use std::io::{self, Read, Seek, SeekFrom, Write};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -389,6 +389,10 @@ mod fs {
     /// Spilled output on disk, next to the JSONL session logs: `<root>/<session>/spill/<hex of the call id>`. Give it
     /// the root the session logs are under, and a fork's spill files go where its log is. Its methods run file IO on
     /// Tokio's blocking pool, so they need a Tokio runtime.
+    ///
+    /// On Unix the directories under the root are created with mode 0700 and the files with 0600, as the session logs
+    /// are. Directories that already exist keep their modes. The host creates the root, with mode 0700: a root this
+    /// store creates gets the process's default mode.
     ///
     /// For a fork, call [`SpillStore::copy_session`] before the child's log is written, so a child log never names
     /// output its session does not have.
@@ -440,13 +444,28 @@ mod fs {
                 _ => break,
             }
         }
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(root)?;
+        private_dir(DirBuilder::new().recursive(true)).create(dir)?;
         for m in missing {
             if let Some(parent) = m.parent() {
                 sync_dir(parent)?;
             }
         }
         Ok(())
+    }
+
+    /// Directories this builder creates are for their owner only. Elsewhere than on Unix the parent's rules apply.
+    fn private_dir(builder: &mut DirBuilder) -> &mut DirBuilder {
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+        builder
+    }
+
+    /// The same for files.
+    fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+        options
     }
 
     fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -461,11 +480,11 @@ mod fs {
     fn write_durable(root: &Path, dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
         make_dirs(root, dir)?;
         let tmp = dir.join(format!(".{name}.tmp"));
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp)?;
+        let mut f =
+            private(OpenOptions::new().write(true).create(true).truncate(true)).open(&tmp)?;
+        // A temporary file a crash left behind keeps the mode it was created with.
+        #[cfg(unix)]
+        f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         f.write_all(bytes)?;
         f.sync_data()?;
         fs::rename(&tmp, dir.join(name))?;

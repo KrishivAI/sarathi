@@ -7,9 +7,8 @@ session log, completion checks and evals. Sarathi runs agents safely with **your
 It is not a workflow framework and not a model gateway.
 
 > **Status: pre-release.** The run loop, session log, provider clients, tools and permissions, context management and
-> evals work and are tested offline. `sarathi-mcp` and `sarathi-skills` are still empty, and the facade has no builder
-> yet. The API is unstable until 1.0. Nothing is published to crates.io yet; see [CHANGELOG.md](CHANGELOG.md) for what
-> 0.1.0 will contain.
+> evals work and are tested offline. `sarathi-mcp` and `sarathi-skills` are still empty. The API is unstable until 1.0.
+> Nothing is published to crates.io yet; see [CHANGELOG.md](CHANGELOG.md) for what 0.1.0 will contain.
 
 ## Design principles
 
@@ -39,6 +38,9 @@ It is not a workflow framework and not a model gateway.
 A crate depends only on crates in its own or a lower layer (`scripts/layering.py` checks it).
 
 ## Quick start
+
+To use Sarathi in your own project, start with [Getting started](docs/getting-started.md): an agent that runs with no
+network and no key. To work on Sarathi itself:
 
 ```text
 git clone https://github.com/KrishivAI/sarathi

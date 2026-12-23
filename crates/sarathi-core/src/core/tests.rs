@@ -727,6 +727,25 @@ fn allow_always_covers_the_same_subject_only() {
 }
 
 #[test]
+fn an_ask_names_what_allow_always_would_cover() {
+    for subject in [Some("a.md"), None] {
+        let mut h = Harness::native();
+        h.send(user("go"));
+        let a = h.answer(native(None, &[("t1", "edit", "{}")], "tool_use"));
+        let a = h.send(Input::Verdict {
+            call: evaluate(&a).unwrap(),
+            verdict: Verdict::Ask,
+            subject: subject.map(Into::into),
+        });
+        let asked = a.iter().find_map(|a| match a {
+            Action::Emit(Event::PermissionAsked { subject, .. }) => Some(subject.as_deref()),
+            _ => None,
+        });
+        assert_eq!(asked, Some(subject));
+    }
+}
+
+#[test]
 fn allow_always_without_a_subject_covers_the_same_input_only() {
     let mut h = Harness::native();
     h.send(user("go"));

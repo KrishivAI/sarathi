@@ -636,6 +636,7 @@ fn the_report_adds_up_the_scores_of_every_run_of_the_arm() {
         prices,
         kill_line: None,
         stopped: Vec::new(),
+        short: Vec::new(),
         deviations: 0,
     };
     let text = to_markdown(&report);
@@ -661,4 +662,36 @@ fn the_floor_holds_on_the_pool_for_misses_and_for_wrong_edits() {
     assert!(!s(10, 2).floor_met());
     let sum: SyncScore = [s(9, 0), s(10, 1)].into_iter().sum();
     assert_eq!((sum.planted, sum.right, sum.wrong), (20, 19, 1));
+}
+
+#[test]
+fn a_flag_where_nothing_is_wrong_is_counted_and_fails_no_run() {
+    let (b, mut report) = linked();
+    let clean = judge(&b, &report).unwrap();
+    assert_eq!(clean.false_flags, 0);
+    let planted: BTreeSet<_> = task(&b)
+        .items
+        .iter()
+        .map(|i| (i.page.clone(), i.block.clone()))
+        .collect();
+    let page = task(&b).posts[0].id.clone();
+    let stray = (0..)
+        .map(|k| (Some(page.clone()), Some(vec![k])))
+        .find(|p| !planted.contains(p))
+        .unwrap();
+    let flags = report["flags"].as_array_mut().unwrap();
+    flags.push(json!({"page": stray.0, "block": stray.1}));
+    let score = judge(&b, &report).unwrap();
+    let want = SyncScore {
+        false_flags: 1,
+        ..clean
+    };
+    assert_eq!(score, want);
+    assert_eq!(score.passes(), clean.passes());
+    let sum: SyncScore = [score, score].into_iter().sum();
+    assert_eq!(sum.false_flags, 2);
+    // A record from before the count was kept reads as 0, and 0 is not written.
+    let old = serde_json::to_value(clean).unwrap();
+    assert!(old.get("false_flags").is_none(), "{old}");
+    assert_eq!(serde_json::from_value::<SyncScore>(old).unwrap(), clean);
 }

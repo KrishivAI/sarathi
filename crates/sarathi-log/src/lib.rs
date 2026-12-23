@@ -33,3 +33,8 @@ pub use log::{
     CUT_SHORT, CallStatus, Log, OpenCall, Projection, RequestParts, ResumeState, Slice, sha256_hex,
 };
 pub use store::{Durability, Loaded, LogStore, MemoryStore, Recovered, fork};
+
+// Compiles and runs the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

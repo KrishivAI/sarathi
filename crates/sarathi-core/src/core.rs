@@ -1333,6 +1333,7 @@ impl Core {
                     call: call.id,
                     tool: call.tool,
                     input: call.input,
+                    subject: call.subject,
                 }));
                 self.set_state(CallState::Asking);
             }

@@ -306,8 +306,10 @@ pub enum AskReply {
 
 /// Who answers when a permission rule says to ask.
 pub trait PermissionHost: Send + Sync {
-    /// Asked once per call that needs a decision.
-    fn ask(&self, call: &CallId, tool: &str, input: &RawJson) -> AskReply;
+    /// Asked once per call that needs a decision. `subject` is what the call acts on, such as a path or a command:
+    /// [`Decision::AllowAlways`] covers later calls of `tool` on the same subject, or, without one, only calls with the
+    /// same input. Show it to the person who decides.
+    fn ask(&self, call: &CallId, tool: &str, input: &RawJson, subject: Option<&str>) -> AskReply;
 }
 
 /// A host with no one to ask: every question is answered with a denial.
@@ -315,7 +317,7 @@ pub trait PermissionHost: Send + Sync {
 pub struct DenyAsks;
 
 impl PermissionHost for DenyAsks {
-    fn ask(&self, _call: &CallId, _tool: &str, _input: &RawJson) -> AskReply {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
         AskReply::Decided(Decision::Deny {
             reason: "no one is available to allow this call".into(),
         })
@@ -327,7 +329,7 @@ impl PermissionHost for DenyAsks {
 pub struct AskByOp;
 
 impl PermissionHost for AskByOp {
-    fn ask(&self, _call: &CallId, _tool: &str, _input: &RawJson) -> AskReply {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
         AskReply::Pending
     }
 }

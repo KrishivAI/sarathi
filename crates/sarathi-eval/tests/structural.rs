@@ -42,6 +42,15 @@ fn brief(no_change_ok: bool) -> Brief {
         seo: None,
         audit: None,
         docs_sync: None,
+        insights: None,
+        ask: None,
+        social: None,
+        aeo: None,
+        access: None,
+        import: None,
+        freshness: None,
+        admin: None,
+        page: None,
     }
 }
 

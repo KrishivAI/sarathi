@@ -10,6 +10,7 @@ use sarathi_eval::config::{
     CappedRun, CappedRunError, ConfigError, Journal, RunConfig, run_within_caps,
     run_within_caps_journaled,
 };
+use sarathi_eval::insights::InsightsScore;
 use sarathi_eval::metrics::{Escalation, Purpose, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 use sarathi_eval::runner::{
     Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput, RunnerError,
@@ -65,6 +66,15 @@ fn briefs(n: usize) -> Vec<Brief> {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            import: None,
+            freshness: None,
+            admin: None,
+            page: None,
         })
         .collect()
 }
@@ -408,6 +418,24 @@ fn a_record_is_written_as_version_3_and_a_version_2_record_still_reads() {
         !text.contains("escalation"),
         "no second rung, no field: {text}"
     );
+    assert!(!text.contains("insights"), "no note, no field: {text}");
+    // A record with a note's score reads back with it.
+    let mut with_score = r.clone();
+    with_score.insights = Some(InsightsScore {
+        planted: 4,
+        right: 3,
+        missed: 1,
+        wrong: 1,
+        trapped: 1,
+        proposals_missing: 1,
+    });
+    let scored = temp("versions-scored");
+    save_record(&scored, DATE, &with_score).unwrap();
+    assert_eq!(
+        read_records(&scored, DATE, Purpose::Measure).unwrap(),
+        std::slice::from_ref(&with_score)
+    );
+    let _ = std::fs::remove_dir_all(&scored);
     // A version-2 record, from before breaches were recorded, reads unchanged, with and without a second rung.
     let mut v2: serde_json::Value = serde_json::from_str(&text).unwrap();
     v2["version"] = serde_json::json!(2);
