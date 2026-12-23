@@ -1,0 +1,1 @@
+10{"id":"m1","model":"claude-sonnet-5","content":[{"type":"text","text":"hel"},{"type":"text","text":"lo"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}
