@@ -231,7 +231,8 @@ fn text_block(b: &Value, at: &str, dropped: &mut Dropped) -> Result<String, Tran
         .ok_or_else(|| invalid("content block 'text' must be a string"))
 }
 
-/// The text of a `tool_result` body, and the images in it (which the target
+/// The text of a `tool_result` body, its blocks joined by newlines as in
+/// `blocks_text`, and the images in it (which the target
 /// receives as a user message after the result). Other blocks
 /// (`tool_reference`, documents) are dropped and named.
 fn tool_result(
@@ -248,7 +249,13 @@ fn tool_result(
             for (i, b) in blocks.iter().enumerate() {
                 let here = format!("{at}.content[{i}]");
                 match b["type"].as_str() {
-                    Some("text") => text.push_str(&text_block(b, &here, dropped)?),
+                    Some("text") => {
+                        let t = text_block(b, &here, dropped)?;
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&t);
+                    }
                     Some("image") => {
                         dropped.others(b, &["type", "source"], &here);
                         images.push(image_block(b)?);
@@ -546,7 +553,7 @@ pub(super) fn render_response(r: &ChatResponse, reply: &Reply) -> Result<Value, 
         "id": reply.id,
         "type": "message",
         "role": "assistant",
-        "model": r.model,
+        "model": reply.model,
         "content": content,
         "stop_reason": stop_reason(r.finish_reason),
         "stop_sequence": null,

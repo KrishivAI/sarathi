@@ -1,3 +1,4 @@
+// Derived from Ultrafast Gateway @ c9c3eaf (MIT); see PROVENANCE.md
 // SPDX-License-Identifier: Apache-2.0
 //! The formats a client can speak to a server built on this crate: OpenAI
 //! Chat Completions, Anthropic Messages and OpenAI Responses.
@@ -26,6 +27,13 @@ use super::types::{ChatRequest, ChatResponse, StreamEvent};
 /// The largest request body [`parse_request`] reads, in bytes. Nesting is
 /// limited to 128 levels.
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+
+/// The most text, call names, call ids and arguments of one streamed answer,
+/// in bytes: some formats repeat all of it in their last event.
+const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
+
+/// The most tool calls of one streamed answer.
+const MAX_STREAM_CALLS: usize = 1024;
 
 /// How much of a string sent by the client an error or a `dropped` entry
 /// repeats, in characters.
@@ -121,11 +129,17 @@ pub fn write_error(format: ClientFormat, status: u16, message: &str) -> Vec<u8> 
 /// Every stream ends well formed: with the end of the answer, or with an
 /// error in the client's format when the provider's events fail, stop early
 /// or come in an order that has no meaning. Nothing is written after that.
+///
+/// An answer of more than 32 MiB of text and tool calls, or of more than
+/// 1,024 tool calls, ends with an error too, so the memory a stream takes
+/// has a limit.
 #[derive(Debug)]
 pub struct ResponseStream {
     renderer: Renderer,
     /// The tool calls that were started, by index.
     calls: HashSet<u32>,
+    /// The bytes of text and tool calls so far.
+    bytes: usize,
     ended: bool,
 }
 
@@ -148,6 +162,7 @@ impl ResponseStream {
         Self {
             renderer,
             calls: HashSet::new(),
+            bytes: 0,
             ended: false,
         }
     }
@@ -169,6 +184,15 @@ impl ResponseStream {
         };
         if !in_order {
             return self.fail("the provider sent the parts of a tool call in the wrong order");
+        }
+        self.bytes = self.bytes.saturating_add(match event {
+            StreamEvent::Delta { text } => text.len(),
+            StreamEvent::ToolCallStart { id, name, .. } => id.len() + name.len(),
+            StreamEvent::ToolCallDelta { arguments, .. } => arguments.len(),
+            StreamEvent::Done { .. } => 0,
+        });
+        if self.bytes > MAX_STREAM_BYTES || self.calls.len() > MAX_STREAM_CALLS {
+            return self.fail("the provider's answer is too large");
         }
         match &mut self.renderer {
             Renderer::OpenAiChat { reply, first } => {

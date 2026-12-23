@@ -146,7 +146,7 @@ fn a_body_over_the_limit_is_refused() {
     body.resize(MAX_REQUEST_BYTES - 2, b'x');
     body.extend_from_slice(b"\"}");
     assert_eq!(body.len(), MAX_REQUEST_BYTES);
-    replace_model(&body, "a").unwrap();
+    assert!(replace_model(&body, "a").unwrap() == body);
     body.push(b' ');
     let e = replace_model(&body, "a").unwrap_err();
     assert!(message(&e).contains("larger than"), "{e:?}");
@@ -261,20 +261,44 @@ async fn a_cut_answer_gives_its_bytes_and_then_an_error() {
         serve(Script::sse(vec![b"event: ping\n".to_vec(), b"data: {}\n\n".to_vec()]).cut()).await;
     let (body, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
     assert!(body.starts_with(b"event: ping\n"));
-    assert!(e.is_some());
+    let e = e.unwrap();
+    assert_eq!(e.kind, ErrorKind::Network);
+    assert!(e.retryable);
+}
+
+#[tokio::test]
+async fn an_event_stream_that_closes_before_its_end_event_gives_an_error() {
+    let ping = b"event: ping\ndata: {}\n\n".to_vec();
+    let server = serve(Script::sse(vec![ping.clone()])).await;
+    let (body, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
+    assert_eq!(body, ping);
+    let e = e.unwrap();
+    assert_eq!(e.kind, ErrorKind::Network);
+    assert!(e.retryable);
+
+    // An error event is an end too.
+    let failed = b"event: error\ndata: {}\n\n".to_vec();
+    let server = serve(Script::sse(vec![ping, failed])).await;
+    let (_, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
+    assert!(e.is_none(), "{e:?}");
 }
 
 #[tokio::test]
 async fn a_quiet_stream_times_out() {
     let server = serve(Script::sse(vec![b"event: ping\n".to_vec()]).stall()).await;
     let response = client(&server.url)
-        .with_timeout(Duration::from_millis(400))
+        .with_timeout(Duration::from_secs(5))
         .forward_messages(BODY.as_bytes().to_vec(), &ForwardHeaders::default())
         .await
         .unwrap();
-    let (body, e) = read(response).await;
-    assert_eq!(body, b"event: ping\n");
-    assert_eq!(e.unwrap().kind, ErrorKind::Timeout);
+    let mut body = response.body;
+    let first = body.next().await.unwrap().unwrap();
+    assert_eq!(first, b"event: ping\n".as_slice());
+    // From here the clock moves by itself: no real wait, and none that a slow machine can cut short.
+    tokio::time::pause();
+    let e = body.next().await.unwrap().unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Timeout);
+    assert!(body.next().await.is_none(), "an error ends the body");
 }
 
 #[tokio::test]
@@ -285,7 +309,9 @@ async fn a_redirect_is_refused_and_not_followed() {
     let result = client(&server.url)
         .forward_messages(BODY.as_bytes().to_vec(), &ForwardHeaders::default())
         .await;
-    assert!(result.is_err());
+    let e = result.unwrap_err();
+    assert_eq!((e.kind, e.status), (ErrorKind::InvalidRequest, Some(307)));
+    assert!(!e.retryable);
     assert!(target.requests().is_empty());
 }
 
@@ -296,7 +322,9 @@ async fn a_target_that_does_not_speak_the_format_is_refused() {
     let result = client
         .forward_messages(BODY.as_bytes().to_vec(), &ForwardHeaders::default())
         .await;
-    assert!(result.is_err());
+    let e = result.unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidRequest);
+    assert!(!e.retryable);
     assert!(server.requests().is_empty());
 }
 

@@ -282,6 +282,8 @@ fn renders_a_message() {
             ..Default::default()
         }),
     };
+    let named = super::render_response(&r, &reply("msg_1", "asked-for", 0)).unwrap();
+    assert_eq!(named["model"], "asked-for");
     let v = render_response(&r);
     assert_eq!(v["type"], "message");
     assert_eq!(v["role"], "assistant");
@@ -494,7 +496,8 @@ fn parses_tool_use_and_tool_result_blocks() {
     assert_eq!(r.messages[2].tool_call_id.as_deref(), Some("t1"));
     assert_eq!(r.messages[2].joined_text(), "r1");
     assert_eq!(r.messages[3].tool_call_id.as_deref(), Some("t2"));
-    assert_eq!(r.messages[3].joined_text(), "r2");
+    // Two text blocks of one result stay two lines.
+    assert_eq!(r.messages[3].joined_text(), "r\n2");
     assert_eq!(r.messages[4].joined_text(), "thanks");
     assert!(r.messages[4].tool_calls.is_empty());
     // Only tool results: no empty user message follows.

@@ -206,6 +206,9 @@ pub(super) fn parse_tool_choice(v: Value) -> Result<ToolChoice, TranslateError> 
                     "tool_choice type is not supported yet".into(),
                 ));
             }
+            if let Some(f) = v["function"].as_object() {
+                reject_unknown(f, &["name"])?;
+            }
             v["function"]["name"]
                 .as_str()
                 .map(|n| ToolChoice::Tool(n.to_string()))
@@ -522,7 +525,7 @@ pub(super) fn render_response(r: &ChatResponse, reply: &Reply) -> Value {
         "id": reply.id,
         "object": "chat.completion",
         "created": reply.created,
-        "model": r.model,
+        "model": reply.model,
         "choices": [{
             "index": 0,
             "message": message,

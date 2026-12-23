@@ -337,7 +337,7 @@ fn developer_messages_become_system() {
 #[test]
 fn unknown_fields_items_and_tools_are_dropped_and_named() {
     let r = ok(json!({"model":"m","bogus":1,"nothing":null,
-        "input":[{"type":"item_reference","id":"x"},{"role":"user","content":"hi"}],
+        "input":[{"type":"web_search_call","id":"x"},{"role":"user","content":"hi"}],
         "tools":[{"type":"function","name":"w","extra":1},{"type":"namespace","name":"n","tools":[]}],
         "tool_choice":{"type":"file_search"},
         "reasoning":{"effort":"low","mode":"pro"}}));
@@ -345,7 +345,7 @@ fn unknown_fields_items_and_tools_are_dropped_and_named() {
         r.dropped,
         vec![
             "bogus",
-            "input[0]:item_reference",
+            "input[0]:web_search_call",
             "reasoning.mode",
             "tools[0].extra",
             "tools[1]:namespace",
@@ -441,11 +441,15 @@ fn custom_tool_round_trip() {
     );
     assert!(out.contains(r#""delta":"*** Begin Patch""#));
     assert!(out.contains(r#""input":"*** Begin Patch""#));
-    let done = out
-        .rsplit("event: response.output_item.done\ndata: ")
-        .next()
-        .unwrap();
-    assert!(done.contains(r#""status":"completed""#));
+    let done: Vec<&str> = out
+        .split("event: response.output_item.done\ndata: ")
+        .skip(1)
+        .collect();
+    assert_eq!(done.len(), 1, "{out}");
+    let done: Value = serde_json::from_str(done[0].lines().next().unwrap()).unwrap();
+    assert_eq!(done["item"]["type"], "custom_tool_call");
+    assert_eq!(done["item"]["status"], "completed");
+    assert_eq!(done["item"]["input"], "*** Begin Patch");
 }
 
 #[test]
@@ -890,4 +894,32 @@ fn a_stream_error_is_an_error_event_with_the_next_sequence_number() {
     // Before anything was sent the error is still sequence 0.
     let mut r = renderer("resp_abc", "m", 5, echo());
     assert_eq!(events(&r.error("x"))[0].1["sequence_number"], 0);
+}
+
+#[test]
+fn an_item_reference_is_refused() {
+    let m = refused(json!({"model":"m",
+        "input":[{"role":"user","content":"hi"},{"type":"item_reference","id":"x"}]}));
+    assert_eq!(m, "input[1]: 'item_reference' is not supported yet");
+}
+
+#[test]
+fn assistant_items_in_a_row_are_one_turn() {
+    let call = json!({"type":"function_call","call_id":"c","name":"w","arguments":"{}"});
+    let text = |t: &str| json!({"role":"assistant","content":t});
+    let r = ok(json!({"model":"m","input":[
+        call, text("a"), text("b"),
+        {"type":"function_call_output","call_id":"c","output":"sunny"}]}));
+    assert_eq!(r.messages.len(), 2);
+    assert_eq!(r.messages[0].role, Role::Assistant);
+    assert_eq!(r.messages[0].tool_calls.len(), 1);
+    assert_eq!(
+        r.messages[0].content,
+        vec![Part::Text("a".into()), Part::Text("b".into())]
+    );
+    assert_eq!(r.messages[1].role, Role::Tool);
+
+    let r = ok(json!({"model":"m","input":[
+        text("a"), {"role":"user","content":"u"}, text("b")]}));
+    assert_eq!(r.messages.len(), 3);
 }
