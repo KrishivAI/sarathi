@@ -862,21 +862,17 @@ fn an_output_schema_stays_strict_on_an_openai_target() {
             "output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}}}"#,
     )
     .unwrap();
-    for kind in [ProviderKind::OpenAi] {
-        let target = Target {
-            kind,
-            base_url: "https://api.example.com/v1".into(),
-            api_key: Some("k".into()),
-            model: "gpt-4o".into(),
-        };
-        let sent: Value =
-            serde_json::from_slice(&build_request(&target, &r).unwrap().body).unwrap();
-        assert_eq!(
-            sent["response_format"]["json_schema"]["strict"],
-            json!(true),
-            "{kind:?}"
-        );
-    }
+    let target = Target {
+        kind: ProviderKind::OpenAi,
+        base_url: "https://api.example.com/v1".into(),
+        api_key: Some("k".into()),
+        model: "gpt-4o".into(),
+    };
+    let sent: Value = serde_json::from_slice(&build_request(&target, &r).unwrap().body).unwrap();
+    assert_eq!(
+        sent["response_format"]["json_schema"]["strict"],
+        json!(true)
+    );
 }
 
 #[test]
