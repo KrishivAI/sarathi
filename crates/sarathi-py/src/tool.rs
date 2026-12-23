@@ -213,6 +213,9 @@ impl Options {
     }
 }
 
+/// The `contextvars` context of a turn.
+pub(crate) type Context = Arc<Py<PyAny>>;
+
 /// What a session's tools share with it.
 #[derive(Default)]
 pub(crate) struct Link {
@@ -228,7 +231,7 @@ impl Link {
         &self,
         py: Python<'_>,
         run: impl FnOnce() -> Result<T, E>,
-    ) -> PyResult<Result<(T, Arc<Py<PyAny>>), E>> {
+    ) -> PyResult<Result<(T, Context), E>> {
         let context = py.import("contextvars")?.call_method0("copy_context")?;
         let context = Arc::new(context.unbind());
         // Locked until the turn has started, so that its first tool waits for the context. A turn that is refused
