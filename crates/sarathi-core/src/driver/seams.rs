@@ -76,8 +76,11 @@ impl Received {
 }
 
 /// A model call that ended without an answer, after the caller's retries and failover.
+///
+/// It prints as its kind and its detail; the other fields are for a host that reports or logs more.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{kind}: {detail}")]
 pub struct CallFailure {
     /// The kind of failure.
     pub kind: ErrorKind,
@@ -378,5 +381,22 @@ impl StopSignal {
     pub(crate) fn fire(&self) {
         self.0.fired.store(true, Ordering::Release);
         self.0.notify.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_failure_passes_through_a_boxed_error() {
+        fn host() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Err(CallFailure::new(
+                ErrorKind::InvalidRequest,
+                "no model is set",
+            ))?
+        }
+        let text = host().err().map(|e| e.to_string());
+        assert_eq!(text.as_deref(), Some("invalid_request: no model is set"));
     }
 }
