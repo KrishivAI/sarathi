@@ -7,6 +7,7 @@ const KINDS: &[(ProviderKind, &str)] = &[
     (ProviderKind::OpenAi, "openai"),
     (ProviderKind::Anthropic, "anthropic"),
     (ProviderKind::Azure, "azure"),
+    (ProviderKind::Responses, "responses"),
 ];
 
 #[test]

@@ -1,16 +1,17 @@
 # sarathi-provider (S1)
-Wire clients and translation (Anthropic, OpenAI-compatible, Azure OpenAI), SSE, retries, failover, circuit breaker,
-budget, the Anthropic-native `messages()` call, provider profiles. Derived in part from the Ultrafast Gateway and Vyasa
-(`PROVENANCE.md`). Test that must always pass: the round-trip fixture test (`tests/native.rs`, `tests/native_prop.rs`).
+Wire clients and translation (Anthropic, OpenAI-compatible, Azure OpenAI, Responses), SSE, retries, failover, circuit
+breaker, budget, the Anthropic-native `messages()` call, provider profiles. Derived in part from the Ultrafast Gateway
+and Vyasa (`PROVENANCE.md`). Test that must always pass: the round-trip fixture test (`tests/native.rs`,
+`tests/native_prop.rs`).
 
 Layout: `src/wire/` is the no-IO half (build request bytes, parse answers and SSE; `wire::provider` holds the
 translated per-format code, `wire::native` the Anthropic-native call, `wire::openai_chat` the spliced OpenAI chat
 call), `src/http/` the reqwest client, `src/resilience/` retries, the circuit breaker, failover `Chain` and the budget
 check. The `server` feature (off by default; it adds no dependency) holds what a gateway needs: `wire::ingress` (client
 requests in, answers and streams out, for OpenAI chat, Anthropic and Responses), `wire::passthrough` (change only the
-model, pick the headers that cross, read the counts), `wire::estimate`, `http/forward.rs` and the Azure provider
-(`wire/provider/azure.rs`; without the feature its kind exists and its calls are refused by name). Keep IO out of
-`wire`. Copied files keep their `Derived from …` header line (`PROVENANCE.md`).
+model, pick the headers that cross, read the counts), `wire::estimate`, `http/forward.rs` and the Azure and
+Responses providers (`wire/provider/{azure,responses}.rs`; without the feature their kinds exist and their calls are
+refused by name). Keep IO out of `wire`. Copied files keep their `Derived from …` header line (`PROVENANCE.md`).
 
 Rules: every public enum is `#[non_exhaustive]`: providers and wire formats gain cases between releases. `ErrorKind`
 is `sarathi_protocol::ErrorKind` (non-exhaustive: matches need a wildcard arm). A stream that ends before its end

@@ -92,9 +92,9 @@ impl Target {
     }
 
     /// A provider's API at `base_url`, in `kind`'s wire format. For OpenAI's
-    /// format `base_url` includes the version segment, for Anthropic's it does not. An Azure target also needs a
-    /// deployment and an API version, so its calls are refused when it is built here: use `Target::azure` (feature
-    /// `server`).
+    /// two formats (chat completions and Responses) `base_url` includes the version segment, for Anthropic's it does
+    /// not. An Azure target also needs a deployment and an API version, so its calls are refused when it is built
+    /// here: use `Target::azure` (feature `server`).
     pub fn provider(
         kind: ProviderKind,
         base_url: impl Into<String>,

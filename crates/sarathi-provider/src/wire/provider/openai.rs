@@ -33,7 +33,7 @@ fn finish(s: &str) -> Option<FinishReason> {
 /// The arguments of a tool call as text, one rule for streams and whole
 /// answers: a string as it is, an object serialized (some compatibles send
 /// one), anything else nothing.
-fn arguments_text(v: &Value) -> Option<String> {
+pub(super) fn arguments_text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
         Value::Object(_) => Some(v.to_string()),
@@ -54,7 +54,7 @@ fn function_call_unsupported() -> TranslateError {
     TranslateError::Unsupported("provider response contains a legacy function call".into())
 }
 
-fn image_url(src: &ImageSource) -> String {
+pub(super) fn image_url(src: &ImageSource) -> String {
     match src {
         ImageSource::Url(u) => u.clone(),
         ImageSource::Base64 { media_type, data } => format!("data:{media_type};base64,{data}"),
@@ -293,7 +293,7 @@ struct WireCompletionDetails {
 }
 
 /// The prompt tokens that were not read from the cache. OpenAI counts the cached ones in `prompt_tokens`.
-fn uncached(prompt: Option<u64>, cached: Option<u64>) -> Option<u32> {
+pub(super) fn uncached(prompt: Option<u64>, cached: Option<u64>) -> Option<u32> {
     prompt.map(|n| saturate(n.saturating_sub(cached.unwrap_or(0))))
 }
 

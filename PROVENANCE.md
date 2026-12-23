@@ -24,7 +24,7 @@ The provider layer (`sarathi-provider`) is derived from the MIT-licensed Ultrafa
 | Copied to (`crates/sarathi-provider/`) | From (`crates/` at c9c3eaf) | Changes |
 |---|---|---|
 | `src/wire/{classify,error,sse,tags,types}.rs` | `translate/src/` | module paths; docs added; doc text naming removed providers or the gateway's other clients rewritten; `ErrorKind` is `sarathi_protocol::ErrorKind` (re-exported), and `ErrorKind::of_status` became `classify::kind_of_status`; `Usage` counts are `Option` (not reported is not zero) and gain `reasoning_tokens`; `ChatRequest::new`, `ChatResponse::new`; `ChatRequest`, `ChatResponse` and `Capabilities` are `#[non_exhaustive]` |
-| `src/wire/provider/mod.rs` | `translate/src/provider/mod.rs` | Gemini and Responses arms removed (the Gemini stream state and `StreamDecoder::finish`, which only Gemini used); the Azure arm is written here and runs only with the `server` feature; docs |
+| `src/wire/provider/mod.rs` | `translate/src/provider/mod.rs` | Gemini and Responses arms removed (the Gemini stream state and `StreamDecoder::finish`, which only Gemini used); the Azure and Responses arms are written here and run only with the `server` feature; docs |
 | `src/wire/provider/{anthropic,openai}.rs` | `translate/src/provider/` | the two ingress round-trip tests run only with the `server` feature; a key-order assertion compares values (no `preserve_order`) and two tests pin the sorted-key effect; `openai::body` takes a `Dialect` (what differs between OpenAI and Azure), written here; one index replaced by `get` |
 | `src/wire/ingress/{mod,openai,anthropic,responses}.rs`, `src/wire/ingress/{openai,anthropic,responses}/tests.rs` | `translate/src/ingress/` | behind the `server` feature; one entry point (`parse_request`, `write_response`, `write_error`, `ResponseStream`) over the three formats; a size limit on the body; prompt references removed; fields that are not carried over are named in `ChatRequest::dropped`; counts that were not reported are left out; a stream ends exactly once, with its end or an error; errors do not repeat the body; the tests moved to files of their own and follow these changes |
 | `tests/fixtures/agents/*` | `gateway/tests/fixtures/agents/` | the README says where the recording scripts are |
@@ -39,7 +39,9 @@ The two crates' `lib.rs` files were replaced by `src/lib.rs`, `src/wire/mod.rs` 
 crate's doc moved into `lib.rs`). Written here, not copied: the Anthropic-native call (`src/wire/native/`,
 `src/http/native.rs`), the spliced OpenAI chat call (`src/{wire,http}/openai_chat.rs`), `src/resilience/{mod,retry}.rs`,
 the pass-through (`src/wire/passthrough.rs`, `src/http/forward.rs`), the token estimate (`src/wire/estimate.rs`), the
-Azure provider (`src/wire/provider/azure.rs`, from Microsoft's published API description) and
+Azure provider (`src/wire/provider/azure.rs`, from Microsoft's published API description), the Responses provider
+(`src/wire/provider/responses.rs` and `responses/tests.rs`, from OpenAI's published API description; its stream fixture
+`tests/fixtures/responses/` was made by hand, not recorded) and
 `tests/{native,native_prop,openai_chat,resilience,passthrough,server_streams,azure,public_kinds}.rs` with
 `tests/fixtures/anthropic-native/`.
 

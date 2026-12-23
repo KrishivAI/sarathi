@@ -6,6 +6,8 @@ mod anthropic;
 #[cfg(feature = "server")]
 mod azure;
 mod openai;
+#[cfg(feature = "server")]
+mod responses;
 
 use std::fmt;
 
@@ -59,15 +61,18 @@ pub enum ProviderKind {
     /// Azure OpenAI: OpenAI's chat format under a deployment's address. Calls need the `server` feature; without it
     /// they are refused as unsupported.
     Azure,
+    /// OpenAI's Responses API, without stored state. Calls need the `server` feature, as Azure's do.
+    Responses,
 }
 
 impl ProviderKind {
-    /// The kind named `s` (`openai`, `anthropic`, `azure`), or `None`.
+    /// The kind named `s` (`openai`, `anthropic`, `azure`, `responses`), or `None`.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "openai" => Some(ProviderKind::OpenAi),
             "anthropic" => Some(ProviderKind::Anthropic),
             "azure" => Some(ProviderKind::Azure),
+            "responses" => Some(ProviderKind::Responses),
             _ => None,
         }
     }
@@ -78,6 +83,7 @@ impl ProviderKind {
             ProviderKind::OpenAi => "openai",
             ProviderKind::Anthropic => "anthropic",
             ProviderKind::Azure => "azure",
+            ProviderKind::Responses => "responses",
         }
     }
 }
@@ -213,8 +219,10 @@ pub fn build_request(target: &Target, req: &ChatRequest) -> Result<HttpRequest, 
         ProviderKind::Anthropic => anthropic::build(target, req),
         #[cfg(feature = "server")]
         ProviderKind::Azure => azure::build(target, req),
+        #[cfg(feature = "server")]
+        ProviderKind::Responses => responses::build(target, req),
         #[cfg(not(feature = "server"))]
-        ProviderKind::Azure => Err(needs_server(target.kind)),
+        ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(target.kind)),
     }
 }
 
@@ -245,8 +253,10 @@ pub fn parse_response(
         ProviderKind::Anthropic => anthropic::parse(body),
         #[cfg(feature = "server")]
         ProviderKind::Azure => openai::parse(body),
+        #[cfg(feature = "server")]
+        ProviderKind::Responses => responses::parse(body),
         #[cfg(not(feature = "server"))]
-        ProviderKind::Azure => Err(needs_server(kind)),
+        ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(kind)),
     }
 }
 
@@ -348,8 +358,10 @@ impl StreamDecoder {
                 ProviderKind::Anthropic => anthropic::decode(&mut self.state, &ev, &mut out),
                 #[cfg(feature = "server")]
                 ProviderKind::Azure => openai::decode(&mut self.state, &ev, &mut out),
+                #[cfg(feature = "server")]
+                ProviderKind::Responses => responses::decode(&mut self.state, &ev, &mut out),
                 #[cfg(not(feature = "server"))]
-                ProviderKind::Azure => Err(needs_server(self.kind)),
+                ProviderKind::Azure | ProviderKind::Responses => Err(needs_server(self.kind)),
             };
             if let Err(e) = result {
                 self.failed = true;
@@ -455,6 +467,8 @@ mod tests {
         ProviderKind::Anthropic,
         #[cfg(feature = "server")]
         ProviderKind::Azure,
+        #[cfg(feature = "server")]
+        ProviderKind::Responses,
     ];
 
     #[test]
@@ -463,6 +477,7 @@ mod tests {
             (ProviderKind::OpenAi, "openai"),
             (ProviderKind::Anthropic, "anthropic"),
             (ProviderKind::Azure, "azure"),
+            (ProviderKind::Responses, "responses"),
         ] {
             assert_eq!(kind.as_str(), name);
             assert_eq!(ProviderKind::parse(name), Some(kind));
@@ -501,6 +516,12 @@ mod tests {
                 "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\"}}\n\n",
                 "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"never\"}}\n\n",
             ),
+            ProviderKind::Responses => concat!(
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"a\"}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"b\"}\n\n",
+                "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"overloaded\"}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"never\"}\n\n",
+            ),
         }
         .as_bytes()
         .to_vec()
@@ -514,23 +535,28 @@ mod tests {
             ProviderKind::Anthropic => {
                 b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n"
             }
+            ProviderKind::Responses => {
+                b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n"
+            }
         }
     }
 
     #[cfg(not(feature = "server"))]
     #[test]
-    fn azure_without_the_server_feature_is_refused_by_name() {
-        let refused = |e: TranslateError| {
-            let expected = "calls to azure need the `server` feature";
-            assert_eq!(e, TranslateError::Unsupported(expected.into()));
-        };
-        let target = Target::new(ProviderKind::Azure, "https://r.example", None, "m")
-            .with_deployment("d", "2024-10-21");
-        refused(build_request(&target, &ChatRequest::new("m", vec![])).unwrap_err());
-        refused(parse_response(ProviderKind::Azure, 200, b"{}").unwrap_err());
-        let mut d = StreamDecoder::new(ProviderKind::Azure);
-        refused(d.feed(valid_delta(ProviderKind::Azure)).unwrap_err());
-        assert_eq!(d.feed(valid_delta(ProviderKind::Azure)).unwrap(), vec![]);
+    fn a_kind_that_needs_the_server_feature_is_refused_by_name() {
+        for kind in [ProviderKind::Azure, ProviderKind::Responses] {
+            let refused = |e: TranslateError| {
+                let expected = format!("calls to {} need the `server` feature", kind.as_str());
+                assert_eq!(e, TranslateError::Unsupported(expected));
+            };
+            let target = Target::new(kind, "https://r.example", None, "m")
+                .with_deployment("d", "2024-10-21");
+            refused(build_request(&target, &ChatRequest::new("m", vec![])).unwrap_err());
+            refused(parse_response(kind, 200, b"{}").unwrap_err());
+            let mut d = StreamDecoder::new(kind);
+            refused(d.feed(valid_delta(kind)).unwrap_err());
+            assert_eq!(d.feed(valid_delta(kind)).unwrap(), vec![]);
+        }
     }
 
     fn two_deltas() -> Vec<StreamEvent> {

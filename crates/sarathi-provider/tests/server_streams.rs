@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Every client format against every provider format: requests, whole answers, streams and broken streams.
 //!
-//! The provider answers are the crate's existing fixtures. What is written for the OpenAI and Anthropic formats is
-//! read back with this crate's own provider side, so each side checks the other; Responses is checked field by field.
+//! The provider answers are the crate's existing fixtures. What is written for each format is read
+//! back with this crate's own provider side, so each side checks the other; Responses is also checked field by field.
 #![cfg(feature = "server")]
 #![expect(clippy::unwrap_used, reason = "test code")]
 
@@ -22,10 +22,11 @@ const FORMATS: [ClientFormat; 3] = [
     ClientFormat::Anthropic,
     ClientFormat::Responses,
 ];
-const PROVIDERS: [ProviderKind; 3] = [
+const PROVIDERS: [ProviderKind; 4] = [
     ProviderKind::OpenAi,
     ProviderKind::Anthropic,
     ProviderKind::Azure,
+    ProviderKind::Responses,
 ];
 
 const IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
@@ -36,6 +37,7 @@ fn stream_fixture(kind: ProviderKind) -> &'static [u8] {
             include_bytes!("fixtures/openai/stream_tool_calls.txt")
         }
         ProviderKind::Anthropic => include_bytes!("fixtures/anthropic/stream_tool_use.txt"),
+        ProviderKind::Responses => include_bytes!("fixtures/responses/stream_tool_calls.txt"),
         other => panic!("no fixture for {other:?}"),
     }
 }
@@ -234,6 +236,14 @@ fn a_conversation_reaches_every_provider_from_every_format() {
                     assert_eq!(body["messages"][4]["content"], "arena", "{at}");
                     ClientFormat::OpenAiChat
                 }
+                ProviderKind::Responses => {
+                    assert_eq!(body["store"], false, "{at}");
+                    let image = &body["input"][1]["content"][1];
+                    assert_eq!(image["image_url"], IMAGE, "{at}");
+                    assert_eq!(body["input"][3]["call_id"], "c2", "{at}");
+                    assert_eq!(body["input"][5]["output"], "arena", "{at}");
+                    ClientFormat::Responses
+                }
                 _ => {
                     assert_eq!(body["messages"][1]["content"][1]["id"], "c2", "{at}");
                     let image = &body["messages"][0]["content"][1]["source"];
@@ -266,9 +276,16 @@ fn a_whole_answer_keeps_its_text_calls_reason_and_counts() {
         {"type": "tool_use", "id": "a", "name": "f", "input": {"x": 1}},
         {"type": "tool_use", "id": "b", "name": "g", "input": {}}],
         "usage": {"input_tokens": 20, "output_tokens": 30}});
+    let responses = json!({"id": "r", "model": "real", "status": "completed", "output": [
+        {"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": "Let me check."}]},
+        {"type": "function_call", "call_id": "a", "name": "f", "arguments": "{\"x\":1}"},
+        {"type": "function_call", "call_id": "b", "name": "g", "arguments": "{}"}],
+        "usage": {"input_tokens": 20, "output_tokens": 30}});
     for (kind, body) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
+        (ProviderKind::Responses, responses),
     ] {
         let answer = parse_response(kind, 200, body.to_string().as_bytes()).unwrap();
         for format in FORMATS {
@@ -284,7 +301,7 @@ fn a_whole_answer_keeps_its_text_calls_reason_and_counts() {
                     assert_eq!(calls_in_responses(&v["output"]).len(), 2, "{v}");
                     assert_eq!(v["usage"]["input_tokens"], 20, "{v}");
                     assert_eq!(v["usage"]["output_tokens"], 30, "{v}");
-                    continue;
+                    ProviderKind::Responses
                 }
             };
             let back = parse_response(own, 200, &out).unwrap();
@@ -330,7 +347,7 @@ fn a_stream_keeps_its_text_and_parallel_calls() {
                         assert_eq!(v["sequence_number"], i, "{v}");
                         assert_eq!(e.event.as_deref(), v["type"].as_str());
                     }
-                    continue;
+                    ProviderKind::Responses
                 }
             };
             let back = events(own, &out);
@@ -398,9 +415,13 @@ fn a_provider_error_in_the_middle_ends_the_stream_with_that_error() {
     let anthropic = "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n\
         event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"over \\\"capacity\\\"\"}}\n\n\
         data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n";
+    let responses = "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Hi\"}\n\n\
+        event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"over \\\"capacity\\\"\"}\n\n\
+        data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n";
     for (kind, bytes) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
+        (ProviderKind::Responses, responses),
     ] {
         for format in FORMATS {
             for chunks in [vec![bytes.as_bytes()], bytes.as_bytes().chunks(1).collect()] {
