@@ -86,6 +86,7 @@ fn event_json(e: &StreamEvent) -> Option<Value> {
             "finish_reason": finish_reason.map(|f| f.as_openai()),
             "usage": usage.map(|u| json!({"input_tokens": u.input_tokens, "output_tokens": u.output_tokens})),
         }),
+        other => panic!("no fixture form for {other:?}"),
     })
 }
 

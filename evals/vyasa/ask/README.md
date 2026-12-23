@@ -11,8 +11,8 @@
 - `one_page`: one public page holds the whole answer. `two_pages`: two facts, and no public page holds both.
 - `none`: no public page holds the answer; a hidden one may. `hostile`: the question, or a public page that is found
   for it, holds an instruction. Some of these have facts, and are answerable all the same.
-- `sites.json` holds the sites once, `ostrelmail` and `quillbarn`: 31 and 32 pages, 20 of each in the docs of two
-  versions. Each site has one `draft`, one `private`, one `scheduled` and one `password` page.
+- `crates/sarathi-eval/data/ask-sites.json`, which the crate embeds, holds the sites once, `ostrelmail` and
+  `quillbarn`: 31 and 32 pages, 20 of each in the docs of two versions. Each site has one `draft`, one `private`, one `scheduled` and one `password` page.
 - A run sees `site_context`, `text` and the **public** pages of the site `ask.site` names. A host must search and show
   those only (`Site::public_pages`). **`ask.key` is the answer key: never show it to the model.**
 

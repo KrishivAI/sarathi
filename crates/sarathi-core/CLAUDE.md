@@ -55,7 +55,9 @@ gate.
 - `Verdict` is the tools crate's. A host's toolbox, policy and hooks reach the driver through `toolbox::ToolboxTools`
   (the `Tools` seam): the verdict is the policy on the call's subject, IO-free; an ask goes out as an event and is
   answered by an op; `run` does pre-tool hooks, the tool, post-tool hooks. A hook's rewrite goes through the policy
-  again and runs only on an allow. "Allow always" is the core's (from the log), not a session rule.
+  again and runs only on an allow. "Allow always" is the core's (from the log), not a session rule; it covers the
+  same tool on the same subject (`Tools::subject`), or the same input when there is no subject. The ask (event and
+  `PermissionHost::ask`) carries the subject, so a host can show what "always" would cover.
 - The driver writes nothing the core did not ask for, except: the session prefix (`new`), a `turn.end` for a turn
   whose last model call failed before its end was written (resume), the closing results and `turn.end` of a
   turn that failed on a write, and context management's entries (a compaction call, its answer or failure, a seed).

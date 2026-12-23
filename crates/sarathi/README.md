@@ -18,8 +18,25 @@ main types sit at the root:
 | `context` | `sarathi-context` | S2: context management |
 | `agent` | `sarathi-core` | S3: the run loop and its driver |
 
-The builder and an example agent are not here yet. Until they are, a host builds an `agent::driver::Driver` itself.
 No module is named like a standard or common crate (`core`, `log`), so `use sarathi::*;` keeps those paths.
+
+## An agent
+
+`AgentBuilder` puts a model, a system prompt and tools together:
+
+```rust,ignore
+let (mut agent, handle) = AgentBuilder::new(caller, "You count words.")
+    .tool(WordCount)
+    .build()
+    .await?;
+let end = agent.run_turn(Op::UserMessage { content }, &mut |event| println!("{event:?}")).await?;
+```
+
+The defaults are the careful ones: the session log stays in memory, a call that is not read-only is asked about, and
+every ask is refused. Open up what you mean to with `rule`, `mode` or `permissions`, keep the log with `store`, and go
+on with a session after a restart with `resume`. `build` returns the `agent::driver::Driver` itself.
+
+`cargo run -p sarathi --example offline_agent` runs a whole agent with a scripted model: no network, no key.
 
 ## Features
 
