@@ -63,5 +63,8 @@ tagged wrongly, and as missed when it is a duplicate.
 - `no_report` has no floor of its own; read it beside the floor.
 - A site has a handful of stories here. Finding the story among thousands is the work of the host's search, which this
   set does not test.
-- The texts are short and in English. The same story in another language is not tested.
+- A report names one linked story. A host that links an item more than once must report the wrong link if there was one;
+  the last link alone would hide it.
+- The texts are short and nearly all in English. One duplicate in each split is in German, too few to
+  say anything about other languages.
 - With 30 items measured, none linked wrongly still leaves room for a true rate of about 10% (95% confidence).

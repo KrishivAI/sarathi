@@ -34,8 +34,11 @@ def whole(thing):
     return thing["title"] + "\n" + thing["text"]
 
 
-def item(family, name, n, made):
+def item(family, name, n, place, made):
     stories = [{"id": i, "title": t, "text": x} for i, t, x, _ in family["stories"]]
+    # The story the item is about stands at `place`, so that no kind of item has a usual one.
+    turn = ([s["id"] for s in stories].index(made["of"]) - place) % 4 if made["of"] else place
+    stories = stories[turn:] + stories[:turn]
     marks = {i: m for i, _, _, m in family["stories"]}
     is_dup = made["kind"] == "duplicate" or made.get("dup", False)
     where = (family["id"], made["title"])
@@ -90,12 +93,16 @@ def item(family, name, n, made):
 
 def build():
     items = []
+    seen = Counter()
     for n, family in enumerate(FAMILIES):
         assert len(family["items"]) == 5 and len(family["stories"]) == 4, family["id"]
         # The id of a brief may reach the model, so the letter does not tell the kind.
         turn = n % 5
         order = family["items"][turn:] + family["items"][:turn]
-        items += [item(family, f"feed-{family['id']}-{c}", n + i, m) for i, (c, m) in enumerate(zip("abcde", order))]
+        for i, (letter, made) in enumerate(zip("abcde", order)):
+            kind = (family["split"], made["kind"])
+            items.append(item(family, f"feed-{family['id']}-{letter}", n + i, seen[kind] % 4, made))
+            seen[kind] += 1
     return [b for b, _ in items], [a for _, a in items]
 
 
