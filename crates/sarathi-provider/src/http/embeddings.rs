@@ -23,12 +23,7 @@ impl EmbeddingsRequest {
         model: impl Into<String>,
         input: impl IntoIterator<Item = T>,
     ) -> Self {
-        embeddings::EmbeddingsRequest {
-            model: model.into(),
-            input: input.into_iter().map(Into::into).collect(),
-            dimensions: None,
-        }
-        .into()
+        embeddings::EmbeddingsRequest::new(model, input).into()
     }
 
     /// Asks for vectors of `n` numbers, for a model that can shorten them.

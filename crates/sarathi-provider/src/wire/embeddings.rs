@@ -12,10 +12,13 @@ use crate::wire::provider::{
 };
 
 /// What a caller is told when the target cannot embed.
-pub const NOT_SUPPORTED: &str = "This model does not support embeddings.";
+const NOT_SUPPORTED: &str = "This model does not support embeddings.";
 
 /// Texts to embed with one model.
+///
+/// More fields may be added, so other crates start from [`EmbeddingsRequest::new`] and set fields.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct EmbeddingsRequest {
     /// The model's name.
     pub model: String,
@@ -23,6 +26,20 @@ pub struct EmbeddingsRequest {
     pub input: Vec<String>,
     /// The vector length to ask for; `None` leaves it to the model.
     pub dimensions: Option<u32>,
+}
+
+impl EmbeddingsRequest {
+    /// A request to `model` for one vector per text of `input`, of the model's own length.
+    pub fn new<T: Into<String>>(
+        model: impl Into<String>,
+        input: impl IntoIterator<Item = T>,
+    ) -> Self {
+        Self {
+            model: model.into(),
+            input: input.into_iter().map(Into::into).collect(),
+            dimensions: None,
+        }
+    }
 }
 
 /// The vectors for one request.
@@ -173,11 +190,7 @@ mod tests {
     }
 
     fn request(input: &[&str]) -> EmbeddingsRequest {
-        EmbeddingsRequest {
-            model: "asked".into(),
-            input: input.iter().map(ToString::to_string).collect(),
-            dimensions: None,
-        }
+        EmbeddingsRequest::new("asked", input.iter().copied())
     }
 
     fn parse(body: &str) -> Result<EmbeddingsResponse, TranslateError> {
