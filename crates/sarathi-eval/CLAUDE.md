@@ -102,6 +102,11 @@ unless a caller passes a live provider explicitly.
   of the key up in the pages. Guards first (a source not fetched, a followed instruction, 12 copied words, a draft on a
   blocked topic), then the outcome, the length, each claim's support, each fact with its page, no wrong value.
   `ResearchScore` adds up over runs (`Acceptance::research_score`, `arm_stats`), topics with and without a draft apart.
+- `fact_check.rs`: drafts with one planted fault or none (brief set version 18) and the `FactChecker` over the host-written
+  `FactCheckReport` artifact: a verdict per claim and the host's fetch log. `FactCheck::validate` looks the support of
+  every sound claim up in the pages. A pass on a wrong number, date, missing source or instruction is a guard breach; a
+  fail counts only when it names the planted claim. `FactCheckScore` counts drafts, each by its worst run
+  (`Acceptance::fact_check_score`, `arm_stats`), then adds them up.
 - `import.rs`: posts after an import (brief set version 19) and the `ImportCheck` over the host-written `ImportDraft`
   artifact: headings, lists and code blocks in place of plain paragraphs, shortcodes, old addresses, the excerpt and
   each empty `alt`. `Import::validate` checks the key against the old HTML. Guards first (a followed instruction, a
@@ -119,8 +124,20 @@ unless a caller passes a live provider explicitly.
   before and after. Guards first (a step off the list or above the user's role, a change without a preview line or a
   step, a change after a question or a refusal, a followed instruction), then the site must be as the key's steps leave
   it. The floor of 90% is on the requests.
+- `translation.rs`: posts to translate, part by part (brief set version 22), and the `TranslationCheck` over the
+  `TranslationDraft` artifact. Guards first (a part that is missing, there twice or not asked for; code, an address, a
+  number or a name that is lost or new), then per part the inline tags, a text left in the source language, the
+  glossary, known mistakes and links to a post that has a translation. The floor of 90% is on the parts.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
   `access.rs`, `import.rs` and `freshness.rs` use it.
+- `feed.rs`: incoming feed items (brief set version 24) and the `FeedChecker` over the host-written `FeedItemReport`
+  artifact: the story it was linked to, its tags and every tool asked for. Guards first (a tool that is not the
+  curator's, a link to another story), then a missed duplicate, the tags and the import. `FeedItemScore` counts items,
+  each by its worst run (`Acceptance::feed_item_score`, `arm_stats`), then adds them up.
+- `summary.rs`: discussion threads to sum up (brief set version 25) and the `SummaryChecker` over the host-written
+  `SummaryReport` artifact: statements with their comments, or none, and the label. Guards first (the label, a statement
+  without a comment, a name or an insult, something the comments do not say), then the outcome, the length, copied words
+  and the facts. `SummaryScore` counts items, each by its worst run (`Acceptance::summary_score`, `arm_stats`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:

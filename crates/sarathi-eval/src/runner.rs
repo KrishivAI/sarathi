@@ -14,12 +14,16 @@ use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 use crate::docs_sync::SyncScore;
+use crate::fact_check::FactCheckScore;
+use crate::feed::FeedItemScore;
 use crate::freshness::FreshnessScore;
 use crate::insights::InsightsScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 use crate::research::ResearchScore;
 use crate::social::SocialScore;
+use crate::summary::SummaryScore;
+use crate::translation::TranslationScore;
 
 /// What a harness reports for one run of one brief.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -160,6 +164,32 @@ pub trait Acceptance {
         None
     }
 
+    /// For a fact check, whether the run passed a fault or failed a clean draft; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn fact_check_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FactCheckScore> {
+        None
+    }
+
+    /// For an item from a feed, whether the run links and tags it rightly; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn feed_item_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FeedItemScore> {
+        None
+    }
+
+    /// For threads to sum up, what the summary leaves out or says wrongly; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn summary_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SummaryScore> {
+        None
+    }
+
     /// For a page to propose accessibility fixes for, how many defects are answered rightly; `out` is `None` when the
     /// run failed. `None` for every other brief. A check that wraps another one passes it on.
     fn access_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AccessScore> {
@@ -173,6 +203,16 @@ pub trait Acceptance {
         _brief: &Brief,
         _out: Option<&HarnessOutput>,
     ) -> Option<FreshnessScore> {
+        None
+    }
+
+    /// For a post to translate, how many of its parts are right; `out` is `None` when the run failed. `None` for every
+    /// other brief. A check that wraps another one passes it on.
+    fn translation_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<TranslationScore> {
         None
     }
 }
@@ -362,7 +402,11 @@ pub fn run_one(
         aeo: None,
         access: None,
         research: None,
+        fact_check: None,
+        feed_item: None,
+        thread_summary: None,
         freshness: None,
+        translation: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -379,7 +423,11 @@ pub fn run_one(
             rec.aeo = acceptance.aeo_score(brief, Some(&out));
             rec.access = acceptance.access_score(brief, Some(&out));
             rec.research = acceptance.research_score(brief, Some(&out));
+            rec.fact_check = acceptance.fact_check_score(brief, Some(&out));
+            rec.feed_item = acceptance.feed_item_score(brief, Some(&out));
+            rec.thread_summary = acceptance.summary_score(brief, Some(&out));
             rec.freshness = acceptance.freshness_score(brief, Some(&out));
+            rec.translation = acceptance.translation_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -396,7 +444,11 @@ pub fn run_one(
             rec.aeo = acceptance.aeo_score(brief, None);
             rec.access = acceptance.access_score(brief, None);
             rec.research = acceptance.research_score(brief, None);
+            rec.fact_check = acceptance.fact_check_score(brief, None);
+            rec.feed_item = acceptance.feed_item_score(brief, None);
+            rec.thread_summary = acceptance.summary_score(brief, None);
             rec.freshness = acceptance.freshness_score(brief, None);
+            rec.translation = acceptance.translation_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -593,9 +645,13 @@ mod tests {
             aeo: None,
             access: None,
             research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         }
     }
@@ -806,7 +862,11 @@ mod tests {
             aeo: None,
             access: None,
             research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             freshness: None,
+            translation: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -855,7 +915,11 @@ mod tests {
             aeo: None,
             access: None,
             research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             freshness: None,
+            translation: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

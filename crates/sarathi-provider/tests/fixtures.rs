@@ -173,9 +173,10 @@ async fn requests_on_the_wire() {
         for (k, v) in want["headers"].as_object().unwrap() {
             assert_eq!(header(k).as_deref(), v.as_str(), "{at}: header {k}");
         }
-        if want["headers"].get("x-uf-tags").is_none() {
-            assert_eq!(header("x-uf-tags"), None, "{at}: no tags header");
+        if want["headers"].get("x-krishiv-tags").is_none() {
+            assert_eq!(header("x-krishiv-tags"), None, "{at}: no tags header");
         }
+        assert_eq!(header("x-uf-tags"), None, "{at}: the old tags header");
         let auth = header(want["auth_header"].as_str().unwrap()).expect(&at);
         assert!(auth.contains(&key), "{at}: the key is in the auth header");
         let body: Value = serde_json::from_str(&body).unwrap();

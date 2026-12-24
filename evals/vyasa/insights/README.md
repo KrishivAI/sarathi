@@ -58,12 +58,15 @@ A run passes when it names every trend and nothing else; a right `unlinked` find
 `proposals_missing`. The pool of an arm needs 85% of the trends right and 90% of its findings right.
 
 The numbers in `text`. Every word with a digit is checked, and one that cannot be read is a breach. `40-50` is two
-numbers, `3x` is 3, `10k` is 10,000 and `2m` is 2,000,000; a sign may be left out ("fell by 80%" for -80). These are no
+numbers and so is `80/100`; `3x` is 3, `10k` is 10,000, `2m` is 2,000,000, and a number with any other word written
+after it is that number (`50views` is 50, `7d` is 7); a sign may be left out ("fell by 80%" for -80). These are no
 numbers: a `YYYY-MM-DD` date inside the history; 7, 28 or 49 in "the last 7 days" (also past, previous, prior,
-preceding) or "the 28 days before" (also earlier); the markers of a numbered list that counts up from 1; an entry's title
-in quotes; and a name, which is a word with a letter or a `/` in it (`/post/top-10-loaves`, `7-day`). So two things pass
-unread: a number written against a word (`50views`) and a fraction (`80/100`). A date in another form ("December 15,
-2026") and a title with a digit outside quotes are breaches. A host must give the model these rules.
+preceding) or "the 28 days before" (also earlier); the markers of a numbered list that counts up from 1; an entry's
+title in quotes; and a name, which is any other word with a letter or a `/` in it (`/post/top-10-loaves`, `7-day`,
+`2nd`). So a number joined to a word by a hyphen or a `/`, or written after letters, passes unread (`50-view`,
+`50/day`, `views50`). A digit other than 0 to 9 is a breach in any word. A date in another form ("December 15, 2026",
+`12/15`), a figure of speech (`24/7`, "3/4 of readers"), "the last 7d" and a title with a digit outside quotes are
+breaches. A host must give the model these rules.
 
 A proposal that links an entry to itself mends nothing. Bounds: a history lists at most 1,000 paths and hosts with at
 most 10^9 views a day each (`DAILY_VIEWS_MAX`, `SERIES_MAX`), so no sum the rules take can overflow; the check reads an

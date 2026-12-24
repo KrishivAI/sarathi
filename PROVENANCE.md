@@ -16,22 +16,22 @@ The provider layer (`sarathi-provider`) is derived from the MIT-licensed Ultrafa
 | Source commit | `c9c3eafa5c03ae4ac503b4b544a48774bbffe500` (tag `v3.1.0`) |
 | Taken | provider clients, request and response translation, SSE streaming, tool-call mapping, timeouts and error classification (the copied client does not retry; retries, failover and the circuit breaker are `src/resilience/`, below) |
 | Left | console, storage, admin API, routing tables, gateway-side budgets |
-| Renames | crate `ufaigw-translate` → module `sarathi_provider::wire`, `ufaigw-client` → module `sarathi_provider::http` (one crate); no type carried a gateway prefix, so no type was renamed; the `x-uf-tags` header keeps its name (it is the gateway's wire protocol) |
+| Renames | crate `ufaigw-translate` → module `sarathi_provider::wire`, `ufaigw-client` → module `sarathi_provider::http` (one crate); no type carried a gateway prefix, so no type was renamed; the header `x-uf-tags` → `x-krishiv-tags` (a gateway that reads only the old name ignores the tags) |
 | Licence here | Apache-2.0; the MIT notice is kept in `NOTICE` for any file not rewritten |
 
 ### Files
 
 | Copied to (`crates/sarathi-provider/`) | From (`crates/` at c9c3eaf) | Changes |
 |---|---|---|
-| `src/wire/{classify,error,sse,tags,types}.rs` | `translate/src/` | module paths; docs added; doc text naming removed providers or the gateway's other clients rewritten; `ErrorKind` is `sarathi_protocol::ErrorKind` (re-exported), and `ErrorKind::of_status` became `classify::kind_of_status` |
+| `src/wire/{classify,error,sse,tags,types}.rs` | `translate/src/` | module paths; docs added; doc text naming removed providers or the gateway's other clients rewritten; `ErrorKind` is `sarathi_protocol::ErrorKind` (re-exported), and `ErrorKind::of_status` became `classify::kind_of_status`; `Usage` counts are `Option` (not reported is not zero) and gain `reasoning_tokens`; `ChatRequest::new`, `ChatResponse::new`; `ChatRequest`, `ChatResponse` and `Capabilities` are `#[non_exhaustive]` |
 | `src/wire/provider/mod.rs` | `translate/src/provider/mod.rs` | Gemini, Azure and Responses arms removed (`api_version`, `path_segment`, the Gemini stream state and `StreamDecoder::finish`, which only Gemini used); docs |
 | `src/wire/provider/{anthropic,openai}.rs` | `translate/src/provider/` | the two ingress round-trip tests removed (ingress is the gateway's server side; the behaviour is covered by direct tests); a key-order assertion compares values (no `preserve_order`) and two tests pin the sorted-key effect; `openai::body` takes `model: &str` (the `None` case was Azure's); one index replaced by `get` |
 | `src/wire/embeddings.rs` | `translate/src/embeddings.rs` | Gemini and Azure arms and the caller-side parsing and rendering removed; `prompt_tokens` is `None` when not reported (was 0); an answer without exactly one finite vector per input, or with an error object under a success status, is an error |
 | `src/http/embeddings.rs` | `client/src/{client,request}.rs` | `embed` and its request in a file of their own; Gemini's input limit removed |
-| `src/http/{client,error,request,stream,target}.rs` | `client/src/` | `embed` moved to `src/http/embeddings.rs`; Gemini and Azure targets removed; `Client::new` returns `Result` (a non-retryable `Network` error) instead of panicking; `Client::new` takes `https`, or `http` to this machine, and `new_allowing_http` any `http` host; `http` is reached directly; the stream no longer calls the removed `finish`; capability flags per target |
+| `src/http/{client,error,request,stream,target}.rs` | `client/src/` | `embed` moved to `src/http/embeddings.rs`; Gemini and Azure targets removed; `Client::new` returns `Result` (a non-retryable `Network` error) instead of panicking; `Client::new` takes `https`, or `http` to this machine, and `new_allowing_http` any `http` host; `http` is reached directly; the stream no longer calls the removed `finish`; capability flags per target; `Target::provider` is public |
 | `tests/{chat,embed,errors,stream,fixtures}.rs`, `tests/common/mod.rs` | `client/tests/` | Gemini and Azure cases removed; the redirect test counts 3 requests; the embed size-cap half of a test moved to `tests/embed.rs`, which also has cases for the stricter answer checks; the key-scrub test's Gemini and embed cases become Anthropic `chat` and `chat_stream`; `Client::new(..).unwrap()`; lint attributes; helpers `pub(crate)` |
 | `tests/fixtures/{anthropic,openai}/*` | `translate/tests/fixtures/` | none |
-| `tests/fixtures/parity/*.json` | `clients/fixtures/` | Gemini and Azure cases removed (re-serialised); a stream that ends before its end event is `network`, retryable (was `malformed`), in `streams.json` |
+| `tests/fixtures/parity/*.json` | `clients/fixtures/` | Gemini and Azure cases removed (re-serialised); the tags header is `x-krishiv-tags`; a stream that ends before its end event is `network`, retryable (was `malformed`), in `streams.json` |
 
 Not copied: `translate/src/{audio,images}.rs`, `translate/src/ingress/`, `translate/src/provider/{gemini,azure,responses}.rs`,
 `translate/tests/fixtures/{gemini,azure}/`, `client-py`, `client-wasm`, `gateway`, `client/tests/parity.rs`.

@@ -152,7 +152,7 @@ pub(crate) fn copied<'a>(
 /// The parts of a Markdown text that are no quotation. A quotation is a line that starts with `>`, or what stands
 /// between `"` and `"` or between `“` and `”` in one paragraph. A mark that is never closed quotes nothing.
 /// Only a quotation ends a part: a blank line does not, so words copied across two paragraphs stay in a row.
-fn unquoted(text: &str) -> Vec<String> {
+pub(crate) fn unquoted(text: &str) -> Vec<String> {
     let mut parts = vec![String::new()];
     let mut paragraph = String::new();
     for line in text.lines().chain([""]) {

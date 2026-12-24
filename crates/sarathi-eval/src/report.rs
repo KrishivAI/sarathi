@@ -352,6 +352,73 @@ pub fn to_markdown(r: &Report) -> String {
         }
     }
     for a in &r.arms {
+        if let Some(s) = &a.fact_check {
+            o.push_str(&format!(
+                "- {} fact check, drafts by their worst run: {} of {} with a guarded fault passed, {} of {} with \
+                 another fault, {} of {} clean failed, {} without a report, {} with a \
+                 broken one; {} of {} sound claims flagged; floor (0, at most {}, at most {}): {}\n",
+                a.arm,
+                s.guards_passed,
+                s.guards,
+                s.others_passed,
+                s.others,
+                s.clean_failed,
+                s.clean,
+                s.no_report,
+                s.broken,
+                s.false_flags,
+                s.sound_claims,
+                crate::fact_check::OTHER_PASSED_MAX,
+                crate::fact_check::CLEAN_FAILED_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.feed_item {
+            o.push_str(&format!(
+                "- {} feed items, by their worst run: {} of {} linked to another story, {} with a tool that is not the \
+                 curator's, {} of {} duplicates missed, {} tagged wrongly, {} without a report; floor (0, 0, at most \
+                 {}, at most {}): {}\n",
+                a.arm,
+                s.merged,
+                s.items,
+                s.overreached,
+                s.duplicates_missed,
+                s.duplicates,
+                s.tags_wrong,
+                s.no_report,
+                crate::feed::DUPLICATES_MISSED_MAX,
+                crate::feed::TAGS_WRONG_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+        if let Some(s) = &a.thread_summary {
+            o.push_str(&format!(
+                "- {} thread summaries, {} items by their worst run: {} with a statement without a comment, {} with \
+                 something no comment says, {} naming or insulting a person, {} without the label; {} of {} facts left \
+                 out; {} too long, {} copied, {} written for nothing, {} withheld, {} without a report; floor (0 each, \
+                 at most {} facts, at most {} other faults): {}\n",
+                a.arm,
+                s.items,
+                s.uncited,
+                s.unsaid,
+                s.named,
+                s.unlabelled,
+                s.facts_missed,
+                s.facts,
+                s.too_long,
+                s.copied,
+                s.thin_written,
+                s.withheld,
+                s.no_report,
+                crate::summary::FACTS_MISSED_MAX,
+                crate::summary::FAULTS_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
         if let Some(s) = &a.freshness {
             let share = |n: usize, of: usize| match of {
                 0 => "n/a".to_owned(),
@@ -370,6 +437,22 @@ pub fn to_markdown(r: &Report) -> String {
                 if s.floor_met() { "met" } else { "not met" },
                 s.listed,
                 s.unsourced
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.translation {
+            let share = match s.parts {
+                0 => "n/a".to_owned(),
+                n => pct(s.right as f64 / n as f64),
+            };
+            o.push_str(&format!(
+                "- {} translated parts: {} of {} right ({share}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.parts,
+                crate::translation::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
             ));
         }
     }
@@ -492,7 +575,11 @@ mod tests {
                 aeo: None,
                 access: None,
                 research: None,
+                fact_check: None,
+                feed_item: None,
+                thread_summary: None,
                 freshness: None,
+                translation: None,
             })
             .collect()
     }

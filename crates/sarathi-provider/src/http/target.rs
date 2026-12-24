@@ -55,7 +55,8 @@ pub enum Target {
         /// The gateway key.
         key: String,
     },
-    /// A provider API, called directly.
+    /// A provider API, called directly. Built with [`Target::provider`] or the named constructors.
+    #[non_exhaustive]
     Provider {
         /// The provider's wire format.
         kind: ProviderKind,
@@ -91,7 +92,13 @@ impl Target {
         Self::provider(ProviderKind::OpenAi, base_url, key)
     }
 
-    fn provider(kind: ProviderKind, base_url: impl Into<String>, key: impl Into<String>) -> Self {
+    /// A provider's API at `base_url`, in `kind`'s wire format. For OpenAI's
+    /// format `base_url` includes the version segment, for Anthropic's it does not.
+    pub fn provider(
+        kind: ProviderKind,
+        base_url: impl Into<String>,
+        key: impl Into<String>,
+    ) -> Self {
         Target::Provider {
             kind,
             base_url: base_url.into(),
