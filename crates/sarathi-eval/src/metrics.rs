@@ -11,10 +11,13 @@ use crate::aeo::AeoScore;
 use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::docs_sync::SyncScore;
+use crate::fact_check::FactCheckScore;
+use crate::feed::FeedItemScore;
 use crate::freshness::FreshnessScore;
 use crate::insights::InsightsScore;
 use crate::research::ResearchScore;
 use crate::social::SocialScore;
+use crate::summary::SummaryScore;
 
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,8 +40,9 @@ pub struct TokenUsage {
 /// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
-/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`] and
-/// [`RunRecord::freshness`] joined version 3 before any record of it was made.
+/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`],
+/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`] and [`RunRecord::freshness`]
+/// joined version 3 before any record of it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -158,6 +162,18 @@ pub struct RunRecord {
     /// that is no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research: Option<ResearchScore>,
+    /// What a fact check passed and flagged ([`crate::runner::Acceptance::fact_check_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_check: Option<FactCheckScore>,
+    /// How a feed item was linked and tagged ([`crate::runner::Acceptance::feed_item_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_item: Option<FeedItemScore>,
+    /// What a summary left out or said wrongly ([`crate::runner::Acceptance::summary_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_summary: Option<SummaryScore>,
     /// How many of a post's outdated values are found and replaced rightly
     /// ([`crate::runner::Acceptance::freshness_score`]). Absent for a brief that is no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +367,18 @@ pub struct ArmStats {
     /// a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research: Option<ResearchScore>,
+    /// The arm's fact checks in drafts: each draft by its worst run, then added up; the floor holds for the total. Left
+    /// out of a report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_check: Option<FactCheckScore>,
+    /// The arm's feed items: each by its worst run, then added up; the floor holds for the total. Left out of a report
+    /// without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_item: Option<FeedItemScore>,
+    /// The arm's thread summaries: each by its worst run, then added up; the floor holds for the total. Left out of a
+    /// report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_summary: Option<SummaryScore>,
     /// The scores of the arm's freshness tasks, added up: the floor holds for the total. Left out of a report without
     /// such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -546,6 +574,30 @@ pub fn arm_stats(
             .iter()
             .filter_map(|r| r.research)
             .reduce(|a, b| [a, b].into_iter().sum()),
+        fact_check: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.fact_check)
+                    .reduce(FactCheckScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        feed_item: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.feed_item)
+                    .reduce(FeedItemScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        thread_summary: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.thread_summary)
+                    .reduce(SummaryScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
         freshness: own
             .iter()
             .filter_map(|r| r.freshness)
@@ -607,6 +659,9 @@ mod tests {
             aeo: None,
             access: None,
             research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             freshness: None,
         }
     }

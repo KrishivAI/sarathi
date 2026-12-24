@@ -16,6 +16,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from newsroom_plants_v1 import EXTRA_PAGES
 from newsroom_topics_v1 import ARMS, TOPICS
 
 SITE_CONTEXT = (
@@ -105,7 +106,7 @@ def main():
     out = Path(sys.argv[1])
     PAGES_FILE.parent.mkdir(exist_ok=True)
     (out / "research").mkdir(parents=True, exist_ok=True)
-    library = {"newsroom_pages": 1, "pages": pages}
+    library = {"newsroom_pages": 1, "pages": pages + EXTRA_PAGES}
     text = json.dumps(library, ensure_ascii=False, indent=1) + "\n"
     PAGES_FILE.write_text(text, encoding="utf-8")
     (out / "research" / "briefs.jsonl").write_text(lines({"sarathi_brief_set": BRIEF_SET}, briefs), encoding="utf-8")
