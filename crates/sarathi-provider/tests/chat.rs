@@ -21,8 +21,8 @@ fn check(r: &sarathi_provider::types::ChatResponse) {
     assert_eq!(r.content, "hello");
     assert_eq!(r.finish_reason, Some(FinishReason::Stop));
     let mut usage = Usage::default();
-    usage.input_tokens = 3;
-    usage.output_tokens = 2;
+    usage.input_tokens = Some(3);
+    usage.output_tokens = Some(2);
     assert_eq!(r.usage, Some(usage));
 }
 
@@ -83,7 +83,7 @@ async fn tags_go_to_a_gateway_and_never_to_a_provider() {
     let c = Client::new(Target::gateway(&g.url, "k")).unwrap();
     c.chat(req("m").tag("team", "search")).await.unwrap();
     let r = g.only();
-    assert!(r.contains(r#"x-uf-tags: {"team":"search"}"#), "{r}");
+    assert!(r.contains(r#"x-krishiv-tags: {"team":"search"}"#), "{r}");
 
     type Make = fn(&str) -> Target;
     let cases: [(Make, &str); 2] = [
@@ -95,7 +95,7 @@ async fn tags_go_to_a_gateway_and_never_to_a_provider() {
         let c = Client::new(target(&p.url)).unwrap();
         c.chat(req("m").tag("team", "search")).await.unwrap();
         let r = p.only();
-        assert!(!r.contains("x-uf-tags"), "{r}");
+        assert!(!r.contains("x-krishiv-tags"), "{r}");
         assert!(!r.contains("search"), "{r}");
     }
 }
@@ -108,7 +108,7 @@ async fn no_tags_means_no_header() {
         .chat(req("m"))
         .await
         .unwrap();
-    assert!(!g.only().contains("x-uf-tags"));
+    assert!(!g.only().contains("x-krishiv-tags"));
 }
 
 #[tokio::test]
@@ -127,12 +127,13 @@ async fn tags_over_one_kib_are_refused_before_sending() {
 async fn a_translate_request_converts() {
     let s = serve(Script::json(200, OPENAI_CHAT)).await;
     let c = Client::new(Target::gateway(&s.url, "k")).unwrap();
-    let mut t = sarathi_provider::types::ChatRequest::default();
-    t.model = "m".into();
-    t.messages = vec![sarathi_provider::types::Message::text(
-        sarathi_provider::types::Role::User,
-        "hi",
-    )];
+    let t = sarathi_provider::types::ChatRequest::new(
+        "m",
+        vec![sarathi_provider::types::Message::text(
+            sarathi_provider::types::Role::User,
+            "hi",
+        )],
+    );
     check(&c.chat(t).await.unwrap());
 }
 

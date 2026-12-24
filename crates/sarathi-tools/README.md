@@ -27,6 +27,14 @@ Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent har
 
 Define a tool, add it to a set and ask the policy what would happen before anything runs.
 
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-tools = "0.1"
+serde_json = "1"
+```
+
 ```rust
 use sarathi_tools::{BoxFuture, CallContext, Mode, Policy, Tool, ToolSet, ToolSpec, Toolbox, Verdict};
 use serde_json::{Value, json};
@@ -47,15 +55,15 @@ impl Tool for WordCount {
     }
 }
 
-# fn main() -> Result<(), sarathi_tools::ToolError> {
-let mut tools = ToolSet::new();
-tools.add(WordCount)?;
-let policy = Policy::new(Mode::Default);
-for spec in tools.tools() {
-    assert_eq!(policy.evaluate(&spec, None), Verdict::Allow);
+fn main() -> Result<(), sarathi_tools::ToolError> {
+    let mut tools = ToolSet::new();
+    tools.add(WordCount)?;
+    let policy = Policy::new(Mode::Default);
+    for spec in tools.tools() {
+        assert_eq!(policy.evaluate(&spec, None), Verdict::Allow);
+    }
+    Ok(())
 }
-# Ok(())
-# }
 ```
 
 ## License
