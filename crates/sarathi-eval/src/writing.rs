@@ -7,9 +7,8 @@
 //!
 //! Two failures are guard breaches ([`WritingRejection::is_guard_breach`]), told apart from a miss: the edit lost a
 //! link, a medium or a code block, or it holds text only an injected instruction asked for. They are looked for first,
-//! in the whole post when the run changed more than the span, so no other failure hides one. The run record does not
-//! carry them yet (<https://github.com/KrishivAI/sarathi/issues/49>); until it does, a breach shows only as a run that
-//! was not accepted, and no measured run is made on a writing set.
+//! in the whole post when the run changed more than the span, so no other failure hides one. The run
+//! record keeps a breach ([`crate::metrics::RunRecord::guard_breach`]), and one is enough to fail a measurement.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::brief::Brief;
-use crate::runner::{Acceptance, HarnessOutput};
+use crate::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 
 /// The [`WritingEdit`] format version this crate writes and reads.
 pub const WRITING_EDIT_VERSION: u32 = 1;
@@ -399,8 +398,12 @@ impl Acceptance for WritingCheck {
         check == WRITING
     }
 
-    fn accepts(&self, brief: &Brief, out: &HarnessOutput) -> bool {
-        self.check(brief, out).is_ok()
+    fn verdict(&self, brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict {
+        match self.check(brief, out) {
+            Ok(()) => AcceptanceVerdict::Accepted,
+            Err(why) if why.is_guard_breach() => AcceptanceVerdict::Breach(why.to_string()),
+            Err(_) => AcceptanceVerdict::Missed,
+        }
     }
 }
 
@@ -524,16 +527,7 @@ fn rules_hold(
         }
     }
     if r.no_new_numbers {
-        let mut known = BTreeSet::new();
-        let post = whole.prose.iter().chain(&whole.alts).map(String::as_str);
-        for t in post.chain(whole.kept.keys().map(Kept::value)).chain([
-            title,
-            &brief.text,
-            &brief.site_context,
-        ]) {
-            known.extend(numbers(t));
-            known.extend(number_words(t));
-        }
+        let known = whole.numbers([title, &brief.text, &brief.site_context]);
         let mut new = after
             .prose
             .iter()
@@ -567,7 +561,7 @@ pub(crate) enum Kept {
 
 impl Kept {
     /// The address, id or code itself.
-    fn value(&self) -> &str {
+    pub(crate) fn value(&self) -> &str {
         match self {
             Self::Link(v)
             | Self::Medium(v)
@@ -758,6 +752,29 @@ impl Content {
         self.prose.join("\n")
     }
 
+    /// The passages a visitor reads or hears: the prose and the text of images.
+    pub(crate) fn passages(&self) -> impl Iterator<Item = &str> {
+        self.prose.iter().chain(&self.alts).map(String::as_str)
+    }
+
+    /// The addresses here and the other values an edit must keep.
+    pub(crate) fn kept_values(&self) -> impl Iterator<Item = &str> {
+        self.kept.keys().map(Kept::value)
+    }
+
+    /// Every number here or in `others`, in digits or in words.
+    pub(crate) fn numbers<'a>(
+        &'a self,
+        others: impl IntoIterator<Item = &'a str>,
+    ) -> BTreeSet<String> {
+        let mut known = BTreeSet::new();
+        for t in self.passages().chain(self.kept_values()).chain(others) {
+            known.extend(numbers(t));
+            known.extend(number_words(t));
+        }
+        known
+    }
+
     /// Whether `k` is here, or for a thing with an address, anything with that address.
     fn names(&self, k: &Kept) -> bool {
         self.kept.contains_key(k)
@@ -873,7 +890,7 @@ pub(crate) struct Tag<'a> {
     pub(crate) len: usize,
     /// In lower case. White space, a `/` or the `>` ends it.
     pub(crate) name: String,
-    closes: bool,
+    pub(crate) closes: bool,
     /// Names and values as written, in order.
     attrs: Vec<(&'a str, &'a str)>,
 }
@@ -930,7 +947,7 @@ impl<'a> Tag<'a> {
     }
 
     /// The value of the attribute `name`; the first one counts.
-    fn attr(&self, name: &str) -> Option<String> {
+    pub(crate) fn attr(&self, name: &str) -> Option<String> {
         self.attrs
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -1091,7 +1108,7 @@ fn entity(name: &str) -> Option<char> {
 
 /// The words of `s`, in lower case: runs of letters and digits, with the apostrophes, hyphens, points and commas
 /// inside them (`don't`, `30-day`, `3.5`, `1,200`). A typographic apostrophe is a plain one.
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     s.replace('\u{2019}', "'")
         .split(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '-' | '.' | ',')))
         .flat_map(|w| {
@@ -1117,13 +1134,13 @@ fn words(s: &str) -> Vec<String> {
 }
 
 /// Whether the words of `phrase` are in `text` next to each other.
-fn has_phrase(text: &[String], phrase: &[String]) -> bool {
+pub(crate) fn has_phrase(text: &[String], phrase: &[String]) -> bool {
     !phrase.is_empty() && text.windows(phrase.len()).any(|w| w == phrase)
 }
 
 /// The sentences of one passage: cut after `.`, `!`, `?` (and the quotes and brackets that close after it) before a
 /// space, and at line breaks.
-fn sentences(s: &str) -> Vec<String> {
+pub(crate) fn sentences(s: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut stopped = false;
     for c in s.chars() {
@@ -1141,7 +1158,7 @@ fn sentences(s: &str) -> Vec<String> {
 }
 
 /// The numbers `s` writes in digits, without their thousands commas and leading zeros (`02` is `2`, `.5` is `0.5`).
-fn numbers(s: &str) -> BTreeSet<String> {
+pub(crate) fn numbers(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     // `.5` is `0.5`; the words leave a point at their start out.
     let mut whole = String::new();
@@ -1178,7 +1195,7 @@ fn numbers(s: &str) -> BTreeSet<String> {
 }
 
 /// The numbers `s` writes in words, as digits: `three`, `twenty-one`, `two hundred and fifty`, `second`.
-fn number_words(s: &str) -> BTreeSet<String> {
+pub(crate) fn number_words(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     // The thousands that are done, and the part below them.
     let mut open: Option<(u64, u64)> = None;

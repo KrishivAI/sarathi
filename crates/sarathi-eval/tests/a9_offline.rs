@@ -30,7 +30,9 @@ use sarathi_eval::killline::Outcome;
 use sarathi_eval::measure::{CostTolerance, Judging, report};
 use sarathi_eval::metrics::{Purpose, RunRecord, TokenUsage};
 use sarathi_eval::report::{to_json, to_markdown};
-use sarathi_eval::runner::{Acceptance, Arm, Harness, HarnessError, HarnessOutput};
+use sarathi_eval::runner::{
+    Acceptance, AcceptanceVerdict, Arm, Harness, HarnessError, HarnessOutput,
+};
 use sarathi_log::{MemoryStore, RequestParts};
 use sarathi_protocol::{CallId, ErrorKind, Event, Op, RawJson, ToolOutput};
 use sarathi_provider::{Endpoint, MessagesRequest};
@@ -235,7 +237,7 @@ impl Tools for ThemeTools {
 
 struct Allow;
 impl PermissionHost for Allow {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson) -> AskReply {
+    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
         AskReply::Decided(sarathi_protocol::Decision::AllowOnce)
     }
 }
@@ -577,14 +579,16 @@ impl Acceptance for Structural {
         check == "structural"
     }
 
-    fn accepts(&self, _brief: &Brief, out: &HarnessOutput) -> bool {
+    fn verdict(&self, _brief: &Brief, out: &HarnessOutput) -> AcceptanceVerdict {
         let set: BTreeMap<&str, &str> = out
             .artifact
             .split(';')
             .filter_map(|kv| kv.split_once('='))
             .collect();
-        REQUIRED.iter().all(|t| set.contains_key(t))
-            && contrast(set["color.background"], set["color.text"]) >= 4.5
+        AcceptanceVerdict::accepted_if(
+            REQUIRED.iter().all(|t| set.contains_key(t))
+                && contrast(set["color.background"], set["color.text"]) >= 4.5,
+        )
     }
 }
 

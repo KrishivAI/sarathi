@@ -51,7 +51,8 @@ pub enum Op {
 pub enum Decision {
     /// Run this call.
     AllowOnce,
-    /// Run this call and later calls of the same tool, for the rest of the session.
+    /// Run this call and, for the rest of the session, later calls of the same tool on the same subject (the path or
+    /// command it acts on). For a tool that reports no subject: later calls with the same input.
     AllowAlways,
     /// Do not run it; the model is told why.
     Deny {
