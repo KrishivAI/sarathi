@@ -4,13 +4,54 @@ Provider wire clients and translation (layer S1).
 
 The crate has two parts. `wire` builds request bytes and parses response bytes and SSE streams, with no IO. `http` sends
 them over reqwest with rustls (aws-lc-rs), offering post-quantum key exchange (X25519MLKEM768) first. The client does
-not retry, route or cache. Every error says whether trying again could help (`retryable`) and, when the provider said,
-how long to wait first (`retry_after`, otherwise `None`: the caller picks the wait). Retries, failover, the circuit
-breaker and the budget check live in `resilience` and are built on those two fields.
+not retry, route or cache. A base URL is `https`, or `http` to this machine; `Client::new_allowing_http` also takes
+`http` to other hosts, for a gateway on a trusted network. An `http` URL is reached directly; the environment's proxy
+settings apply to `https` only. Every error says whether trying again could help
+(`retryable`) and, when the provider said, how long to wait first (`retry_after`, otherwise `None`: the caller picks the
+wait). Retries, failover, the circuit breaker and the budget check live in `resilience` and are built on those two
+fields.
 
 For Anthropic, the native Messages call keeps thinking blocks, unknown block types and every escape byte for byte.
 Other providers use OpenAI-style chat completions. `chat_spliced` sends a request body spliced from slices rendered
 once, so their bytes go out unchanged; `chat` builds the body as a JSON value and serializes it, so it keeps no bytes.
+
+## Example
+
+Build a chat-completions request and read an answer, with no network and no key. To send requests, make a `Client`
+from a `Target`.
+
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-provider = "0.1"
+sarathi-protocol = "0.1"
+bytes = "1"
+serde_json = "1"
+```
+
+```rust
+use bytes::Bytes;
+use sarathi_protocol::RawJson;
+use sarathi_provider::wire::openai_chat::parse;
+use sarathi_provider::{ChatBody, ChatParams, TokenField};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let params = ChatParams::new("my-model", 256, TokenField::MaxTokens);
+    let mut request = ChatBody::new(params, Some(RawJson::string("You are brief.")), None);
+    request.push(RawJson::from_string(
+        r#"{"role":"user","content":"Say hello."}"#.into(),
+    )?);
+    assert!(
+        String::from_utf8(request.body())?.starts_with(r#"{"model":"my-model","max_tokens":256"#)
+    );
+
+    let raw = br#"{"choices":[{"message":{"role":"assistant","content":"Hello."},"finish_reason":"stop"}]}"#;
+    let answer = parse(Bytes::from_static(raw))?;
+    assert_eq!(answer.view.stop_reason.as_deref(), Some("stop"));
+    Ok(())
+}
+```
 
 Parts are derived from Ultrafast Gateway; see `PROVENANCE.md` in the repository and `NOTICE` in this package.
 

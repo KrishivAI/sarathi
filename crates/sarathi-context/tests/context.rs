@@ -718,6 +718,58 @@ async fn spill_round_trip_fs() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn spilled_output_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsSpill::new(dir.path());
+    let session = sarathi_protocol::SessionId(7);
+    store.put(session, "toolu_1", b"x".to_vec()).await.unwrap();
+    let file = store.path(session, "toolu_1");
+    let spill = file.parent().unwrap();
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(mode(spill), 0o700);
+    assert_eq!(mode(spill.parent().unwrap()), 0o700);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spill_keeps_existing_directory_modes_and_makes_a_leftover_temporary_file_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let chmod = |p: &std::path::Path, m| {
+        std::fs::set_permissions(p, PermissionsExt::from_mode(m)).unwrap();
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let root = tmp.path().join("root");
+    let store = FsSpill::new(&root);
+    let session = sarathi_protocol::SessionId(7);
+    store.put(session, "toolu_1", b"x".to_vec()).await.unwrap();
+    assert_eq!(
+        mode(&root),
+        mode(&plain),
+        "a new root gets the default mode"
+    );
+
+    let file = store.path(session, "toolu_2");
+    let spill = file.parent().unwrap();
+    chmod(spill, 0o755);
+    chmod(spill.parent().unwrap(), 0o755);
+    let name = file.file_name().unwrap().to_str().unwrap();
+    let left = spill.join(format!(".{name}.tmp"));
+    std::fs::write(&left, b"a longer torn write").unwrap();
+    chmod(&left, 0o644);
+    store.put(session, "toolu_2", b"y".to_vec()).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"y");
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(mode(spill), 0o755);
+    assert_eq!(mode(spill.parent().unwrap()), 0o755);
+}
+
 // Compaction by a model call.
 
 impl Script {

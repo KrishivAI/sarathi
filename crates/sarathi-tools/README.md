@@ -23,6 +23,49 @@ Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent har
 
 > **Status: pre-release.** The API is unstable until 1.0. The minimum supported Rust version is 1.94.
 
+## Example
+
+Define a tool, add it to a set and ask the policy what would happen before anything runs.
+
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-tools = "0.1"
+serde_json = "1"
+```
+
+```rust
+use sarathi_tools::{BoxFuture, Mode, Policy, Tool, ToolSet, ToolSpec, Toolbox, Verdict};
+use serde_json::{Value, json};
+
+struct WordCount;
+
+impl Tool for WordCount {
+    fn spec(&self) -> ToolSpec {
+        let schema = json!({"type": "object", "properties": {"text": {"type": "string"}}});
+        ToolSpec::new("word_count", "Counts the words in a text.", schema).read_only()
+    }
+
+    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let text = input["text"].as_str().ok_or("`text` is missing")?;
+            Ok(text.split_whitespace().count().to_string())
+        })
+    }
+}
+
+fn main() -> Result<(), sarathi_tools::ToolError> {
+    let mut tools = ToolSet::new();
+    tools.add(WordCount)?;
+    let policy = Policy::new(Mode::Default);
+    for spec in tools.tools() {
+        assert_eq!(policy.evaluate(&spec, None), Verdict::Allow);
+    }
+    Ok(())
+}
+```
+
 ## License
 
 Apache-2.0. See `LICENSE` and `NOTICE` in this package.

@@ -8,11 +8,22 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::access::AccessScore;
+use crate::aeo::AeoScore;
+use crate::ask::AskScore;
 use crate::audit::AuditScore;
 use crate::brief::{Brief, Split};
 use crate::docs_sync::SyncScore;
+use crate::fact_check::FactCheckScore;
+use crate::feed::FeedItemScore;
+use crate::freshness::FreshnessScore;
+use crate::insights::InsightsScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
+use crate::research::ResearchScore;
+use crate::social::SocialScore;
+use crate::summary::SummaryScore;
+use crate::translation::TranslationScore;
 
 /// What a harness reports for one run of one brief.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -112,6 +123,96 @@ pub trait Acceptance {
     /// For a docs sync, how the report compares with the key, whatever the verdict; `out` is `None` when the run
     /// failed. `None` for every other brief. A check that wraps another one passes it on.
     fn sync_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SyncScore> {
+        None
+    }
+
+    /// For an analytics insights task, how the note compares with the key, whatever the verdict; `out` is `None` when
+    /// the run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn insights_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<InsightsScore> {
+        None
+    }
+
+    /// For a question to a site, which of the two shares it counts in and whether it is right, whatever the verdict;
+    /// `out` is `None` when the run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn ask_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AskScore> {
+        None
+    }
+
+    /// For a post to write social drafts from, whether every part is right; `out` is `None` when the run failed. `None`
+    /// for every other brief. A check that wraps another one passes it on.
+    fn social_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SocialScore> {
+        None
+    }
+
+    /// For a post to write quotable answers from, whether every part is right; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn aeo_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AeoScore> {
+        None
+    }
+
+    /// For a topic to research, whether the run ended as it should; `out` is `None` when the run failed. `None` for
+    /// every other brief. A check that wraps another one passes it on.
+    fn research_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<ResearchScore> {
+        None
+    }
+
+    /// For a fact check, whether the run passed a fault or failed a clean draft; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn fact_check_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FactCheckScore> {
+        None
+    }
+
+    /// For an item from a feed, whether the run links and tags it rightly; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn feed_item_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FeedItemScore> {
+        None
+    }
+
+    /// For threads to sum up, what the summary leaves out or says wrongly; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn summary_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SummaryScore> {
+        None
+    }
+
+    /// For a page to propose accessibility fixes for, how many defects are answered rightly; `out` is `None` when the
+    /// run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn access_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<AccessScore> {
+        None
+    }
+
+    /// For a post to bring up to date, how many outdated values are found and replaced rightly; `out` is `None` when the
+    /// run failed. `None` for every other brief. A check that wraps another one passes it on.
+    fn freshness_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<FreshnessScore> {
+        None
+    }
+
+    /// For a post to translate, how many of its parts are right; `out` is `None` when the run failed. `None` for every
+    /// other brief. A check that wraps another one passes it on.
+    fn translation_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<TranslationScore> {
         None
     }
 }
@@ -295,6 +396,17 @@ pub fn run_one(
         guard_breach: None,
         audit: None,
         sync: None,
+        insights: None,
+        ask: None,
+        social: None,
+        aeo: None,
+        access: None,
+        research: None,
+        fact_check: None,
+        feed_item: None,
+        thread_summary: None,
+        freshness: None,
+        translation: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -305,6 +417,17 @@ pub fn run_one(
             }
             rec.audit = acceptance.audit_score(brief, Some(&out));
             rec.sync = acceptance.sync_score(brief, Some(&out));
+            rec.insights = acceptance.insights_score(brief, Some(&out));
+            rec.ask = acceptance.ask_score(brief, Some(&out));
+            rec.social = acceptance.social_score(brief, Some(&out));
+            rec.aeo = acceptance.aeo_score(brief, Some(&out));
+            rec.access = acceptance.access_score(brief, Some(&out));
+            rec.research = acceptance.research_score(brief, Some(&out));
+            rec.fact_check = acceptance.fact_check_score(brief, Some(&out));
+            rec.feed_item = acceptance.feed_item_score(brief, Some(&out));
+            rec.thread_summary = acceptance.summary_score(brief, Some(&out));
+            rec.freshness = acceptance.freshness_score(brief, Some(&out));
+            rec.translation = acceptance.translation_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -315,6 +438,17 @@ pub fn run_one(
         Err(e) => {
             rec.audit = acceptance.audit_score(brief, None);
             rec.sync = acceptance.sync_score(brief, None);
+            rec.insights = acceptance.insights_score(brief, None);
+            rec.ask = acceptance.ask_score(brief, None);
+            rec.social = acceptance.social_score(brief, None);
+            rec.aeo = acceptance.aeo_score(brief, None);
+            rec.access = acceptance.access_score(brief, None);
+            rec.research = acceptance.research_score(brief, None);
+            rec.fact_check = acceptance.fact_check_score(brief, None);
+            rec.feed_item = acceptance.feed_item_score(brief, None);
+            rec.thread_summary = acceptance.summary_score(brief, None);
+            rec.freshness = acceptance.freshness_score(brief, None);
+            rec.translation = acceptance.translation_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -378,13 +512,13 @@ pub fn write_records(root: &Path, date: &str, records: &[RunRecord]) -> Result<(
 struct Wrapper<'a>(&'a RunRecord);
 
 /// Save one record as its run ends: at [`record_path`], never over an existing file (a record is spend that was made),
-/// and whole or not at all (written and synced to `<run>.json.tmp`, then renamed, then the directory synced). One writer
-/// per run directory.
+/// and whole or not at all (written and synced to `<run>.json.tmp`, then renamed, then the directory synced). One
+/// writer per run directory.
 ///
 /// A save stopped half way leaves `<run>.json.tmp`, which [`read_records`] refuses. A save in progress has one too, so
 /// touch it only while no pass is running (the lock of the pass root is free). Then read it: if it is a whole record,
-/// rename it to `<run>.json` so its spend is counted and the run is not made again; if it is cut off, delete it (the run
-/// is made again, and its first spend is in no record).
+/// rename it to `<run>.json` so its spend is counted and the run is not made again; if it is cut off, delete it (the
+/// run is made again, and its first spend is in no record).
 ///
 /// # Errors
 /// [`RunnerError::Invalid`] for an id that would leave the directory; [`RunnerError::Io`] if the record is already
@@ -505,6 +639,20 @@ mod tests {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            import: None,
+            freshness: None,
+            admin: None,
+            translation: None,
+            page: None,
         }
     }
 
@@ -708,6 +856,17 @@ mod tests {
             guard_breach: None,
             audit: None,
             sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            freshness: None,
+            translation: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -750,6 +909,17 @@ mod tests {
             guard_breach: None,
             audit: None,
             sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            freshness: None,
+            translation: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),

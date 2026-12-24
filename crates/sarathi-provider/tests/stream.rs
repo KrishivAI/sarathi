@@ -20,6 +20,9 @@ const OPENAI_STREAM: &str = concat!(
 );
 
 fn expected() -> Vec<StreamEvent> {
+    let mut usage = Usage::default();
+    usage.input_tokens = Some(3);
+    usage.output_tokens = Some(2);
     vec![
         StreamEvent::Delta {
             text: "h\u{e9}".into(),
@@ -27,11 +30,7 @@ fn expected() -> Vec<StreamEvent> {
         StreamEvent::Delta { text: "llo".into() },
         StreamEvent::Done {
             finish_reason: Some(FinishReason::Stop),
-            usage: Some(Usage {
-                input_tokens: 3,
-                output_tokens: 2,
-                ..Default::default()
-            }),
+            usage: Some(usage),
         },
     ]
 }
@@ -156,12 +155,12 @@ async fn tags_reach_a_gateway_stream_but_not_a_provider_stream() {
     let s = serve(Script::sse(vec![OPENAI_STREAM.as_bytes().to_vec()])).await;
     let c = Client::new(Target::gateway(&s.url, "k")).unwrap();
     let _ = collect_tagged(&c).await;
-    assert!(s.only().contains(r#"x-uf-tags: {"a":"b"}"#));
+    assert!(s.only().contains(r#"x-krishiv-tags: {"a":"b"}"#));
 
     let p = serve(Script::sse(vec![OPENAI_STREAM.as_bytes().to_vec()])).await;
     let c = Client::new(Target::openai_compatible(&p.url, "k")).unwrap();
     let _ = collect_tagged(&c).await;
-    assert!(!p.only().contains("x-uf-tags"));
+    assert!(!p.only().contains("x-krishiv-tags"));
 }
 
 async fn collect_tagged(c: &Client) -> usize {

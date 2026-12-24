@@ -9,7 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use sarathi_eval::brief::{Brief, BriefError, Split, parse_brief_set, write_brief_set};
+use sarathi_eval::brief::{
+    BRIEF_SET_VERSION, Brief, BriefError, Split, parse_brief_set, write_brief_set,
+};
 use sarathi_eval::report::category_of;
 use sarathi_eval::runner::{Acceptance, AcceptanceVerdict, HarnessOutput};
 use sarathi_eval::seo::{
@@ -79,6 +81,20 @@ fn brief(target: SeoPost, defects: Vec<Defect>) -> Brief {
         writing: None,
         audit: None,
         docs_sync: None,
+        insights: None,
+        ask: None,
+        social: None,
+        aeo: None,
+        access: None,
+        research: None,
+        fact_check: None,
+        feed_item: None,
+        thread_summary: None,
+        import: None,
+        freshness: None,
+        admin: None,
+        translation: None,
+        page: None,
         seo: Some(Seo {
             target: target.id.clone(),
             posts: vec![
@@ -603,7 +619,11 @@ fn an_older_set_may_not_carry_an_seo_task_and_the_key_takes_no_unknown_field() {
     let (b, _) = missing_description();
     let text = write_brief_set(std::slice::from_ref(&b)).unwrap();
     assert_eq!(parse_brief_set(&text).unwrap(), [b]);
-    let old = text.replacen("\"sarathi_brief_set\":10", "\"sarathi_brief_set\":7", 1);
+    let old = text.replacen(
+        &format!("\"sarathi_brief_set\":{BRIEF_SET_VERSION}"),
+        "\"sarathi_brief_set\":7",
+        1,
+    );
     assert!(matches!(
         parse_brief_set(&old),
         Err(BriefError::BadBrief { message, .. }) if message.contains("version 8")

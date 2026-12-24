@@ -54,6 +54,20 @@ fn once() -> Result<(String, String), String> {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            import: None,
+            freshness: None,
+            admin: None,
+            translation: None,
+            page: None,
         })
         .collect();
     let h = Scripted;
@@ -83,6 +97,7 @@ fn once() -> Result<(String, String), String> {
         arms: vec![stats],
         prices,
         kill_line: None,
+        short: Vec::new(),
         deviations: 0,
         stopped: vec![],
         categories: vec![],

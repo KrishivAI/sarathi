@@ -29,7 +29,7 @@ pub(crate) fn check_tool_choice(req: &ChatRequest) -> Result<(), TranslateError>
     let what = match &req.tool_choice {
         Some(ToolChoice::Required) => "required",
         Some(ToolChoice::Tool(name)) => name.as_str(),
-        _ => return Ok(()),
+        None | Some(ToolChoice::Auto | ToolChoice::None) => return Ok(()),
     };
     Err(TranslateError::InvalidRequest(format!(
         "tool_choice '{what}' needs tools"
@@ -48,6 +48,7 @@ pub(crate) fn with_calls(reason: Option<FinishReason>, has_calls: bool) -> Optio
 
 /// A provider wire format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProviderKind {
     /// OpenAI and every OpenAI-compatible API (Groq, Mistral, OpenRouter, Ollama).
     OpenAi,
@@ -91,6 +92,7 @@ pub(crate) fn saturate(n: u64) -> u32 {
 
 /// A resolved call target: format, address, key and model. `Debug` never prints the key.
 #[derive(Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Target {
     /// The wire format.
     pub kind: ProviderKind,
@@ -100,6 +102,23 @@ pub struct Target {
     pub api_key: Option<String>,
     /// The model the call names.
     pub model: String,
+}
+
+impl Target {
+    /// A target for calls to `model` at `base_url`, in `kind`'s format.
+    pub fn new(
+        kind: ProviderKind,
+        base_url: impl Into<String>,
+        api_key: Option<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        Target {
+            kind,
+            base_url: base_url.into(),
+            api_key,
+            model: model.into(),
+        }
+    }
 }
 
 /// Never prints the API key.
@@ -216,6 +235,7 @@ pub(crate) struct StreamState {
     pub output_tokens: Option<u32>,
     pub cache_read_tokens: Option<u32>,
     pub cache_write_tokens: Option<u32>,
+    pub reasoning_tokens: Option<u32>,
     /// OpenAI tool calls: the id of each started call, by our tool index.
     pub tool_call_ids: Vec<String>,
     /// OpenAI tool calls: provider `index` -> our tool index of its newest call.
@@ -228,15 +248,14 @@ pub(crate) struct StreamState {
 
 impl StreamState {
     pub(crate) fn usage(&self) -> Option<Usage> {
-        match (self.input_tokens, self.output_tokens) {
-            (None, None) => None,
-            (i, o) => Some(Usage {
-                input_tokens: i.unwrap_or(0),
-                output_tokens: o.unwrap_or(0),
-                cache_read_input_tokens: self.cache_read_tokens.unwrap_or(0),
-                cache_write_input_tokens: self.cache_write_tokens.unwrap_or(0),
-            }),
+        Usage {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_input_tokens: self.cache_read_tokens,
+            cache_write_input_tokens: self.cache_write_tokens,
+            reasoning_tokens: self.reasoning_tokens,
         }
+        .reported()
     }
 }
 
@@ -339,12 +358,12 @@ mod tests {
 
     #[test]
     fn target_debug_never_prints_the_api_key() {
-        let mut t = Target {
-            kind: ProviderKind::Anthropic,
-            base_url: "https://api.anthropic.com".into(),
-            api_key: Some("sk-secret-value".into()),
-            model: "m".into(),
-        };
+        let mut t = Target::new(
+            ProviderKind::Anthropic,
+            "https://api.anthropic.com",
+            Some("sk-secret-value".into()),
+            "m",
+        );
         let s = format!("{t:?}");
         assert!(!s.contains("sk-secret-value"), "{s}");
         assert!(s.contains("Some(\"[redacted]\")"), "{s}");

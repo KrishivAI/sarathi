@@ -9,10 +9,12 @@
 //! [`ArmPair::stopped`] and the report as [`Report::stopped`]; a slot with no run on either harness (stopped before
 //! its first group) is left out of the kill line with a note, since there is nothing to judge.
 
+use std::collections::BTreeSet;
+
 use crate::config::{CappedRun, RunConfig};
-use crate::killline::{ArmPair, Tolerance, evaluate, guard};
+use crate::killline::{ArmPair, Tolerance, evaluate, guard, not_compared};
 use crate::metrics::{ArmStats, MetricsError, arm_stats};
-use crate::report::Report;
+use crate::report::{Report, ShortArm};
 
 /// How the kill line judges a run: chosen before the run, recorded in the report through each arm's tolerance.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,7 +54,11 @@ pub enum MeasureError {
 /// configuration order within a slot), the stopped slots, and, with `judging`, the kill line.
 ///
 /// Without `judging` (one harness measured, or a run that is not judged, such as the smoke run) the kill line is left
-/// out, unless a run breached a guard: that fails it with no rule stated ([`guard`]).
+/// out, unless a run breached a guard: that fails it with no rule stated ([`guard`]). With `judging`, a breach on an
+/// arm of a third harness is a finding in the notes: the kill line does not compare that arm.
+///
+/// An arm with fewer runs than configured is named in [`Report::short`], whether its slot stopped or records are
+/// missing.
 ///
 /// # Errors
 /// [`MeasureError::Metrics`] if a record cannot be priced or an arm mixes purposes; [`MeasureError::Judging`] if the
@@ -117,6 +123,15 @@ pub fn report(
             k.notes
                 .push(format!("arm `{slot}`: {why}; left out of the kill line"));
         }
+        for s in config.arm_slots() {
+            for h in config
+                .harnesses
+                .iter()
+                .filter(|h| *h != j.old && *h != j.new)
+            {
+                k.notes.extend(find(h, &s.slot).and_then(not_compared));
+            }
+        }
         k
     });
     Ok(Report {
@@ -125,9 +140,42 @@ pub fn report(
         kill_line: judged.or_else(|| guard(&arms)),
         deviations,
         stopped: run.stopped_slots(),
+        short: short_arms(config, &arms),
         categories: crate::report::categories(&arms),
         arms,
     })
+}
+
+/// The arms with fewer runs than configured: [`RunConfig::runs`] of every brief that any harness of the slot ran. A
+/// brief no harness of the slot ran is not in the records, so it is not counted.
+fn short_arms(config: &RunConfig, arms: &[ArmStats]) -> Vec<ShortArm> {
+    let mut short = Vec::new();
+    for s in config.arm_slots() {
+        let names: Vec<String> = config
+            .harnesses
+            .iter()
+            .map(|h| RunConfig::arm_name(h, &s.slot))
+            .collect();
+        let of_slot: Vec<&ArmStats> = arms.iter().filter(|a| names.contains(&a.arm)).collect();
+        let briefs: BTreeSet<&str> = of_slot
+            .iter()
+            .flat_map(|a| a.briefs.iter().map(|b| b.brief.as_str()))
+            .collect();
+        let planned = u32::try_from(briefs.len())
+            .unwrap_or(u32::MAX)
+            .saturating_mul(config.runs);
+        short.extend(
+            of_slot
+                .iter()
+                .filter(|a| a.runs < planned)
+                .map(|a| ShortArm {
+                    arm: a.arm.clone(),
+                    runs: a.runs,
+                    planned,
+                }),
+        );
+    }
+    short
 }
 
 /// Whether `j` fits `config`.

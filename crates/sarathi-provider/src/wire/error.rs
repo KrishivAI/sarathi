@@ -4,6 +4,7 @@ use thiserror::Error;
 
 /// A failure in building a request or reading an answer.
 #[derive(Debug, Clone, PartialEq, Error)]
+#[non_exhaustive]
 pub enum TranslateError {
     /// The request is not valid in the caller's format.
     #[error("invalid request: {0}")]

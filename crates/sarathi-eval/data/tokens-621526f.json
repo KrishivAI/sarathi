@@ -1,0 +1,167 @@
+{
+  "vyasa_commit": "621526f",
+  "source": "themes-starter/<theme>/tokens.json parsed as vyasa_themes::TokenSet (defaults filled), its colors serialised",
+  "default_theme": "blog",
+  "themes": {
+    "blog": {
+      "colors": {
+        "bg": {
+          "dark": "#191b18",
+          "light": "#f7f4ee"
+        },
+        "border": {
+          "dark": "#3f4339",
+          "light": "#d7d2c6"
+        },
+        "on_primary": {
+          "dark": "#28180f",
+          "light": "#ffffff"
+        },
+        "primary": {
+          "dark": "#ed9a79",
+          "light": "#9c3e25"
+        },
+        "surface": {
+          "dark": "#22251f",
+          "light": "#fffdf8"
+        },
+        "text": {
+          "dark": "#f5f0e5",
+          "light": "#24251f"
+        },
+        "text_muted": {
+          "dark": "#b6b1a6",
+          "light": "#646359"
+        }
+      }
+    },
+    "docs": {
+      "colors": {
+        "bg": {
+          "dark": "#101827",
+          "light": "#f7f9fc"
+        },
+        "border": {
+          "dark": "#34425a",
+          "light": "#dce3ed"
+        },
+        "on_primary": {
+          "dark": "#14234b",
+          "light": "#ffffff"
+        },
+        "primary": {
+          "dark": "#9ab7ff",
+          "light": "#244eca"
+        },
+        "surface": {
+          "dark": "#182438",
+          "light": "#ffffff"
+        },
+        "text": {
+          "dark": "#edf2fc",
+          "light": "#17233a"
+        },
+        "text_muted": {
+          "dark": "#aab9d0",
+          "light": "#58657b"
+        }
+      }
+    },
+    "portfolio": {
+      "colors": {
+        "bg": {
+          "dark": "#141c17",
+          "light": "#f5f6f0"
+        },
+        "border": {
+          "dark": "#35473a",
+          "light": "#d1d8ce"
+        },
+        "on_primary": {
+          "dark": "#1b2916",
+          "light": "#ffffff"
+        },
+        "primary": {
+          "dark": "#c5f277",
+          "light": "#305a3b"
+        },
+        "surface": {
+          "dark": "#1e2a22",
+          "light": "#ffffff"
+        },
+        "text": {
+          "dark": "#f1f4e9",
+          "light": "#17241d"
+        },
+        "text_muted": {
+          "dark": "#b1bfb0",
+          "light": "#596359"
+        }
+      }
+    },
+    "storefront-lite": {
+      "colors": {
+        "bg": {
+          "dark": "#1d1915",
+          "light": "#faf6ef"
+        },
+        "border": {
+          "dark": "#4c4033",
+          "light": "#e1d7c8"
+        },
+        "on_primary": {
+          "dark": "#352215",
+          "light": "#ffffff"
+        },
+        "primary": {
+          "dark": "#e8b18a",
+          "light": "#7c422d"
+        },
+        "surface": {
+          "dark": "#28221c",
+          "light": "#ffffff"
+        },
+        "text": {
+          "dark": "#f6ede0",
+          "light": "#322a22"
+        },
+        "text_muted": {
+          "dark": "#c0ae98",
+          "light": "#756757"
+        }
+      }
+    },
+    "technology": {
+      "colors": {
+        "bg": {
+          "dark": "#0c1320",
+          "light": "#0c1320"
+        },
+        "border": {
+          "dark": "#354660",
+          "light": "#354660"
+        },
+        "on_primary": {
+          "dark": "#142008",
+          "light": "#142008"
+        },
+        "primary": {
+          "dark": "#a3e635",
+          "light": "#a3e635"
+        },
+        "surface": {
+          "dark": "#142034",
+          "light": "#142034"
+        },
+        "text": {
+          "dark": "#edf3ff",
+          "light": "#edf3ff"
+        },
+        "text_muted": {
+          "dark": "#a8b7ce",
+          "light": "#a8b7ce"
+        }
+      }
+    }
+  }
+}

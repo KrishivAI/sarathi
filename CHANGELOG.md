@@ -35,6 +35,8 @@ The first version. The API is unstable.
 
 - The tool trait and toolbox, `Tool(pattern)` rules (allow, ask, deny), permission modes, a permission callback to the
   host, and hooks before and after a call.
+- A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
+  would cover.
 
 ### `sarathi-context`
 
@@ -49,6 +51,7 @@ The first version. The API is unstable.
 - A completion gate: a run with stated criteria finishes only with evidence gathered after the last edit.
 - Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
   does: it is reported to the model as cut short.
+- `CallFailure` is a `std::error::Error`, so `?` passes it on from a function that returns a boxed error.
 
 ### `sarathi`
 
@@ -56,6 +59,8 @@ The first version. The API is unstable.
 - `AgentBuilder` puts a model caller, a system prompt and tools together and starts or resumes a session. By default
   the log stays in memory, a call that is not read-only is asked about, and every ask is refused.
 - An example, `offline_agent`, that runs a whole agent with a scripted model: no network, no key.
+- Two more offline examples, `approval` and `resume`; a getting-started guide; a tested example in each library
+  crate's README.
 
 ### `sarathi-eval`
 

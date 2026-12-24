@@ -1,0 +1,1153 @@
+{
+ "blocks": [
+  {
+   "category": "content",
+   "container": false,
+   "description": "Monthly archive links",
+   "inline": [],
+   "kind": "archives",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "months": {
+      "maximum": 36,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "structure",
+   "container": true,
+   "description": "Full-width band; give it a style scope for a dark or tinted stripe",
+   "inline": [],
+   "kind": "band",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "align": {
+      "enum": [
+       "start",
+       "center"
+      ],
+      "type": "string"
+     },
+     "contained": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "navigation",
+   "container": false,
+   "description": "Ancestor trail for the current view",
+   "inline": [],
+   "kind": "breadcrumbs",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Category navigation list",
+   "inline": [],
+   "kind": "categories-list",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "show_counts": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Keyboard-accessible code examples with language tabs and copy buttons",
+   "inline": [],
+   "kind": "code-tabs",
+   "sample": {
+    "heading": "Try it yourself",
+    "items": [
+     {
+      "code": "echo hello",
+      "language": "sh",
+      "title": "CLI"
+     },
+     {
+      "code": "print(\"hello\")",
+      "language": "python",
+      "title": "Python"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "heading": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "intro": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "code": {
+         "format": "multiline",
+         "maxLength": 16000,
+         "type": "string"
+        },
+        "filename": {
+         "maxLength": 4000,
+         "type": "string"
+        },
+        "language": {
+         "maxLength": 4000,
+         "type": "string"
+        },
+        "title": {
+         "maxLength": 4000,
+         "type": "string"
+        }
+       },
+       "required": [
+        "title",
+        "code"
+       ],
+       "type": "object"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Entries from any content source \u2014 posts, pages, or a registered content type \u2014 as cards, optionally sorted and filtered by the type's custom fields",
+   "inline": [],
+   "kind": "collection",
+   "sample": {
+    "bind": {
+     "limit": 3,
+     "sort": "newest",
+     "source": "post"
+    },
+    "columns": 3
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "bind": {
+      "additionalProperties": false,
+      "properties": {
+       "limit": {
+        "maximum": 24,
+        "minimum": 1,
+        "type": "integer"
+       },
+       "sort": {
+        "description": "newest, oldest, title, updated, or field:<key> (field:<key>:desc) to order by a custom field",
+        "pattern": "^(newest|oldest|title|updated|field:[a-z][a-z0-9_]{0,39}(:asc|:desc)?)$",
+        "type": "string"
+       },
+       "source": {
+        "description": "post type slug",
+        "type": "string"
+       },
+       "term": {
+        "description": "term slug, or taxonomy:slug",
+        "type": "string"
+       },
+       "where": {
+        "additionalProperties": {
+         "type": [
+          "string",
+          "number",
+          "boolean"
+         ]
+        },
+        "description": "custom field key -> value the entry's field must equal (or include, for multi-choice fields); at most 4",
+        "maxProperties": 4,
+        "type": "object"
+       }
+      },
+      "required": [
+       "source"
+      ],
+      "type": "object"
+     },
+     "columns": {
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "heading": {
+      "maxLength": 120,
+      "type": "string"
+     },
+     "show_excerpt": {
+      "type": "boolean"
+     },
+     "show_image": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "bind"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "structure",
+   "container": true,
+   "description": "Side-by-side columns that stack on small screens",
+   "inline": [],
+   "kind": "columns",
+   "sample": {
+    "count": 2
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "align": {
+      "enum": [
+       "start",
+       "center",
+       "end",
+       "stretch"
+      ],
+      "type": "string"
+     },
+     "count": {
+      "maximum": 6,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "count_mobile": {
+      "maximum": 2,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "count_tablet": {
+      "maximum": 6,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "gap": {
+      "maximum": 12,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "ratio": {
+      "description": "Two-column desktop proportions; smaller screens use their column counts",
+      "enum": [
+       "equal",
+       "wide-start",
+       "wide-end"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Comment thread and form for the current post",
+   "inline": [],
+   "kind": "comments",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "per_page": {
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Closing call to action; pair it with a dark style scope",
+   "inline": [
+    "headline",
+    "subhead"
+   ],
+   "kind": "cta-band",
+   "sample": {
+    "headline": "Ready when you are",
+    "label": "Start",
+    "subhead": "One line on why to act now.",
+    "url": "/"
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "headline": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "subhead": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "headline"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "navigation",
+   "container": false,
+   "description": "Page-tree navigation (documentation themes)",
+   "inline": [],
+   "kind": "docs-nav",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "An ordered architecture or execution diagram, stacked on phones",
+   "inline": [],
+   "kind": "execution-flow",
+   "sample": {
+    "heading": "How it works",
+    "items": [
+     {
+      "body": "Accept a request.",
+      "label": "Input",
+      "title": "Receive"
+     },
+     {
+      "body": "Run the workload.",
+      "label": "Runtime",
+      "title": "Process"
+     },
+     {
+      "body": "Deliver the result.",
+      "label": "Output",
+      "title": "Return"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "heading": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "intro": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "body": {
+         "format": "multiline",
+         "maxLength": 4000,
+         "type": "string"
+        },
+        "label": {
+         "maxLength": 4000,
+         "type": "string"
+        },
+        "title": {
+         "maxLength": 4000,
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Expandable question and answer list",
+   "inline": [],
+   "kind": "faq",
+   "sample": {
+    "heading": "Questions",
+    "items": [
+     {
+      "body": "A plain answer.",
+      "title": "A common question?"
+     },
+     {
+      "body": "Another answer.",
+      "title": "Another one?"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "heading": {
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "properties": {
+        "body": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Titled cards describing features or services",
+   "inline": [],
+   "kind": "feature-grid",
+   "sample": {
+    "columns": 3,
+    "items": [
+     {
+      "body": "What it does for the reader.",
+      "title": "First"
+     },
+     {
+      "body": "What it does for the reader.",
+      "title": "Second"
+     },
+     {
+      "body": "What it does for the reader.",
+      "title": "Third"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "columns": {
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "heading": {
+      "type": "string"
+     },
+     "intro": {
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "properties": {
+        "body": {
+         "type": "string"
+        },
+        "eyebrow": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "description": "Optional destination for the card title",
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "maxItems": 12,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "structure",
+   "container": true,
+   "description": "Auto-fitting grid of equal cells",
+   "inline": [],
+   "kind": "grid",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "gap": {
+      "maximum": 12,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "min_width": {
+      "maximum": 600,
+      "minimum": 80,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "structure",
+   "container": true,
+   "description": "Plain wrapper for grouping sections",
+   "inline": [],
+   "kind": "group",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Headline, supporting line and up to two calls to action",
+   "inline": [
+    "eyebrow",
+    "headline",
+    "subhead"
+   ],
+   "kind": "hero",
+   "sample": {
+    "eyebrow": "New",
+    "headline": "A headline that says the true thing",
+    "primary_label": "Get started",
+    "primary_url": "/",
+    "subhead": "One supporting line, written plainly."
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "align": {
+      "enum": [
+       "start",
+       "center"
+      ],
+      "type": "string"
+     },
+     "aside_code": {
+      "description": "Code panel beside the copy instead of an image; the hero splits when set",
+      "format": "multiline",
+      "maxLength": 16000,
+      "type": "string"
+     },
+     "aside_filename": {
+      "description": "Caption above the aside code",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "aside_language": {
+      "maxLength": 100,
+      "type": "string"
+     },
+     "eyebrow": {
+      "type": "string"
+     },
+     "headline": {
+      "type": "string"
+     },
+     "image": {
+      "description": "Picture beside the copy; the hero splits when set",
+      "type": "string"
+     },
+     "image_alt": {
+      "type": "string"
+     },
+     "image_position": {
+      "description": "Side of the hero artwork on desktop; stacks on mobile",
+      "enum": [
+       "start",
+       "end"
+      ],
+      "type": "string"
+     },
+     "primary_label": {
+      "type": "string"
+     },
+     "primary_url": {
+      "type": "string"
+     },
+     "secondary_label": {
+      "type": "string"
+     },
+     "secondary_url": {
+      "type": "string"
+     },
+     "subhead": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "headline"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "media",
+   "container": false,
+   "description": "One image, full width of its section, with an optional caption",
+   "inline": [
+    "caption"
+   ],
+   "kind": "image",
+   "sample": {
+    "alt": ""
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "alt": {
+      "description": "what the image shows, for readers who cannot see it",
+      "maxLength": 300,
+      "type": "string"
+     },
+     "caption": {
+      "maxLength": 300,
+      "type": "string"
+     },
+     "src": {
+      "description": "image URL \u2014 https, or a site path like /media/\u2026",
+      "maxLength": 2000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "src"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Most recent published posts",
+   "inline": [],
+   "kind": "latest-posts",
+   "sample": {
+    "count": 3
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "paginate": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Row of customer or partner names",
+   "inline": [],
+   "kind": "logo-wall",
+   "sample": {
+    "items": [
+     {
+      "title": "One"
+     },
+     {
+      "title": "Two"
+     },
+     {
+      "title": "Three"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "columns": {
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "heading": {
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "maxItems": 12,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "navigation",
+   "container": false,
+   "description": "Named navigation menu",
+   "inline": [],
+   "kind": "menu",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "slug": {
+      "maxLength": 60,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "navigation",
+   "container": false,
+   "description": "Prev/next or numbered links for the current listing",
+   "inline": [],
+   "kind": "pagination",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Sanitized body of the current post/page",
+   "inline": [],
+   "kind": "post-content",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Audio player for the post's generated recording (needs a speech model)",
+   "inline": [],
+   "kind": "read-aloud",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "maxLength": 100,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Posts nearest in meaning to the one being read (needs an embedding model)",
+   "inline": [],
+   "kind": "related-posts",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "heading": {
+      "maxLength": 100,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "navigation",
+   "container": false,
+   "description": "Site search form",
+   "inline": [],
+   "kind": "search-box",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "placeholder": {
+      "maxLength": 100,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Newsletter signup or contact form; submissions land in the admin",
+   "inline": [],
+   "kind": "signup-form",
+   "sample": {
+    "heading": "Get new posts by email",
+    "mode": "newsletter",
+    "subhead": "No spam, one email per post, unsubscribe any time."
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "button_label": {
+      "type": "string"
+     },
+     "form": {
+      "maxLength": 60,
+      "type": "string"
+     },
+     "heading": {
+      "type": "string"
+     },
+     "mode": {
+      "enum": [
+       "newsletter",
+       "contact"
+      ],
+      "type": "string"
+     },
+     "subhead": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "A row of headline numbers",
+   "inline": [],
+   "kind": "stats-band",
+   "sample": {
+    "items": [
+     {
+      "label": "of something",
+      "value": "1,200+"
+     },
+     {
+      "label": "of something else",
+      "value": "98%"
+     },
+     {
+      "label": "of a third thing",
+      "value": "14"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "properties": {
+        "label": {
+         "type": "string"
+        },
+        "value": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "value"
+       ],
+       "type": "object"
+      },
+      "maxItems": 6,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "marketing",
+   "container": false,
+   "description": "Product capabilities with explicit maturity labels",
+   "inline": [],
+   "kind": "status-cards",
+   "sample": {
+    "heading": "Feature maturity",
+    "items": [
+     {
+      "body": "Ready to use.",
+      "status": "available",
+      "title": "Core runtime"
+     },
+     {
+      "body": "Evaluate with your workload.",
+      "status": "preview",
+      "title": "Distributed execution"
+     }
+    ]
+   },
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "heading": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "intro": {
+      "maxLength": 4000,
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "body": {
+         "format": "multiline",
+         "maxLength": 4000,
+         "type": "string"
+        },
+        "status": {
+         "enum": [
+          "available",
+          "preview",
+          "experimental",
+          "early-access",
+          "coming-soon"
+         ],
+         "type": "string"
+        },
+        "status_label": {
+         "maxLength": 40,
+         "type": "string"
+        },
+        "title": {
+         "maxLength": 4000,
+         "type": "string"
+        }
+       },
+       "required": [
+        "title",
+        "status"
+       ],
+       "type": "object"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Tag cloud weighted by usage",
+   "inline": [],
+   "kind": "tag-cloud",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Table of contents from current page headings",
+   "inline": [],
+   "kind": "toc",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "type": "object"
+   }
+  },
+  {
+   "category": "media",
+   "container": false,
+   "description": "One video with browser controls, optional poster and caption",
+   "inline": [
+    "caption"
+   ],
+   "kind": "video",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "caption": {
+      "maxLength": 300,
+      "type": "string"
+     },
+     "poster": {
+      "maxLength": 2000,
+      "type": "string"
+     },
+     "src": {
+      "description": "video URL \u2014 https, or a site path",
+      "maxLength": 2000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "src"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "category": "content",
+   "container": false,
+   "description": "Greets the signed-in reader by name (filled in by the browser)",
+   "inline": [],
+   "kind": "viewer-greeting",
+   "sample": {},
+   "settings_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "anonymous": {
+      "maxLength": 120,
+      "type": "string"
+     },
+     "greeting": {
+      "maxLength": 60,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  }
+ ],
+ "source": "vyasa_themes::studio::registry_schema()",
+ "static_regions": [
+  {
+   "description": "Site name and tagline",
+   "kind": "header"
+  },
+  {
+   "description": "Plain navigation bar (use the `menu` block for a named menu)",
+   "kind": "nav"
+  },
+  {
+   "description": "Main content column",
+   "kind": "content"
+  },
+  {
+   "description": "Body of the current post or page",
+   "kind": "post-content"
+  },
+  {
+   "description": "Left sidebar column",
+   "kind": "sidebar-left"
+  },
+  {
+   "description": "Right sidebar column",
+   "kind": "sidebar-right"
+  },
+  {
+   "description": "Site footer",
+   "kind": "footer"
+  }
+ ],
+ "vyasa_commit": "621526f"
+}

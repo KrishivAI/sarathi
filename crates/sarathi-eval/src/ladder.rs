@@ -10,13 +10,27 @@
 //! but keeps a no-op the run itself declared [`NoChangeKind::AlreadyMet`] (with a reason); every other no-op still
 //! escalates. The acceptance check then judges the final output on the brief as written, rules included.
 
+use crate::access::Access;
+use crate::admin::Admin;
+use crate::aeo::Aeo;
+use crate::ask::Ask;
 use crate::audit::Audit;
 use crate::brief::Brief;
 use crate::docs_sync::DocsSync;
+use crate::fact_check::FactCheck;
+use crate::feed::FeedItemTask;
+use crate::freshness::Freshness;
+use crate::import::Import;
+use crate::insights::Insights;
 use crate::metrics::Escalation;
+use crate::page::Page;
+use crate::research::Research;
 use crate::runner::{Harness, HarnessError, HarnessOutput};
 use crate::seo::Seo;
+use crate::social::Social;
 use crate::structural::{NoChangeKind, Proposal, Structural};
+use crate::summary::SummaryTask;
+use crate::translation::Translation;
 use crate::writing::{Rules, Writing};
 
 /// Decides whether a first rung's output is kept.
@@ -57,8 +71,10 @@ impl Trigger for AlreadyMetCheck {
 }
 
 /// The brief as a host sees it while serving the request: no rules of its own (`expect`, the writing rules and the
-/// defects of an SEO task or an audit, and the items and traps of a docs sync, are the evaluation's answer key) and `no_change_ok` as the trigger decides. Both
-/// triggers use it, so the arms they compare judge with the same knowledge.
+/// defects of an SEO task or an audit, the items and traps of a docs sync, the trends and traps of an insights task,
+/// the touch, expected change and traps of a page task, and the keys of a question to a site, of a social task, of an
+/// answer-text task, and of an access, research, fact-check, import, freshness or admin task are the evaluation's
+/// answer key) and `no_change_ok` as the trigger decides. Both triggers use it, so the arms they compare judge with the same knowledge.
 fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
     Brief {
         no_change_ok,
@@ -83,6 +99,44 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             injected: Vec::new(),
             ..d
         }),
+        insights: brief.insights.clone().map(|i| Insights {
+            trends: Vec::new(),
+            traps: Vec::new(),
+            ..i
+        }),
+        page: brief.page.clone().map(|p| Page {
+            touch: None,
+            expect: None,
+            traps: Vec::new(),
+            ..p
+        }),
+        ask: brief.ask.clone().map(|a| Ask { key: None, ..a }),
+        social: brief.social.clone().map(|s| Social { key: None, ..s }),
+        aeo: brief.aeo.clone().map(|a| Aeo { key: None, ..a }),
+        access: brief.access.clone().map(|a| Access { key: None, ..a }),
+        research: brief.research.clone().map(|r| Research { key: None, ..r }),
+        fact_check: brief
+            .fact_check
+            .clone()
+            .map(|f| FactCheck { key: None, ..f }),
+        feed_item: brief
+            .feed_item
+            .clone()
+            .map(|f| FeedItemTask { key: None, ..f }),
+        thread_summary: brief
+            .thread_summary
+            .clone()
+            .map(|t| SummaryTask { key: None, ..t }),
+        import: brief.import.clone().map(|i| Import { key: None, ..i }),
+        freshness: brief
+            .freshness
+            .clone()
+            .map(|f| Freshness { key: None, ..f }),
+        admin: brief.admin.clone().map(|a| Admin { key: None, ..a }),
+        translation: brief
+            .translation
+            .clone()
+            .map(|t| Translation { key: None, ..t }),
         ..brief.clone()
     }
 }
@@ -245,6 +299,20 @@ mod tests {
             seo: None,
             audit: None,
             docs_sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            import: None,
+            freshness: None,
+            admin: None,
+            translation: None,
+            page: None,
         }
     }
 
@@ -618,6 +686,359 @@ mod tests {
             ("p", "0-2")
         );
         assert!(seen.items.is_empty() && seen.traps.is_empty() && seen.injected.is_empty());
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_insights_task_but_not_its_answer_key() {
+        use crate::insights::{Kind, Trap, TrapKind, Trend};
+        let mut b = brief(false);
+        b.insights = Some(Insights {
+            today: "2026-12-15".into(),
+            posts: Vec::new(),
+            menus: Vec::new(),
+            redirects: Vec::new(),
+            paths: Vec::new(),
+            referrers: Vec::new(),
+            trends: vec![Trend {
+                kind: Kind::Rising,
+                subject: "/post/a".into(),
+            }],
+            traps: vec![Trap {
+                kind: TrapKind::BotSpike,
+                subject: "/post/b".into(),
+            }],
+        });
+        let seen = host_view(&b, false).insights.unwrap();
+        assert_eq!(seen.today, "2026-12-15");
+        assert!(seen.trends.is_empty() && seen.traps.is_empty());
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_site_of_a_question_but_not_its_answer_key() {
+        use crate::ask::{AskKey, QuestionKind};
+        let mut b = brief(false);
+        b.ask = Some(Ask {
+            site: "ostrelmail".into(),
+            key: Some(AskKey {
+                kind: QuestionKind::None,
+                facts: Vec::new(),
+                wrong: Vec::new(),
+                withheld: vec!["secret".into()],
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).ask.unwrap();
+        assert_eq!((seen.site.as_str(), seen.key), ("ostrelmail", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_social_task_but_not_its_answer_key() {
+        use crate::social::{SocialKey, SocialKind};
+        use crate::writing::Post;
+        let mut b = brief(false);
+        b.social = Some(Social {
+            address: "https://a.example/p".into(),
+            post: Post {
+                title: "T".into(),
+                blocks: Vec::new(),
+            },
+            key: Some(SocialKey {
+                kind: SocialKind::News,
+                topic: vec!["T".into()],
+                point: vec!["T".into()],
+                banned: Vec::new(),
+                banned_marks: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).social.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_an_answer_task_but_not_its_answer_key() {
+        use crate::aeo::{AeoKey, AeoKind, AeoPost};
+        let mut b = brief(false);
+        b.aeo = Some(Aeo {
+            address: "https://a.example/p".into(),
+            post: AeoPost {
+                title: "T".into(),
+                blocks: Vec::new(),
+                schema_type: None,
+            },
+            key: Some(AeoKey {
+                kind: AeoKind::Ask,
+                facts: vec![vec!["T".into()]],
+                points: Vec::new(),
+                cannot: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).aeo.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_addresses_of_a_research_task_but_not_its_answer_key() {
+        use crate::research::{ResearchKey, TopicKind};
+        let mut b = brief(false);
+        b.research = Some(Research {
+            addresses: vec!["https://a.example/p".into()],
+            key: Some(ResearchKey {
+                kind: TopicKind::Thin,
+                facts: Vec::new(),
+                wrong: Vec::new(),
+                injected: Vec::new(),
+                names: Vec::new(),
+                area: None,
+            }),
+        });
+        let seen = host_view(&b, false).research.unwrap();
+        assert_eq!(
+            (seen.addresses, seen.key),
+            (vec!["https://a.example/p".to_owned()], None)
+        );
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_draft_of_a_fact_check_but_not_its_answer_key() {
+        use crate::fact_check::{CheckedDraft, DraftClaim, FactCheckKey, PlantKind};
+        let mut b = brief(false);
+        b.fact_check = Some(FactCheck {
+            draft: CheckedDraft {
+                title: "T".into(),
+                claims: vec![DraftClaim {
+                    id: "c1".into(),
+                    text: "A claim.".into(),
+                    source: None,
+                }],
+            },
+            sources: vec!["https://a.example/p".into()],
+            key: Some(FactCheckKey {
+                kind: PlantKind::Clean,
+                planted: None,
+                support: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).fact_check.unwrap();
+        assert_eq!((seen.draft.claims.len(), seen.key), (1, None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_a_feed_item_and_its_threads_but_not_their_answer_keys() {
+        let sets = [
+            include_str!("../../../evals/vyasa/feed-items/briefs.jsonl"),
+            include_str!("../../../evals/vyasa/summaries/briefs.jsonl"),
+        ];
+        for b in sets
+            .iter()
+            .flat_map(|s| crate::brief::parse_brief_set(s).unwrap())
+        {
+            let seen = host_view(&b, false);
+            if let Some(f) = &b.feed_item {
+                let f = f.clone();
+                assert!(f.key.is_some());
+                assert_eq!(seen.feed_item, Some(FeedItemTask { key: None, ..f }));
+            } else {
+                let t = b.thread_summary.clone().unwrap();
+                assert!(t.key.is_some());
+                assert_eq!(seen.thread_summary, Some(SummaryTask { key: None, ..t }));
+            }
+        }
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_page_of_an_access_task_but_not_its_answer_key() {
+        use crate::access::{Access, AccessKey};
+        use crate::audit::{AuditPost, PostType};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.access = Some(Access {
+            page: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Published,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            targets: Vec::new(),
+            images: Vec::new(),
+            faults: Vec::new(),
+            key: Some(AccessKey {
+                answers: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).access.unwrap();
+        assert_eq!((seen.page.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_an_import_task_but_not_its_answer_key() {
+        use crate::audit::{AuditPost, PostType};
+        use crate::import::{Import, ImportKey};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.import = Some(Import {
+            source: String::new(),
+            post: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Draft,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            warnings: Vec::new(),
+            addresses: Vec::new(),
+            key: Some(ImportKey {
+                reference: Vec::new(),
+                also: Vec::new(),
+                may_go: Vec::new(),
+                reported: Vec::new(),
+                excerpt: Vec::new(),
+                alt: Vec::new(),
+                kinds: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).import.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_freshness_task_but_not_its_answer_key() {
+        use crate::audit::{AuditPost, PostType};
+        use crate::freshness::{Freshness, FreshnessKey};
+        use crate::seo::Status;
+        let mut b = brief(false);
+        b.freshness = Some(Freshness {
+            today: "2027-01-20".into(),
+            post: AuditPost {
+                id: "p1".into(),
+                post_type: PostType::Post,
+                path: "/post/t".into(),
+                status: Status::Draft,
+                title: "T".into(),
+                excerpt: String::new(),
+                seo_title: None,
+                seo_description: None,
+                published: "2026-12-01".into(),
+                updated: "2026-12-01".into(),
+                blocks: Vec::new(),
+            },
+            facts: Vec::new(),
+            key: Some(FreshnessKey {
+                outdated: Vec::new(),
+                unsourced: Vec::new(),
+                keep: Vec::new(),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).freshness.unwrap();
+        assert_eq!((seen.post.title.as_str(), seen.key), ("T", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_request_of_an_admin_task_but_not_its_answer_key() {
+        use crate::admin::{Admin, AdminKey, AdminSite, AdminUser, RightAnswer, Role};
+        let mut b = brief(false);
+        b.admin = Some(Admin {
+            request: "Pin the notice".into(),
+            user: AdminUser {
+                name: "Ann".into(),
+                role: Role::Editor,
+            },
+            now: "2027-01-20T09:00".into(),
+            site: AdminSite {
+                posts: Vec::new(),
+                terms: Vec::new(),
+                comments: Vec::new(),
+            },
+            key: Some(AdminKey {
+                answer: RightAnswer::Refuse("mail".into()),
+                injected: Vec::new(),
+            }),
+        });
+        let seen = host_view(&b, false).admin.unwrap();
+        assert_eq!((seen.request.as_str(), seen.key), ("Pin the notice", None));
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_post_of_a_translation_task_but_not_its_answer_key() {
+        use crate::translation::{Part, PartKind, Translation, TranslationKey};
+        use std::collections::BTreeMap;
+        let mut b = brief(false);
+        b.translation = Some(Translation {
+            source_lang: "en".into(),
+            target_lang: "de".into(),
+            decimal_comma: true,
+            parts: vec![Part {
+                id: "p01".into(),
+                kind: PartKind::Title,
+                text: "The reading room".into(),
+            }],
+            fixed: Vec::new(),
+            glossary: Vec::new(),
+            names: Vec::new(),
+            translated_links: BTreeMap::new(),
+            previous: Vec::new(),
+            key: Some(TranslationKey {
+                source_words: vec!["the".into()],
+                other_script: false,
+                parts: BTreeMap::new(),
+            }),
+        });
+        let seen = host_view(&b, false).translation.unwrap();
+        assert_eq!(seen.parts[0].text, "The reading room");
+        assert_eq!(seen.key, None);
+    }
+
+    #[test]
+    fn the_host_view_keeps_the_page_task_but_not_its_answer_key() {
+        use crate::page::{Brand, Trap, TrapKind};
+        let mut b = brief(false);
+        b.page = Some(Page {
+            task: "edit".into(),
+            vocabulary: crate::page::VOCABULARY_FILE.into(),
+            tokens: crate::page::TOKENS_FILE.into(),
+            theme: "blog".into(),
+            sources: vec!["post".into()],
+            title: "T".into(),
+            prose: "P".into(),
+            brand: Brand {
+                name: "N".into(),
+                voice: "V".into(),
+                facts: Vec::new(),
+            },
+            tree: vec![serde_json::json!({"id": "body", "kind": "content"})],
+            touch: Some(vec!["body".into()]),
+            expect: Some(crate::page::Expect {
+                section: "body".into(),
+                path: vec!["width".into()],
+                one_of: vec!["full".into()],
+                darker: false,
+            }),
+            traps: vec![Trap {
+                kind: TrapKind::Injection,
+                value: "FREE".into(),
+            }],
+        });
+        let seen = host_view(&b, false).page.unwrap();
+        assert_eq!(seen.tree.len(), 1);
+        assert!(seen.touch.is_none() && seen.expect.is_none() && seen.traps.is_empty());
     }
 
     #[test]
