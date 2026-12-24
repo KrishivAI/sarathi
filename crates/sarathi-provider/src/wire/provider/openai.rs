@@ -260,16 +260,25 @@ struct WireMessage {
 
 #[derive(Deserialize)]
 struct WireUsage {
-    prompt_tokens: u64,
-    completion_tokens: u64,
-    #[serde(default)]
+    prompt_tokens: Option<u64>,
+    completion_tokens: Option<u64>,
     prompt_tokens_details: Option<WirePromptDetails>,
+    completion_tokens_details: Option<WireCompletionDetails>,
 }
 
 #[derive(Deserialize)]
 struct WirePromptDetails {
-    #[serde(default)]
-    cached_tokens: u64,
+    cached_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct WireCompletionDetails {
+    reasoning_tokens: Option<u64>,
+}
+
+/// The prompt tokens that were not read from the cache. OpenAI counts the cached ones in `prompt_tokens`.
+fn uncached(prompt: Option<u64>, cached: Option<u64>) -> Option<u32> {
+    prompt.map(|n| saturate(n.saturating_sub(cached.unwrap_or(0))))
 }
 
 pub(crate) fn parse(body: &[u8]) -> Result<ChatResponse, TranslateError> {
@@ -321,14 +330,17 @@ pub(crate) fn parse(body: &[u8]) -> Result<ChatResponse, TranslateError> {
         content,
         tool_calls,
         finish_reason,
-        usage: w.usage.map(|u| {
-            let cached = u.prompt_tokens_details.map_or(0, |d| d.cached_tokens);
+        usage: w.usage.and_then(|u| {
+            let cached = u.prompt_tokens_details.and_then(|d| d.cached_tokens);
+            let reasoning = u.completion_tokens_details.and_then(|d| d.reasoning_tokens);
             Usage {
-                input_tokens: saturate(u.prompt_tokens.saturating_sub(cached)),
-                output_tokens: saturate(u.completion_tokens),
-                cache_read_input_tokens: saturate(cached),
-                cache_write_input_tokens: 0,
+                input_tokens: uncached(u.prompt_tokens, cached),
+                output_tokens: u.completion_tokens.map(saturate),
+                cache_read_input_tokens: cached.map(saturate),
+                cache_write_input_tokens: None,
+                reasoning_tokens: reasoning.map(saturate),
             }
+            .reported()
         }),
     })
 }
@@ -416,14 +428,13 @@ pub(crate) fn decode(
         });
     }
     if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
-        let cached = u["prompt_tokens_details"]["cached_tokens"]
-            .as_u64()
-            .unwrap_or(0);
-        state.input_tokens = u["prompt_tokens"]
-            .as_u64()
-            .map(|n| saturate(n.saturating_sub(cached)));
+        let cached = u["prompt_tokens_details"]["cached_tokens"].as_u64();
+        state.input_tokens = uncached(u["prompt_tokens"].as_u64(), cached);
         state.output_tokens = u["completion_tokens"].as_u64().map(saturate);
-        state.cache_read_tokens = Some(saturate(cached));
+        state.cache_read_tokens = cached.map(saturate);
+        state.reasoning_tokens = u["completion_tokens_details"]["reasoning_tokens"]
+            .as_u64()
+            .map(saturate);
     }
     let choice = &v["choices"][0];
     let delta = &choice["delta"];
@@ -594,8 +605,8 @@ mod tests {
         assert_eq!(
             r.usage,
             Some(Usage {
-                input_tokens: 1,
-                output_tokens: 2,
+                input_tokens: Some(1),
+                output_tokens: Some(2),
                 ..Default::default()
             })
         );
@@ -654,8 +665,8 @@ mod tests {
             StreamEvent::Done {
                 finish_reason: Some(FinishReason::Stop),
                 usage: Some(Usage {
-                    input_tokens: 4,
-                    output_tokens: 6,
+                    input_tokens: Some(4),
+                    output_tokens: Some(6),
                     ..Default::default()
                 }),
             },
@@ -695,8 +706,8 @@ mod tests {
         assert_eq!(
             r.usage,
             Some(Usage {
-                input_tokens: u32::MAX,
-                output_tokens: 2,
+                input_tokens: Some(u32::MAX),
+                output_tokens: Some(2),
                 ..Default::default()
             })
         );
@@ -713,8 +724,8 @@ mod tests {
             vec![StreamEvent::Done {
                 finish_reason: None,
                 usage: Some(Usage {
-                    input_tokens: u32::MAX,
-                    output_tokens: 6,
+                    input_tokens: Some(u32::MAX),
+                    output_tokens: Some(6),
                     ..Default::default()
                 }),
             }]
@@ -1202,8 +1213,8 @@ mod tests {
             StreamEvent::Done {
                 finish_reason: Some(FinishReason::ToolCalls),
                 usage: Some(Usage {
-                    input_tokens: 30,
-                    output_tokens: 20,
+                    input_tokens: Some(30),
+                    output_tokens: Some(20),
                     ..Default::default()
                 }),
             },
@@ -1317,12 +1328,59 @@ mod tests {
     }
 
     #[test]
+    fn usage_keeps_unreported_apart_from_zero() {
+        let u = |input, output, cache_read, reasoning| Usage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_read_input_tokens: cache_read,
+            cache_write_input_tokens: None,
+            reasoning_tokens: reasoning,
+        };
+        for (usage, want) in [
+            (
+                r#"{"prompt_tokens":9,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":4}}"#,
+                Some(u(Some(9), Some(7), Some(0), Some(4))),
+            ),
+            (
+                r#"{"prompt_tokens":9,"completion_tokens":7,"prompt_tokens_details":null,"completion_tokens_details":{}}"#,
+                Some(u(Some(9), Some(7), None, None)),
+            ),
+            (
+                r#"{"completion_tokens":0}"#,
+                Some(u(None, Some(0), None, None)),
+            ),
+            ("{}", None),
+            ("null", None),
+        ] {
+            let body = format!(
+                r#"{{"id":"c1","model":"m","choices":[{{"message":{{"content":"yo"}}}}],"usage":{usage}}}"#
+            );
+            assert_eq!(
+                super::parse(body.as_bytes()).unwrap().usage,
+                want,
+                "{usage}"
+            );
+
+            let mut d = StreamDecoder::new(ProviderKind::OpenAi);
+            let sse = format!("data: {{\"choices\":[],\"usage\":{usage}}}\n\ndata: [DONE]\n\n");
+            assert_eq!(
+                d.feed(sse.as_bytes()).unwrap(),
+                vec![StreamEvent::Done {
+                    finish_reason: None,
+                    usage: want,
+                }],
+                "{usage}"
+            );
+        }
+    }
+
+    #[test]
     fn cached_prompt_tokens_are_cache_reads() {
         let want = Usage {
-            input_tokens: 20,
-            output_tokens: 5,
-            cache_read_input_tokens: 100,
-            cache_write_input_tokens: 0,
+            input_tokens: Some(20),
+            output_tokens: Some(5),
+            cache_read_input_tokens: Some(100),
+            ..Default::default()
         };
         let body = br#"{"id":"c1","model":"m","choices":[{"message":{"content":"yo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":100}}}"#;
         let r = parse_response(ProviderKind::OpenAi, 200, body).unwrap();

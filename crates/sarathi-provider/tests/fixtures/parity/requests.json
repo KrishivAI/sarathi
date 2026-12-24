@@ -1,5 +1,5 @@
 {
-  "description": "Each case: a target and a request, and the HTTP request every client must put on the wire. {base} is replaced by the address of a local server. Headers are those that must be present with exactly these values (names lower-case); auth_header names the header that must hold the key; x-uf-tags must be absent unless listed. Body is compared as JSON. sent=false: an error is raised and nothing is sent.",
+  "description": "Each case: a target and a request, and the HTTP request every client must put on the wire. {base} is replaced by the address of a local server. Headers are those that must be present with exactly these values (names lower-case); auth_header names the header that must hold the key; x-krishiv-tags must be absent unless listed. Body is compared as JSON. sent=false: an error is raised and nothing is sent.",
   "key": "sk-fixture-key-0001",
   "cases": [
     {
@@ -39,7 +39,7 @@
         "auth_header": "authorization",
         "headers": {
           "content-type": "application/json",
-          "x-uf-tags": "{\"env\":\"prod\",\"team\":\"search\"}"
+          "x-krishiv-tags": "{\"env\":\"prod\",\"team\":\"search\"}"
         },
         "body": {
           "max_tokens": 16,
