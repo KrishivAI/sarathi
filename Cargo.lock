@@ -1328,6 +1328,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sarathi-binding"
+version = "0.1.0"
+dependencies = [
+ "sarathi",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "sarathi-context"
 version = "0.1.0"
 dependencies = [
