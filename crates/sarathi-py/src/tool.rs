@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use pyo3::exceptions::{PyKeyboardInterrupt, PySystemExit, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyString, PyTuple};
-use sarathi::tools::{BoxFuture, ToolSpec};
+use sarathi::tools::{BoxFuture, CallContext, ToolSpec};
 use sarathi_binding::Session;
 use sarathi_binding::schema::Params;
 use serde_json::Value;
@@ -302,7 +302,12 @@ impl sarathi::tools::Tool for Bridge {
         )
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        // A running Python function cannot be stopped, so there is nothing to watch.
+        _cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let input = match &self.function.params {
                 Some(params) => params.read(input).map_err(|e| e.to_string())?.to_string(),
