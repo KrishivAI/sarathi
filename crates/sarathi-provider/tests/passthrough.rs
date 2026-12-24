@@ -15,6 +15,7 @@ use sarathi_provider::wire::error::TranslateError;
 use sarathi_provider::wire::ingress::MAX_REQUEST_BYTES;
 use sarathi_provider::wire::native::API_VERSION;
 use sarathi_provider::wire::passthrough::{ForwardHeaders, UsageReader, replace_model};
+use sarathi_provider::wire::sse::MAX_EVENT_BYTES;
 use sarathi_provider::wire::types::Usage;
 use sarathi_provider::{Error, RawResponse};
 
@@ -280,6 +281,24 @@ async fn an_event_stream_that_closes_before_its_end_event_gives_an_error() {
     let failed = b"event: error\ndata: {}\n\n".to_vec();
     let server = serve(Script::sse(vec![ping, failed])).await;
     let (_, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
+    assert!(e.is_none(), "{e:?}");
+}
+
+#[tokio::test]
+async fn an_event_over_the_parser_limit_does_not_hide_a_missing_end() {
+    let mut long = b"event: content_block_delta\ndata: ".to_vec();
+    long.resize(long.len() + MAX_EVENT_BYTES + 1, b'x');
+    long.extend_from_slice(b"\n\n");
+    let server = serve(Script::sse(vec![long.clone()])).await;
+    let (body, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
+    assert!(body == long, "the bytes changed");
+    let e = e.unwrap();
+    assert_eq!((e.kind, e.retryable), (ErrorKind::Network, true));
+
+    let stop = b"event: message_stop\ndata: {}\n\n".to_vec();
+    let server = serve(Script::sse(vec![long.clone(), stop.clone()])).await;
+    let (body, e) = read(forward(&server, &ForwardHeaders::default()).await).await;
+    assert!(body == [long, stop].concat(), "the bytes changed");
     assert!(e.is_none(), "{e:?}");
 }
 

@@ -476,7 +476,7 @@ fn rejects_every_unsupported_top_level_field() {
         );
         assert_eq!(
             parse_request(null_body.as_bytes()).unwrap(),
-            plain_request("user"),
+            plain_request(Role::User),
             "{field} null"
         );
     }
@@ -489,7 +489,7 @@ fn sampling_fields_are_dropped_and_named() {
             "presence_penalty":0.5,"frequency_penalty":0,"seed":7}"#,
     )
     .unwrap();
-    let mut expected = plain_request("user");
+    let mut expected = plain_request(Role::User);
     expected.dropped = ["seed", "frequency_penalty", "presence_penalty"]
         .map(String::from)
         .to_vec();
@@ -503,7 +503,7 @@ fn rejects_n_other_than_one() {
     };
     for n in ["1", "null"] {
         let req = parse_request(body(n).as_bytes()).unwrap();
-        assert_eq!(req, plain_request("user"), "{n}");
+        assert_eq!(req, plain_request(Role::User), "{n}");
     }
     for n in ["2", "0", "\"1\"", "1.5"] {
         let msg = unsupported_message(&body(n));
@@ -529,7 +529,7 @@ fn rejects_unsupported_message_fields() {
         );
         assert_eq!(
             parse_request(null_body.as_bytes()).unwrap(),
-            plain_request("assistant"),
+            plain_request(Role::Assistant),
             "{field} null"
         );
     }
@@ -595,9 +595,8 @@ fn saturated_token_counts_do_not_overflow_the_total() {
 }
 
 /// The request of the tests below without the field they add.
-fn plain_request(role: &str) -> ChatRequest {
-    let body = format!(r#"{{"model":"m","messages":[{{"role":"{role}","content":"x"}}]}}"#);
-    parse_request(body.as_bytes()).unwrap()
+fn plain_request(role: Role) -> ChatRequest {
+    ChatRequest::new("m", vec![Message::text(role, "x")])
 }
 
 fn with_top_level(field: &str, value: &str) -> String {
@@ -616,7 +615,7 @@ fn rejects_top_level_fields_that_are_not_on_the_allowlist() {
         assert_eq!(msg, format!("field '{field}' is not supported yet"));
         assert_eq!(
             parse_request(with_top_level(field, "null").as_bytes()).unwrap(),
-            plain_request("user"),
+            plain_request(Role::User),
             "{field} null"
         );
     }
@@ -638,7 +637,7 @@ fn accepts_each_ignored_field_on_its_own() {
             // Such a field may be named as dropped; nothing else changes.
             let expected = ChatRequest {
                 dropped: req.dropped.clone(),
-                ..plain_request("user")
+                ..plain_request(Role::User)
             };
             assert_eq!(req, expected, "{field}={v}");
         }
@@ -673,7 +672,7 @@ fn rejects_message_fields_that_are_not_on_the_allowlist() {
         );
         assert_eq!(
             parse_request(null_body.as_bytes()).unwrap(),
-            plain_request("assistant"),
+            plain_request(Role::Assistant),
             "{field} null"
         );
     }
