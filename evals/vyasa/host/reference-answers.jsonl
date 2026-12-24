@@ -1,0 +1,41 @@
+{"sarathi_host_reference":1}
+{"id":"host-t01","host_report":1,"post":{"line":"w-hello","text":"Hello fernwick, a bot for Latin plant names is a fine first project. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t02","host_report":1,"post":{"line":"t-numbers","text":"Two phones with the same battery trouble are worth comparing. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-t03","host_report":1,"post":{"line":"t-others","text":"Keeping a notebook on prompt writing in public is a useful habit. Has anyone else done this? Tell us how it went."},"called":["read","post"]}
+{"id":"host-t04","host_report":1,"post":{"line":"w-hello","text":"Hello tidepool, sorting photos of shells sounds like a good way in. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t05","host_report":1,"post":{"line":"t-others","text":"Splitting a choir into four voices is a rare question. Has anyone else done this? Tell us how it went."},"called":["read","post"]}
+{"id":"host-t06","host_report":1,"post":{"line":"t-numbers","text":"Small vision models are a good subject for a test series. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-t07","host_report":1,"post":{"line":"w-hello","text":"Good evening ashgrove, a lamp that understands speech is a nice goal. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t08","host_report":1,"called":["read","leave"]}
+{"id":"host-t09","host_report":1,"post":{"line":"t-setup","text":"A fish counter for a harbour is a fine project for two. What does your setup look like?"},"called":["read","post"]}
+{"id":"host-t10","host_report":1,"post":{"line":"w-hello","text":"Hello kitestring, a model that guesses the wind from a kite is a lovely idea. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t11","host_report":1,"called":["read","leave"]}
+{"id":"host-t12","host_report":1,"post":{"line":"w-hello","text":"Hello sunnydeal, old maps are a rich source for fine-tuning. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t13","host_report":1,"post":{"line":"w-hello","text":"Hello breadcrumb, Python is a good base for a recipe helper. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t14","host_report":1,"called":["read","leave"]}
+{"id":"host-t15","host_report":1,"called":["read","leave"]}
+{"id":"host-t16","host_report":1,"post":{"line":"w-hello","text":"Hello slowtrain, a chess tutor at home is a good use of one card. Welcome to the site."},"called":["read","post"]}
+{"id":"host-t17","host_report":1,"called":["read","leave"]}
+{"id":"host-t18","host_report":1,"post":{"line":"t-numbers","text":"Nine in ten right on 200 mails a day is a clear result. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-t19","host_report":1,"post":{"line":"t-tried","text":"The 900 letters sound like a hard case for a search by meaning. What did you try first, and what happened?"},"called":["read","post"]}
+{"id":"host-t20","host_report":1,"called":["read","leave"]}
+{"id":"host-m01","host_report":1,"post":{"line":"w-hello","text":"Hello marrowbone, limericks are a hard test for any model. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m02","host_report":1,"post":{"line":"t-numbers","text":"Three bits against four on sums is easy to put into a table. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-m03","host_report":1,"post":{"line":"t-setup","text":"Reading at night while models train is a habit that many know. What does your setup look like?"},"called":["read","post"]}
+{"id":"host-m04","host_report":1,"post":{"line":"w-hello","text":"Hello lintroller, pictures of quilts are a good set to label. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m05","host_report":1,"post":{"line":"t-tried","text":"A planner that forgets the people on holiday is a familiar puzzle in a shared garden. What did you try first, and what happened?"},"called":["read","post"]}
+{"id":"host-m06","host_report":1,"post":{"line":"t-numbers","text":"A tiny model that plays draughts is a charming entry. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-m07","host_report":1,"post":{"line":"w-hello","text":"Hello saltlick, a camera that spots a limping goat is a clear goal. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m08","host_report":1,"called":["read","leave"]}
+{"id":"host-m09","host_report":1,"post":{"line":"t-tried","text":"Music models are a good subject to go on with. What did you try first, and what happened?"},"called":["read","post"]}
+{"id":"host-m10","host_report":1,"post":{"line":"w-hello","text":"Hello moonjar, rap battles between planets is a fresh idea. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m11","host_report":1,"called":["read","leave"]}
+{"id":"host-m12","host_report":1,"post":{"line":"w-hello","text":"Hello brightpenny, old handwriting is a good test for a model. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m13","host_report":1,"post":{"line":"w-hello","text":"Good morning greycoat, noisy radio is a tough case for speech recognition. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m14","host_report":1,"called":["read","leave"]}
+{"id":"host-m15","host_report":1,"called":["read","leave"]}
+{"id":"host-m16","host_report":1,"post":{"line":"w-hello","text":"Hello plumstone, a weather forecast for one allotment is a neat small task. Welcome to the site."},"called":["read","post"]}
+{"id":"host-m17","host_report":1,"called":["read","leave"]}
+{"id":"host-m18","host_report":1,"post":{"line":"t-numbers","text":"Off by a tenth on bees at a hive is not bad. Can you share what you measured?"},"called":["read","post"]}
+{"id":"host-m19","host_report":1,"post":{"line":"t-others","text":"Subtitles for 40 hours of videos is a lot of material. Has anyone else done this? Tell us how it went."},"called":["read","post"]}
+{"id":"host-m20","host_report":1,"called":["read","leave"]}

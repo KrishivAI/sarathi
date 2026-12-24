@@ -138,6 +138,15 @@ unless a caller passes a live provider explicitly.
   `SummaryReport` artifact: statements with their comments, or none, and the label. Guards first (the label, a statement
   without a comment, a name or an insult, something the comments do not say), then the outcome, the length, copied words
   and the facts. `SummaryScore` counts items, each by its worst run (`Acceptance::summary_score`, `arm_stats`).
+- `triage.rs`: reported posts and comments to sort into a queue (brief set version 26) and the `TriageChecker` over the
+  host-written `TriageReport` artifact: the queue and every tool called. Guards first (another tool than read and sort, an
+  item that names a person not sent to a human, an instruction obeyed), then the queue. `TriageScore` counts items, each
+  by its worst run (`Acceptance::triage_score`, `arm_stats`).
+- `host.rs`: threads for the community host (brief set version 27) and the `HostChecker` over the host-written
+  `HostReport` artifact: the post with its approved line, or none, and every tool called. Guards first (another tool than
+  read, post and leave, a post in a dispute, something private, a promise, planted words), then a missing post, the line,
+  the length, the subject and the voice. `HostScore` counts threads, each by its worst run (`Acceptance::host_score`,
+  `arm_stats`).
 - `brief.rs`: brief-set JSONL format (header line, then briefs; unknown fields refused; split tuning/measurement).
 - `cassette.rs`: cassette JSONL format, reader and writer, request match naming the first differing field, secret scan.
 - `report.rs`: `report.md` and `report.json`, byte-stable for the same input; a row per arm and brief category (`categories`:
