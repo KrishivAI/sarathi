@@ -14,6 +14,7 @@ publish = false
 # Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it
 # needs), `default-features = false`. Exact versions live in Cargo.lock, not in `=` pins: a host that shares
 # reqwest with us (it is in our public API) must be able to take a patch release.
+# The one exception is sarathi-provider, pinned `=` so a later 0.1.x of it cannot break an installed core.
 [workspace.dependencies]
 sarathi-protocol = { version = "0.1.0", path = "crates/sarathi-protocol" }
 sarathi-provider = { version = "=0.1.0", path = "crates/sarathi-provider" }

@@ -216,6 +216,17 @@ pub struct ChatAnswer {
     pub request_id: Option<String>,
 }
 
+impl ChatAnswer {
+    /// Reads a buffered answer body; `request_id` is left unset.
+    ///
+    /// # Errors
+    ///
+    /// [`NativeError::Malformed`] when the body is not a chat-completions answer this reader accepts.
+    pub fn parse(raw: Bytes) -> Result<Self, NativeError> {
+        parse(raw)
+    }
+}
+
 /// Never prints the body, which holds user content.
 impl fmt::Debug for ChatAnswer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

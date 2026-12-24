@@ -10,10 +10,10 @@ write them as struct literals; they use a constructor and then set fields.
 
 | Type | Built with |
 |---|---|
-| `wire::types::ChatRequest` | `ChatRequest::new(model, messages)` |
-| `wire::types::ChatResponse` | `ChatResponse::new(model, message)` |
-| `wire::types::Usage` | `Usage::default()` |
-| `wire::provider::Target` | `Target::new(kind, base_url, api_key, model)` |
+| `types::ChatRequest` | `ChatRequest::new(model, messages)` |
+| `types::ChatResponse` | `ChatResponse::new(model, message)` |
+| `types::Usage` | `Usage::default()` |
+| `wire::provider::Target` (hidden, outside the version promise) | `Target::new(kind, base_url, api_key, model)` |
 | `http::Target::Provider` | `Target::provider(kind, base_url, key)` or a named constructor |
 | `http::Capabilities` | read only |
 

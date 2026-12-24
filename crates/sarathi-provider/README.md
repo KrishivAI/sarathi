@@ -38,8 +38,7 @@ serde_json = "1"
 ```rust
 use bytes::Bytes;
 use sarathi_protocol::RawJson;
-use sarathi_provider::wire::openai_chat::parse;
-use sarathi_provider::{ChatBody, ChatParams, TokenField};
+use sarathi_provider::{ChatAnswer, ChatBody, ChatParams, TokenField};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let params = ChatParams::new("my-model", 256, TokenField::MaxTokens);
@@ -52,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let raw = br#"{"choices":[{"message":{"role":"assistant","content":"Hello."},"finish_reason":"stop"}]}"#;
-    let answer = parse(Bytes::from_static(raw))?;
+    let answer = ChatAnswer::parse(Bytes::from_static(raw))?;
     assert_eq!(answer.view.stop_reason.as_deref(), Some("stop"));
     Ok(())
 }
