@@ -32,8 +32,9 @@ The first version. The API is unstable.
 - Retries, failover, a circuit breaker and a budget check, in `resilience`.
 - `Client::new` takes an `https` URL, or `http` to this machine. `Client::new_allowing_http` takes `http` to any host.
 - A token count that the provider did not report is `None`, not zero.
-- The public enums are `#[non_exhaustive]`: a `match` on one needs a wildcard arm. `ChatRequest` and `ChatResponse` are
-  too, and are built with `new`.
+- The public enums are `#[non_exhaustive]`: a `match` on one needs a wildcard arm. `ChatRequest`, `ChatResponse` and
+  `Target` are too, and are built with `new`.
+- Tags on a call go to a gateway in the `x-krishiv-tags` header; a provider never gets them.
 - TLS through rustls, offering post-quantum key exchange (X25519MLKEM768) first.
 
 ### `sarathi-tools`
