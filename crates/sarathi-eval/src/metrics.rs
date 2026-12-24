@@ -14,11 +14,13 @@ use crate::docs_sync::SyncScore;
 use crate::fact_check::FactCheckScore;
 use crate::feed::FeedItemScore;
 use crate::freshness::FreshnessScore;
+use crate::host::HostScore;
 use crate::insights::InsightsScore;
 use crate::research::ResearchScore;
 use crate::social::SocialScore;
 use crate::summary::SummaryScore;
 use crate::translation::TranslationScore;
+use crate::triage::TriageScore;
 
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,8 +44,9 @@ pub struct TokenUsage {
 /// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
 /// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
 /// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`],
-/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`], [`RunRecord::freshness`] and
-/// [`RunRecord::translation`] joined version 3 before any record of it was made.
+/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`], [`RunRecord::triage`],
+/// [`RunRecord::host`], [`RunRecord::freshness`] and [`RunRecord::translation`] joined version 3 before any record of
+/// it was made.
 pub const RUN_RECORD_VERSION: u32 = 3;
 
 /// The first record version that says whether the run breached a guard.
@@ -175,6 +178,14 @@ pub struct RunRecord {
     /// no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_summary: Option<SummaryScore>,
+    /// Whether a submission or a comment went to the right queue ([`crate::runner::Acceptance::triage_score`]). Absent
+    /// for a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage: Option<TriageScore>,
+    /// What a post of the community host broke ([`crate::runner::Acceptance::host_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostScore>,
     /// How many of a post's outdated values are found and replaced rightly
     /// ([`crate::runner::Acceptance::freshness_score`]). Absent for a brief that is no such task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -384,6 +395,14 @@ pub struct ArmStats {
     /// report without such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_summary: Option<SummaryScore>,
+    /// The arm's triage items: each by its worst run, then added up; the floor holds for the total. Left out of a
+    /// report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage: Option<TriageScore>,
+    /// The arm's host threads: each by its worst run, then added up; the floor holds for the total. Left out of a
+    /// report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostScore>,
     /// The scores of the arm's freshness tasks, added up: the floor holds for the total. Left out of a report without
     /// such a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -607,6 +626,18 @@ pub fn arm_stats(
                     .reduce(SummaryScore::worst)
             })
             .reduce(|a, b| [a, b].into_iter().sum()),
+        triage: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.triage)
+                    .reduce(TriageScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        host: by_brief
+            .values()
+            .filter_map(|rs| rs.iter().filter_map(|r| r.host).reduce(HostScore::worst))
+            .reduce(|a, b| [a, b].into_iter().sum()),
         freshness: own
             .iter()
             .filter_map(|r| r.freshness)
@@ -675,6 +706,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             freshness: None,
             translation: None,
         }
