@@ -127,10 +127,9 @@ Python code cannot be stopped from outside safely, so cancellation is a request:
 - We do not raise exceptions into running threads (`PyThreadState_SetAsyncExc`): it can break the invariants of the
   user's code and does not reach blocking calls.
 
-**Gap in the core.** `ToolboxTools::run` receives a `StopSignal` and discards it, so a `Tool` cannot learn that it
-should stop. Until the trait carries the signal, the binding keeps its own token per call. It fires when the binding
-interrupts and when the call's future is dropped. That covers every interrupt sent through the binding. Passing the
-signal to `Tool::call` would make the token unnecessary; this crate does not wait for it.
+**The stop signal.** `Tool::call` gets a `CallContext`, whose `stop` signal says that the call should end. The
+binding is to read it for `sarathi.cancelled()` and `task.cancel()`; it needs no token of its own. The first step of
+the bindings does not read it yet.
 
 ## Permission callback
 `PermissionHost::ask` is synchronous and runs in the driver's loop, so it must not wait for Python. The binding
