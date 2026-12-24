@@ -1,0 +1,3 @@
+# maturin sets the same variable: the Python extension must not link libpython, which many machines do not have.
+[env]
+PYO3_BUILD_EXTENSION_MODULE = "1"
