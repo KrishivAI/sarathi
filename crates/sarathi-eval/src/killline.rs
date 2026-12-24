@@ -335,6 +335,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             freshness: None,
             translation: None,
             accept_rate: rate,
