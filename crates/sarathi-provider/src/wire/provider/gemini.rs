@@ -103,6 +103,8 @@ fn function_call_part(c: &ToolCall) -> Result<Value, TranslateError> {
 
 /// The `contents` array. Consecutive tool messages become one user content of
 /// `functionResponse` parts; each is named after the call it answers.
+/// Consecutive assistant messages become one model content, because Gemini
+/// takes a function call only right after a user turn or a function response.
 fn contents_value(req: &ChatRequest) -> Result<Vec<Value>, TranslateError> {
     let mut out: Vec<Value> = Vec::new();
     let mut results: Vec<Value> = Vec::new();
@@ -149,7 +151,14 @@ fn contents_value(req: &ChatRequest) -> Result<Vec<Value>, TranslateError> {
                 parts.push(function_call_part(c)?);
                 names.push((&c.id, &c.name));
             }
-            out.push(json!({ "role": "model", "parts": parts }));
+            match out.last_mut() {
+                Some(last) if last["role"] == "model" => {
+                    if let Some(earlier) = last["parts"].as_array_mut() {
+                        earlier.append(&mut parts);
+                    }
+                }
+                _ => out.push(json!({ "role": "model", "parts": parts })),
+            }
         } else {
             out.push(json!({ "role": "user", "parts": user_parts(m)? }));
         }
@@ -1202,6 +1211,35 @@ mod tests {
                 {"text": "calling"},
                 {"functionCall": {"name": "ping", "args": {}}, "thoughtSignature": "skip_thought_signature_validator"}
             ]}
+        ]);
+        assert_eq!(v["contents"], want);
+    }
+
+    #[test]
+    fn consecutive_assistant_messages_are_one_model_turn() {
+        let mut req = with_tools();
+        req.messages = vec![
+            msg(Role::User, "ping it"),
+            msg(Role::Assistant, "checking"),
+            Message {
+                tool_calls: vec![call("c1", "ping", "{}")],
+                ..msg(Role::Assistant, "")
+            },
+            tool_msg("c1", "pong"),
+            msg(Role::Assistant, "it answers"),
+            msg(Role::Assistant, "done"),
+        ];
+        let v = body_of(&build_request(&target(), &req).unwrap());
+        let want = serde_json::json!([
+            {"role": "user", "parts": [{"text": "ping it"}]},
+            {"role": "model", "parts": [
+                {"text": "checking"},
+                {"functionCall": {"name": "ping", "args": {}}, "thoughtSignature": "skip_thought_signature_validator"}
+            ]},
+            {"role": "user", "parts": [
+                {"functionResponse": {"name": "ping", "response": {"content": "pong"}}}
+            ]},
+            {"role": "model", "parts": [{"text": "it answers"}, {"text": "done"}]}
         ]);
         assert_eq!(v["contents"], want);
     }
