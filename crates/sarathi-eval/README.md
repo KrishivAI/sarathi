@@ -20,6 +20,13 @@ Nothing here makes a model call unless you hand it a harness or a caller that do
 
 ## Example
 
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-eval = "0.1"
+```
+
 ```rust
 use sarathi_eval::cassette::{
     Cassette, CassetteError, CassetteHeader, Entry, Response, match_request, parse, write,

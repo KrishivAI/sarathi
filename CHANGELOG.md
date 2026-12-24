@@ -24,11 +24,16 @@ The first version. The API is unstable.
   default).
 - Compaction and forks start a new segment and never edit an earlier entry.
 - A torn last line left by a crash is repaired, and the repair is recorded.
+- On Unix, a new session directory and its files can be read by their owner only.
 
 ### `sarathi-provider`
 
 - The native Anthropic Messages call and OpenAI-style chat completions, both with streaming.
 - Retries, failover, a circuit breaker and a budget check, in `resilience`.
+- `Client::new` takes an `https` URL, or `http` to this machine. `Client::new_allowing_http` takes `http` to any host.
+- A token count that the provider did not report is `None`, not zero.
+- The public enums are `#[non_exhaustive]`: a `match` on one needs a wildcard arm. `ChatRequest` and `ChatResponse` are
+  too, and are built with `new`.
 - TLS through rustls, offering post-quantum key exchange (X25519MLKEM768) first.
 
 ### `sarathi-tools`
@@ -42,7 +47,8 @@ The first version. The API is unstable.
 
 - Compaction by a model call, using the provider's own compaction or a summary the client asks for.
 - Overflow recovery that needs no model call.
-- A spill store for large tool outputs, in memory or on disk (feature `fs`, on by default).
+- A spill store for large tool outputs, in memory or on disk (feature `fs`, on by default). On Unix, new spill files
+  can be read by their owner only.
 
 ### `sarathi-core`
 
@@ -51,6 +57,7 @@ The first version. The API is unstable.
 - A completion gate: a run with stated criteria finishes only with evidence gathered after the last edit.
 - Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
   does: it is reported to the model as cut short.
+- A command sent while a call runs (steer, interrupt, decision) is read before that call's result.
 - `CallFailure` is a `std::error::Error`, so `?` passes it on from a function that returns a boxed error.
 
 ### `sarathi`
@@ -66,5 +73,13 @@ The first version. The API is unstable.
 
 - A brief runner for an agent harness: versioned brief files, acceptance checks in plain code, spend caps, and a report
   with pass rates, tokens and cost.
+- Checks that judge by rule, with no model as judge, for site work: site audits, docs sync, analytics insights, page
+  design, visitor questions, social drafts, answer texts, accessibility repairs, import cleanup, updates of old posts,
+  translation, newsroom research and fact-checks, feed items, thread summaries and plain-language admin requests.
+- A guard breach (for example a planted instruction followed) is recorded apart from a missed task, and fails the
+  comparison of two harnesses.
+- The report names what its numbers leave out: runs that failed before the check, arms with fewer runs than planned,
+  and runs recorded before breaches were.
+- The brief sets themselves are in the repository, under `evals/`, and not in the package.
 - Cassettes: a model caller recorded once is replayed offline, and a request that differs from the recording is refused.
 - Not part of the facade; hosts that run evals add it themselves. Its API changes faster than the other crates'.

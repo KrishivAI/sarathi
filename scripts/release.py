@@ -7,11 +7,13 @@
     python3 scripts/release.py 0.1.0 --upload   # the same, then uploads after you type the version
 
 The crates are those with `publish = true`; the order comes from their manifests, dependencies first. `--upload` can be
-run again after a failure: crates already on crates.io at this version are skipped. See RELEASING.md.
+run again after a failure: crates already on crates.io at this version are skipped, if they were made from the same
+commit. See RELEASING.md.
 """
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +22,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Every command names the registry, so that a default registry in the user's cargo configuration changes nothing.
+REGISTRY = ("--registry", "crates-io")
 # crates.io allows 5 new crates at once, then one every 10 minutes.
 LIMIT_WAIT_S = 610
 LIMIT_TRIES = 6
@@ -105,7 +109,7 @@ def on_crates_io(name: str, version: str | None = None) -> bool:
     """Whether crates.io has this version of the crate, or without a version, any crate of this name."""
     # Outside the workspace: inside it, cargo would describe the local crate.
     with tempfile.TemporaryDirectory() as empty:
-        cmd = ("cargo", "info", "--registry", "crates-io", f"{name}@{version}" if version else name)
+        cmd = ("cargo", "info", *REGISTRY, f"{name}@{version}" if version else name)
         done = subprocess.run(cmd, cwd=empty, capture_output=True, text=True, check=False)
     if done.returncode == 0:
         return True
@@ -113,6 +117,30 @@ def on_crates_io(name: str, version: str | None = None) -> bool:
         return False
     fail(f"could not ask crates.io about {name}:\n{done.stderr.strip()}")
     return False
+
+
+def uploaded_commit(name: str, version: str) -> str | None:
+    """The commit that cargo recorded in a crate on crates.io. `on_crates_io` has just downloaded that crate."""
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    for info in home.glob(f"registry/src/index.crates.io-*/{name}-{version}/.cargo_vcs_info.json"):
+        return json.loads(info.read_text(encoding="utf-8")).get("git", {}).get("sha1")
+    return None
+
+
+def not_uploaded(order: list[str], version: str, commit: str) -> list[str]:
+    """The crates still to upload. One that is there already must come from this commit: all of a version share one."""
+    left = []
+    for name in order:
+        if not on_crates_io(name, version):
+            left.append(name)
+            continue
+        found = uploaded_commit(name, version)
+        if found != commit:
+            fail(
+                f"crates.io has {name} {version} from commit {found or 'unknown'}, not {commit}. If the crate is yours, "
+                "check out that commit and run the same command again. If it is somebody else's, stop."
+            )
+    return left
 
 
 def package(order: list[str], allow_dirty: bool) -> None:
@@ -124,7 +152,8 @@ def package(order: list[str], allow_dirty: bool) -> None:
         missing = [f for f in PACKAGE_FILES if f not in files]
         if missing:
             fail(f"the package of {name} lacks {', '.join(missing)}")
-    if subprocess.run(["cargo", "package", "--locked", *extra, *selected], cwd=ROOT, check=False).returncode != 0:
+    build = ["cargo", "package", "--locked", *REGISTRY, *extra, *selected]
+    if subprocess.run(build, cwd=ROOT, check=False).returncode != 0:
         fail("a package does not build")
 
 
@@ -132,7 +161,11 @@ def upload(name: str, version: str, commit: str) -> None:
     for attempt in range(1, LIMIT_TRIES + 1):
         check_commit(commit)
         done = subprocess.run(
-            ["cargo", "publish", "--locked", "-p", name], cwd=ROOT, stderr=subprocess.PIPE, text=True, check=False
+            ["cargo", "publish", "--locked", *REGISTRY, "-p", name],
+            cwd=ROOT,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
         )
         sys.stderr.write(done.stderr)
         if done.returncode == 0:
@@ -167,7 +200,7 @@ def main() -> None:
         print("release: every check passed; nothing was uploaded")
         return
 
-    left = [name for name in order if not on_crates_io(name, args.version)]
+    left = not_uploaded(order, args.version, commit)
     if left:
         taken = [name for name in left if on_crates_io(name)]
         if taken:

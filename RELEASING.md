@@ -13,7 +13,7 @@ for 0.1.0 it is:
 4. `sarathi-core`
 5. `sarathi`, `sarathi-eval`
 
-`sarathi-mcp` and `sarathi-skills` are not part of 0.1.0.
+The other workspace crates, such as `sarathi-mcp` and `sarathi-skills`, are not part of 0.1.0.
 
 ## Checklist
 
@@ -42,7 +42,8 @@ It repeats the checks, asks you to type the version, and uploads the crates in o
 
 A first release takes about half an hour: crates.io takes five new crates at once and then one every ten minutes, and
 0.1.0 has eight. The script waits and goes on by itself. If it stops for another reason, fix the cause and run the same
-command again; it skips the crates that are already there.
+command again from the same commit, even if `main` has moved on. It skips the crates that are already there, and stops
+if one of them was made from another commit.
 
 ### 4. After
 
