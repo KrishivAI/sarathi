@@ -1278,4 +1278,48 @@ mod tests {
         );
         assert!(v.get("response_format").is_none());
     }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn openai_shaped_tool_conversation_round_trips_to_anthropic() {
+        use crate::wire::ingress::{ClientFormat, parse_request};
+
+        let body = br#"{"model":"m","messages":[
+            {"role":"system","content":"be brief"},
+            {"role":"user","content":[{"type":"text","text":"weather?"},
+                {"type":"image_url","image_url":{"url":"data:image/png;base64,QUJD"}}]},
+            {"role":"assistant","content":null,"tool_calls":[
+                {"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"sunny"},
+            {"role":"user","content":"and tomorrow?"}
+        ],"tools":[{"type":"function","function":{"name":"get_weather","description":"d","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}],
+        "tool_choice":"required","parallel_tool_calls":false}"#;
+        let req = parse_request(ClientFormat::OpenAiChat, body).unwrap();
+        let v = body_of(&req);
+        assert_eq!(v["system"], "be brief");
+        assert_eq!(
+            v["messages"][0]["content"][1]["source"]["media_type"],
+            "image/png"
+        );
+        assert_eq!(
+            v["messages"][1]["content"],
+            serde_json::json!([{"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {"city": "Paris"}}])
+        );
+        assert_eq!(
+            v["messages"][2]["content"],
+            serde_json::json!([
+                {"type": "tool_result", "tool_use_id": "call_1", "content": "sunny"},
+                {"type": "text", "text": "and tomorrow?"}
+            ])
+        );
+        assert_eq!(v["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            v["tool_choice"],
+            serde_json::json!({"type": "any", "disable_parallel_tool_use": true})
+        );
+        assert_eq!(
+            v["tools"][0]["input_schema"]["properties"]["city"]["type"],
+            "string"
+        );
+    }
 }

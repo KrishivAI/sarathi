@@ -1404,4 +1404,37 @@ mod tests {
             }]
         );
     }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn anthropic_shaped_tool_conversation_round_trips_to_openai() {
+        use crate::wire::ingress::{ClientFormat, parse_request};
+
+        let body = br#"{"model":"m","max_tokens":50,"messages":[
+            {"role":"user","content":"weather?"},
+            {"role":"assistant","content":[
+                {"type":"text","text":"Checking."},
+                {"type":"tool_use","id":"toolu_1","name":"get_weather","input":{"city":"Paris"}}]},
+            {"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"toolu_1","content":"sunny"}]}
+        ],"tools":[{"name":"get_weather","description":"d","input_schema":{"type":"object"}}],
+        "tool_choice":{"type":"any"}}"#;
+        let req = parse_request(ClientFormat::Anthropic, body).unwrap();
+        let v = body_of(&req);
+        assert_eq!(v["messages"][1]["role"], "assistant");
+        assert_eq!(v["messages"][1]["content"], "Checking.");
+        assert_eq!(v["messages"][1]["tool_calls"][0]["id"], "toolu_1");
+        let args = v["messages"][1]["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(args).unwrap(),
+            serde_json::json!({"city": "Paris"})
+        );
+        assert_eq!(v["messages"][2]["role"], "tool");
+        assert_eq!(v["messages"][2]["tool_call_id"], "toolu_1");
+        assert_eq!(v["messages"][2]["content"], "sunny");
+        assert_eq!(v["tool_choice"], "required");
+        assert_eq!(v["tools"][0]["function"]["name"], "get_weather");
+    }
 }
