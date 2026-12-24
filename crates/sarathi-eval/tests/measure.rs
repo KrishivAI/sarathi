@@ -83,6 +83,8 @@ fn briefs(n: usize) -> Vec<Brief> {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             import: None,
             freshness: None,
             admin: None,

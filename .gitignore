@@ -2,3 +2,5 @@
 *.profraw
 .worktrees/
 __pycache__/
+.venv*/
+*.so
