@@ -97,6 +97,7 @@ pub struct PlanNameTaken;
 /// A tool's schema is not one a request can carry.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the schema of tool `{tool}` cannot be rendered: {detail}")]
+#[non_exhaustive]
 pub struct BadSchema {
     /// The tool.
     pub tool: Box<str>,

@@ -33,6 +33,7 @@ pub use wire::native::{
 };
 pub use wire::openai_chat::{ChatAnswer, ChatBody, ChatParams, TokenField};
 pub use wire::provider::ProviderKind;
+pub use wire::sse::SseEvent;
 /// The common request and response types (re-export of [`wire::types`]).
 pub use wire::types;
 pub use wire::types::{ImageSource, Part, ResponseFormat, Tool, ToolCall, ToolChoice};

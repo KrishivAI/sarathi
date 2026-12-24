@@ -345,6 +345,7 @@ pub enum Record {
 
 /// A tool call an accepted answer asks for, as the log lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AskedCall {
     /// The call id: the provider's, or one the core made ([`CallId::made`]).
     pub call: CallId,
@@ -407,6 +408,7 @@ pub struct Recipe {
 
 /// Work in flight that an interrupt cancels.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Running {
     /// The model call whose request is at `at`: drop it; nothing of it is stored.
     Model {
