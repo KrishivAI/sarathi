@@ -51,6 +51,7 @@ The first version. The API is unstable.
 - A completion gate: a run with stated criteria finishes only with evidence gathered after the last edit.
 - Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
   does: it is reported to the model as cut short.
+- `CallFailure` is a `std::error::Error`, so `?` passes it on from a function that returns a boxed error.
 
 ### `sarathi`
 
