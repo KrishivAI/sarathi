@@ -208,7 +208,7 @@ impl MessagesResponse {
 
 /// Where a native call goes: `{base}/v1/messages…` for Anthropic, the gateway's root plus the same path for a
 /// gateway (it forwards natively).
-fn native_url(target: &Target, endpoint: Endpoint) -> Result<String, Error> {
+pub(super) fn native_url(target: &Target, endpoint: Endpoint) -> Result<String, Error> {
     match target {
         Target::Gateway { base_url, .. } => {
             let base = base_url.trim_end_matches('/');

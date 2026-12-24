@@ -16,6 +16,9 @@
 //!
 //! [`Client::embed`] asks an OpenAI-style API for embeddings; Anthropic has none.
 //!
+//! The `server` feature adds the other side, for a gateway: client requests in, answers and streams out
+//! (`wire::ingress`), and the unchanged pass-through of Anthropic requests (`Client::forward_messages`).
+//!
 //! Derived from Ultrafast Gateway's `ufaigw-translate` and `ufaigw-client`; see `PROVENANCE.md`.
 
 pub mod http;
@@ -27,6 +30,8 @@ pub use http::{
     TokenCount,
 };
 pub use http::{ChatRequest, EmbeddingsRequest, MAX_TAGS_BYTES};
+#[cfg(feature = "server")]
+pub use http::{RawBody, RawResponse};
 pub use resilience::{Chain, CircuitBreaker, RetryPolicy, Slot};
 pub use wire::embeddings::EmbeddingsResponse;
 pub use wire::native::{

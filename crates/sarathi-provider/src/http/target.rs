@@ -118,7 +118,7 @@ impl Target {
     }
 
     /// Refuses a base URL that is not `https`, or `http` to this machine; with `any_http`, `http` to any host passes.
-    /// Returns the parsed URL.
+    /// A user name or password in the URL is refused too. Returns the parsed URL.
     pub(crate) fn check_url(&self, any_http: bool) -> Result<reqwest::Url, Error> {
         let (Target::Gateway { base_url, .. } | Target::Provider { base_url, .. }) = self;
         let refused = |shown: &str| {
@@ -135,10 +135,16 @@ impl Target {
         };
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         match url.scheme() {
-            "https" => Ok(url),
-            "http" if any_http || local => Ok(url),
-            _ => refused(&origin(&url)),
+            "https" => {}
+            "http" if any_http || local => {}
+            _ => return refused(&origin(&url)),
         }
+        if !url.username().is_empty() || url.password().is_some() {
+            let shown = origin(&url);
+            let message = format!("the base URL `{shown}` must not have a user name or a password");
+            return Err(Error::new(ErrorKind::InvalidRequest, message));
+        }
+        Ok(url)
     }
 
     pub(crate) fn key(&self) -> &str {
@@ -192,19 +198,27 @@ fn origin(url: &reqwest::Url) -> String {
     }
 }
 
-/// Never prints the key.
+/// A base URL without what can be secret in it: user name, password, query and fragment.
+fn shown(base_url: &str) -> String {
+    match reqwest::Url::parse(base_url) {
+        Ok(url) if url.has_host() => format!("{}{}", origin(&url), url.path()),
+        _ => "<not a URL>".to_owned(),
+    }
+}
+
+/// Never prints the key, nor a secret in the base URL.
 impl fmt::Debug for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Target::Gateway { base_url, .. } => f
                 .debug_struct("Gateway")
-                .field("base_url", base_url)
+                .field("base_url", &shown(base_url))
                 .field("key", &REDACTED)
                 .finish(),
             Target::Provider { kind, base_url, .. } => f
                 .debug_struct("Provider")
                 .field("kind", kind)
-                .field("base_url", base_url)
+                .field("base_url", &shown(base_url))
                 .field("key", &REDACTED)
                 .finish(),
         }
@@ -225,7 +239,8 @@ mod tests {
             ("http://[::1]:9", true, true),
             ("http://gw:3900", false, true),
             ("http://localhost.example.com", false, true),
-            ("http://localhost@example.com", false, true),
+            ("http://localhost@example.com", false, false),
+            ("https://user:pw@gw.example", false, false),
             ("ftp://localhost", false, false),
             ("localhost:3900", false, false),
             ("not a url", false, false),
@@ -258,6 +273,40 @@ mod tests {
             assert!(!e.retryable);
             let expected = format!("the base URL `{shown}` must be https, or http to this machine");
             assert_eq!(e.message, expected, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_or_password_is_refused_and_never_shown() {
+        for url in ["https://user:pw@gw.example/v1", "https://pw@gw.example/v1"] {
+            let target = Target::gateway(url, "k");
+            for any_http in [false, true] {
+                let e = target.check_url(any_http).unwrap_err();
+                let expected =
+                    "the base URL `https://gw.example` must not have a user name or a password";
+                assert_eq!(e.kind, ErrorKind::InvalidRequest);
+                assert_eq!(e.message, expected);
+            }
+        }
+        for (url, expected) in [
+            (
+                "https://user:pw@gw.example:8/v1?key=pw#pw",
+                "https://gw.example:8/v1",
+            ),
+            ("user:pw", "<not a URL>"),
+            ("//user:pw@host", "<not a URL>"),
+        ] {
+            for target in [
+                Target::gateway(url, "pw"),
+                Target::openai_compatible(url, "pw"),
+            ] {
+                let debug = format!("{target:?}");
+                assert!(
+                    debug.contains(&format!("base_url: {expected:?}")),
+                    "{debug}"
+                );
+                assert!(!debug.contains("pw"), "{debug}");
+            }
         }
     }
 }
