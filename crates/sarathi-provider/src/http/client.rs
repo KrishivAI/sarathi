@@ -210,7 +210,7 @@ impl Client {
             builder = builder.header("accept", "text/event-stream");
         }
         if let Some(tags) = tags {
-            builder = builder.header("x-uf-tags", tags);
+            builder = builder.header(crate::wire::tags::HEADER, tags);
         }
         if let Some(t) = timeout {
             builder = builder.timeout(t);

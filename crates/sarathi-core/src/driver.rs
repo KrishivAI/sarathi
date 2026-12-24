@@ -144,7 +144,8 @@ impl Handle {
 }
 
 #[cfg(feature = "fault-injection")]
-type FaultHook = Box<dyn FnMut(Seq) + Send>;
+// `Sync` as well, so that a turn stays `Send` with the feature on: hosts spawn it.
+type FaultHook = Box<dyn FnMut(Seq) + Send + Sync>;
 
 /// Runs a session's turns. See the module documentation.
 pub struct Driver<S, C, T, P> {
@@ -376,7 +377,7 @@ where
 
     /// Calls `hook` with the next seq after every append that reached the store. For crash tests only.
     #[cfg(feature = "fault-injection")]
-    pub fn on_append(&mut self, hook: impl FnMut(Seq) + Send + 'static) {
+    pub fn on_append(&mut self, hook: impl FnMut(Seq) + Send + Sync + 'static) {
         self.fault = Some(Box::new(hook));
     }
 
