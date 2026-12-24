@@ -45,9 +45,19 @@ struct WireRequest {
     extra: Map<String, Value>,
 }
 
-/// Request fields that are accepted and not sent on: they do not change what
-/// the model writes. The ones a request sets are named in `dropped`.
-const IGNORED_REQUEST_FIELDS: &[&str] = &["user", "metadata", "store", "service_tier"];
+/// Request fields that are accepted and not sent on. The ones a request sets
+/// are named in `dropped`. `seed` and the penalties only tune how words are
+/// picked, and many clients always send them. `logit_bias` is refused: it can
+/// force or forbid an answer.
+const IGNORED_REQUEST_FIELDS: &[&str] = &[
+    "user",
+    "metadata",
+    "store",
+    "service_tier",
+    "seed",
+    "frequency_penalty",
+    "presence_penalty",
+];
 
 #[derive(Deserialize)]
 #[serde(untagged)]

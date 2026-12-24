@@ -460,9 +460,6 @@ fn rejects_every_unsupported_top_level_field() {
         ("logit_bias", r#"{"50256":-100}"#),
         ("logprobs", "true"),
         ("top_logprobs", "2"),
-        ("presence_penalty", "0.5"),
-        ("frequency_penalty", "0.5"),
-        ("seed", "7"),
         ("audio", r#"{"voice":"alloy","format":"wav"}"#),
         ("modalities", r#"["text","audio"]"#),
         ("prediction", r#"{"type":"content","content":"x"}"#),
@@ -483,6 +480,20 @@ fn rejects_every_unsupported_top_level_field() {
             "{field} null"
         );
     }
+}
+
+#[test]
+fn sampling_fields_are_dropped_and_named() {
+    let req = parse_request(
+        br#"{"model":"m","messages":[{"role":"user","content":"x"}],
+            "presence_penalty":0.5,"frequency_penalty":0,"seed":7}"#,
+    )
+    .unwrap();
+    let mut expected = plain_request("user");
+    expected.dropped = ["seed", "frequency_penalty", "presence_penalty"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(req, expected);
 }
 
 #[test]
