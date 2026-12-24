@@ -6,8 +6,10 @@ An embeddable agent harness in Rust: the run loop, context and compaction, tools
 session log, completion checks and evals. Sarathi runs agents safely with **your** tools inside **your** application.
 It is not a workflow framework and not a model gateway.
 
-> **Status: early and pre-release.** The workspace builds and the crate boundaries exist, but most crates are stubs and
-> the API is unstable. Nothing is published to crates.io yet.
+> **Status: pre-release.** The run loop, session log, provider clients, tools and permissions, context management and
+> evals work and are tested offline. `sarathi-mcp` (MCP client and server) and `sarathi-skills` (skill and agent
+> definition loaders) are in too. The API is unstable until 1.0. Nothing is published to crates.io yet; see
+> [CHANGELOG.md](CHANGELOG.md) for what 0.1.0 will contain.
 
 ## Design principles
 
@@ -30,13 +32,16 @@ It is not a workflow framework and not a model gateway.
 | S0 | `sarathi-protocol` | ops, events, log entry schema, content blocks |
 | S1 | `sarathi-provider`, `sarathi-log` | model wire clients; the append-only log and stores |
 | S2 | `sarathi-tools`, `sarathi-context` | tool trait, permission rules, hooks; overflow fallback, compaction seeds, output spill |
-| S3 | `sarathi-core`, `sarathi-mcp`, `sarathi-skills` | the run loop; MCP client; skill and agent definitions |
+| S3 | `sarathi-core`, `sarathi-mcp`, `sarathi-skills` | the run loop; MCP client and server; skill and agent definitions |
 | S4 | `sarathi-eval` | scripted provider, cassettes, brief runner, metrics |
 | S5 | `sarathi` | the facade crate |
 
 A crate depends only on crates in its own or a lower layer (`scripts/layering.py` checks it).
 
 ## Quick start
+
+To use Sarathi in your own project, start with [Getting started](docs/getting-started.md): an agent that runs with no
+network and no key. To work on Sarathi itself:
 
 ```text
 git clone https://github.com/KrishivAI/sarathi

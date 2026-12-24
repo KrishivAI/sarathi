@@ -13,7 +13,7 @@ use sarathi_eval::metrics::{Purpose, TokenUsage};
 use sarathi_eval::pass::{Pass, PassError, PassKind, Summary};
 use sarathi_eval::report::Report;
 use sarathi_eval::runner::{
-    Acceptance, Harness, HarnessError, HarnessOutput, read_records, record_path,
+    Acceptance, AcceptanceVerdict, Harness, HarnessError, HarnessOutput, read_records, record_path,
 };
 use sarathi_eval::structural::Structural;
 
@@ -71,8 +71,8 @@ impl Acceptance for Always {
         true
     }
 
-    fn accepts(&self, _: &Brief, _: &HarnessOutput) -> bool {
-        true
+    fn verdict(&self, _: &Brief, _: &HarnessOutput) -> AcceptanceVerdict {
+        AcceptanceVerdict::Accepted
     }
 }
 

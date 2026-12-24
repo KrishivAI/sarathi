@@ -9,6 +9,40 @@ per step for models without them.
 
 `driver::Driver` carries out the actions against the session log, a model and the tools.
 
+## Example
+
+The run loop does no I/O: give it an input and it returns the actions to carry out. [`driver::Driver`] does that for
+you against a log, a model and tools.
+
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-core = "0.1"
+sarathi-protocol = "0.1"
+```
+
+```rust
+use sarathi_core::{Action, Core, CoreConfig, Input, ModelProfile};
+use sarathi_protocol::{Event, Op, RawJson, Seq};
+
+fn main() {
+    // The session's prefix (system prompt and tools) is entry 1 of its log.
+    let mut core = Core::new(CoreConfig::new(ModelProfile::native(), Vec::new(), Seq(1)));
+    let actions = core.step(Input::Op(Op::UserMessage {
+        content: RawJson::string("hello"),
+    }));
+
+    assert!(matches!(
+        actions.first(),
+        Some(Action::Emit(Event::TurnStarted { .. }))
+    ));
+    assert!(actions.iter().any(|a| matches!(a, Action::Append { .. })));
+}
+```
+
+[`driver::Driver`]: https://docs.rs/sarathi-core/latest/sarathi_core/driver/struct.Driver.html
+
 ## Features
 
 | Feature | Default | What it adds |

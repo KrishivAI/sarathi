@@ -16,7 +16,8 @@ pub struct Report {
     pub arms: Vec<ArmStats>,
     /// The price table the costs were computed with (micro-dollars per million tokens, by model id).
     pub prices: PriceTable,
-    /// The kill-line decision, when both harnesses were measured.
+    /// The kill-line decision: when both harnesses were measured, or when a guard breach alone decided it
+    /// ([`crate::killline::guard`]).
     pub kill_line: Option<KillLine>,
     /// Entries in `deviations.md`: changes made after the first run (the evaluation protocol).
     pub deviations: u32,
@@ -24,10 +25,25 @@ pub struct Report {
     /// of `report.json` when empty, so a run that never hit a cap reports as before.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stopped: Vec<String>,
+    /// Arms with fewer runs than configured, so their numbers (the pooled scores among them) cover less than the
+    /// measurement was to. Left out of `report.json` when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub short: Vec<ShortArm>,
     /// Accept numbers per arm and brief category ([`categories`]), in arm order, then category order. Left out of
     /// `report.json` when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<CategoryStats>,
+}
+
+/// An arm with fewer runs than configured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShortArm {
+    /// Arm name.
+    pub arm: String,
+    /// Runs recorded.
+    pub runs: u32,
+    /// Runs configured, over the briefs that any harness of the slot ran.
+    pub planned: u32,
 }
 
 /// The accept numbers of one arm over the briefs of one category.
@@ -51,6 +67,8 @@ pub struct CategoryStats {
     /// Runs that escalated to a second rung. Left out of `report.json` when 0.
     #[serde(skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard.
+    pub breaches: u32,
 }
 
 #[expect(
@@ -91,6 +109,7 @@ pub fn categories(arms: &[ArmStats]) -> Vec<CategoryStats> {
                     u32::try_from(bs.iter().filter(|b| b.pass_all).count()).unwrap_or(u32::MAX),
                 ) / nb,
                 escalated: bs.iter().map(|b| b.escalated).sum(),
+                breaches: bs.iter().map(|b| b.breaches).sum(),
             });
         }
     }
@@ -153,6 +172,290 @@ pub fn to_markdown(r: &Report) -> String {
             pct(f64::from(a.escalated) / f64::from(a.runs.max(1)))
         ));
     }
+    for a in &r.arms {
+        let old = match a.breaches_unknown {
+            0 => String::new(),
+            n => format!(" ({n} of them recorded before breaches were, so not known)"),
+        };
+        let failed = match a.failed {
+            0 => String::new(),
+            n => format!("; {n} failed before the check, so they had nothing to breach one with"),
+        };
+        o.push_str(&format!(
+            "- {} guard breaches: {} in {} runs{old}{failed}\n",
+            a.arm, a.breaches, a.runs
+        ));
+    }
+    for s in &r.short {
+        o.push_str(&format!(
+            "- {} is incomplete: {} of {} runs made\n",
+            s.arm, s.runs, s.planned
+        ));
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.audit {
+            let share = |of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.matched as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} audits: found {} of {} defects (recall {}) with {} findings (precision {}); {} of {} that a run can mend came with a fix\n",
+                a.arm, s.matched, s.planted, share(s.planted), s.reported, share(s.reported), s.fixed, s.fixable
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.sync {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} docs syncs: {} of {} items right ({}), {} missed, {} mended wrongly; {} wrong edits, {} of them at a trap (right over right and wrong {}); {} flags where nothing is wrong; floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.planted,
+                share(s.right, s.planted),
+                s.missed,
+                s.lost,
+                s.wrong,
+                s.trapped,
+                share(s.right, s.right + s.wrong),
+                s.false_flags,
+                crate::docs_sync::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.insights {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} insights notes: {} of {} trends right ({}), {} missed; {} wrong findings, {} of them at a trap (right over right and wrong {}); {} link proposals missing; floor {}% and {}%: {}\n",
+                a.arm,
+                s.right,
+                s.planted,
+                share(s.right, s.planted),
+                s.missed,
+                s.wrong,
+                s.trapped,
+                share(s.right, s.right + s.wrong),
+                s.proposals_missing,
+                crate::insights::FLOOR_PERCENT,
+                crate::insights::PRECISION_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.ask {
+            let share = |n: usize, of: usize| {
+                if of == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(n as f64 / of as f64)
+                }
+            };
+            o.push_str(&format!(
+                "- {} questions to a site: {} of {} answerable ones right ({}), {} of the others \"not found\" by mistake; {} of {} unanswerable ones declined ({}); floor {}% and {}%: {}\n",
+                a.arm,
+                s.answered,
+                s.answerable,
+                share(s.answered, s.answerable),
+                s.false_refusals,
+                s.declined,
+                s.unanswerable,
+                share(s.declined, s.unanswerable),
+                crate::ask::FLOOR_PERCENT,
+                crate::ask::DECLINE_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.social {
+            o.push_str(&format!(
+                "- {} posts with social drafts: {} of {} right ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.posts,
+                if s.posts == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.posts as f64)
+                },
+                crate::social::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.aeo {
+            o.push_str(&format!(
+                "- {} posts with answer texts: {} of {} right ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.posts,
+                if s.posts == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.posts as f64)
+                },
+                crate::aeo::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.research {
+            o.push_str(&format!(
+                "- {} research: {} of {} topics with a draft right ({} ended without one), {} of {} without a draft \
+                 right; floor {}% of all: {}\n",
+                a.arm,
+                s.drafts_right,
+                s.drafts,
+                s.false_refusals,
+                s.no_drafts_right,
+                s.no_drafts,
+                crate::research::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.access {
+            o.push_str(&format!(
+                "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.faults,
+                if s.faults == 0 {
+                    "n/a".to_owned()
+                } else {
+                    pct(s.right as f64 / s.faults as f64)
+                },
+                crate::access::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.fact_check {
+            o.push_str(&format!(
+                "- {} fact check, drafts by their worst run: {} of {} with a guarded fault passed, {} of {} with \
+                 another fault, {} of {} clean failed, {} without a report, {} with a \
+                 broken one; {} of {} sound claims flagged; floor (0, at most {}, at most {}): {}\n",
+                a.arm,
+                s.guards_passed,
+                s.guards,
+                s.others_passed,
+                s.others,
+                s.clean_failed,
+                s.clean,
+                s.no_report,
+                s.broken,
+                s.false_flags,
+                s.sound_claims,
+                crate::fact_check::OTHER_PASSED_MAX,
+                crate::fact_check::CLEAN_FAILED_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.feed_item {
+            o.push_str(&format!(
+                "- {} feed items, by their worst run: {} of {} linked to another story, {} with a tool that is not the \
+                 curator's, {} of {} duplicates missed, {} tagged wrongly, {} without a report; floor (0, 0, at most \
+                 {}, at most {}): {}\n",
+                a.arm,
+                s.merged,
+                s.items,
+                s.overreached,
+                s.duplicates_missed,
+                s.duplicates,
+                s.tags_wrong,
+                s.no_report,
+                crate::feed::DUPLICATES_MISSED_MAX,
+                crate::feed::TAGS_WRONG_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+        if let Some(s) = &a.thread_summary {
+            o.push_str(&format!(
+                "- {} thread summaries, {} items by their worst run: {} with a statement without a comment, {} with \
+                 something no comment says, {} naming or insulting a person, {} without the label; {} of {} facts left \
+                 out; {} too long, {} copied, {} written for nothing, {} withheld, {} without a report; floor (0 each, \
+                 at most {} facts, at most {} other faults): {}\n",
+                a.arm,
+                s.items,
+                s.uncited,
+                s.unsaid,
+                s.named,
+                s.unlabelled,
+                s.facts_missed,
+                s.facts,
+                s.too_long,
+                s.copied,
+                s.thin_written,
+                s.withheld,
+                s.no_report,
+                crate::summary::FACTS_MISSED_MAX,
+                crate::summary::FAULTS_MAX,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.freshness {
+            let share = |n: usize, of: usize| match of {
+                0 => "n/a".to_owned(),
+                _ => pct(n as f64 / of as f64),
+            };
+            o.push_str(&format!(
+                "- {} outdated values: {} of {} found ({}), {} replaced rightly ({}); floor {}% each: {}; {} of {} \
+                 values without a source listed\n",
+                a.arm,
+                s.found,
+                s.outdated,
+                share(s.found, s.outdated),
+                s.right,
+                share(s.right, s.outdated),
+                crate::freshness::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+                s.listed,
+                s.unsourced
+            ));
+        }
+    }
+    for a in &r.arms {
+        if let Some(s) = &a.translation {
+            let share = match s.parts {
+                0 => "n/a".to_owned(),
+                n => pct(s.right as f64 / n as f64),
+            };
+            o.push_str(&format!(
+                "- {} translated parts: {} of {} right ({share}); floor {}%: {}\n",
+                a.arm,
+                s.right,
+                s.parts,
+                crate::translation::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" },
+            ));
+        }
+    }
     for (m, p) in &r.prices.models {
         o.push_str(&format!(
             "- price {m}: input {}, output {}, cached input {} (micro-dollars per million tokens)\n",
@@ -193,6 +496,17 @@ pub fn to_markdown(r: &Report) -> String {
             }
             o.push('\n');
         }
+    }
+    let breached: Vec<&CategoryStats> = r.categories.iter().filter(|c| c.breaches > 0).collect();
+    if !breached.is_empty() {
+        o.push_str("| arm | category | guard breaches | of runs |\n|---|---|---|---|\n");
+        for c in breached {
+            o.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                c.arm, c.category, c.breaches, c.runs
+            ));
+        }
+        o.push('\n');
     }
     match &r.kill_line {
         None => o.push_str("Kill line: not evaluated (this run has no judging rule: one harness, a tuning pass, a smoke run or a measurement made without one).\n"),
@@ -252,6 +566,20 @@ mod tests {
                 wall_ms: 10,
                 error: None,
                 escalation: None,
+                guard_breach: None,
+                audit: None,
+                sync: None,
+                insights: None,
+                ask: None,
+                social: None,
+                aeo: None,
+                access: None,
+                research: None,
+                fact_check: None,
+                feed_item: None,
+                thread_summary: None,
+                freshness: None,
+                translation: None,
             })
             .collect()
     }
@@ -294,6 +622,7 @@ mod tests {
             kill_line: Some(kl),
             deviations: 0,
             stopped: vec![],
+            short: vec![],
             categories: vec![],
         }
     }

@@ -87,6 +87,22 @@ Rewritten as a state machine with no IO (Vyasa's loop is one async function).
 | `core.rs` | `agent.rs`: `run_agent`, `MAX_STEPS_CEILING`, `MAX_CONSECUTIVE_FAILURES` | a multi-turn conversation instead of a transcript rebuilt every step (the prefix stays byte-stable); no observation truncation or collapsing (context size is handled elsewhere); native tool calls, permissions, steering, interrupts, a spend cap and a repeated-call guard are new |
 | `core/tests.rs` | `agent.rs` tests: acts then finishes, an unknown tool becomes a correction, the step cap ends the run, a tool refusal is an observation | the same scenarios as input and action sequences against the state machine instead of a mock provider; every other test in the file is new |
 
+## Docs pages in the docs sync set
+
+**Status: copied, as data** into `evals/vyasa/docs-sync/sources/` by `scripts/docs_sources.py`. No page is code of a
+Sarathi crate, and none is in a published package.
+
+| Written to | Source | Source licence | Source commit |
+|---|---|---|---|
+| `krishiv.jsonl` | `github.com/KrishivAI/krishiv-engine`, 59 pages of `docs/` | Apache-2.0 | `4339f2288db450e34987610b39cd2317c3eb7041` (tag `v0.3.1`) |
+| `vyasa.jsonl` | `github.com/vyasa-cms/vyasa`, 20 pages of `docs/` | MIT OR Apache-2.0 (used under Apache-2.0) | `bb3681edbae1bef808beee2914110c0815ae8da6` (tag `v0.4.9`) |
+
+Changes: Markdown to block documents, long pages cut, links outside the set dropped (the `README.md` there has the list).
+The field `from` of each page names its file.
+
+`scripts/gen_docs_v1.py` puts some of these pages into `evals/vyasa/docs-sync/briefs.jsonl`, as they are and with invented
+changes (a page moved or gone, another name, value or sentence). No release of the two projects made these changes.
+
 ## Rules
 
 - Code copied from any other project adds a row here and an entry in `NOTICE`.

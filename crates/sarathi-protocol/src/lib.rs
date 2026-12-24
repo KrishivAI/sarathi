@@ -28,3 +28,8 @@ pub use message::{MessageSlice, Role, Seq};
 pub use op::{Decision, Op, ToolOutput};
 pub use raw::{RawJson, RawJsonError};
 pub use view::{BlockKind, BlockView, ResponseView, Usage};
+
+// Compiles and runs the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

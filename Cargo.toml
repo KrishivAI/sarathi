@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 # MSRV: CI builds at 1.94 as well as the pinned toolchain (rust-toolchain.toml).
 rust-version = "1.94"
@@ -12,21 +12,29 @@ repository = "https://github.com/KrishivAI/sarathi"
 publish = false
 
 # Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it
-# needs), `default-features = false`, exact pins for HTTP and MCP crates.
+# needs), `default-features = false`. Exact versions live in Cargo.lock, not in `=` pins: a host that shares
+# reqwest with us (it is in our public API) must be able to take a patch release.
 [workspace.dependencies]
-sarathi-protocol = { version = "0.0.0", path = "crates/sarathi-protocol" }
-sarathi-provider = { version = "0.0.0", path = "crates/sarathi-provider" }
-sarathi-tools = { version = "0.0.0", path = "crates/sarathi-tools" }
-async-stream = { version = "=0.3.6", default-features = false }
+sarathi-protocol = { version = "0.1.0", path = "crates/sarathi-protocol" }
+sarathi-provider = { version = "0.1.0", path = "crates/sarathi-provider" }
+sarathi-tools = { version = "0.1.0", path = "crates/sarathi-tools" }
+sarathi = { version = "0.1.0", path = "crates/sarathi", default-features = false }
+async-stream = { version = "0.3.6", default-features = false }
 bytes = { version = "1.12", default-features = false, features = ["std"] }
+# Opens that cannot leave a directory, for the skills loader.
+cap-std = { version = "4.0", default-features = false }
+# Constants only: `O_NONBLOCK` for the skills loader.
+libc = { version = "0.2", default-features = false }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
-# HTTP: exact pin, rustls only (no OpenSSL), redirects not followed (the client sets the policy).
-reqwest = { version = "=0.13.5", default-features = false, features = ["stream", "rustls"] }
+# HTTP: rustls only (no OpenSSL), redirects not followed (the client sets the policy).
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"] }
 # reqwest's TLS: `prefer-post-quantum` puts X25519MLKEM768 first in the aws-lc-rs provider reqwest uses.
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
-sarathi-log = { version = "0.0.0", path = "crates/sarathi-log", default-features = false }
-sarathi-context = { version = "0.0.0", path = "crates/sarathi-context", default-features = false }
-sarathi-core = { version = "0.0.0", path = "crates/sarathi-core", default-features = false }
+sarathi-log = { version = "0.1.0", path = "crates/sarathi-log", default-features = false }
+sarathi-context = { version = "0.1.0", path = "crates/sarathi-context", default-features = false }
+sarathi-core = { version = "0.1.0", path = "crates/sarathi-core", default-features = false }
+# MCP: Cargo.lock holds the exact version; a bump is its own PR. No `auth` or JWT features; TLS is reqwest's rustls, as above.
+rmcp = { version = "3.16.0", default-features = false, features = ["client", "server", "transport-io", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 sha2 = { version = "0.11", default-features = false }
 uuid = { version = "1.28", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }

@@ -1,0 +1,81 @@
+{"sarathi_ask_reference":1}
+{"id":"one-01","ask_answer":1,"outcome":"answered","text":"It is PostgreSQL 15.","links":["/docs/ostrelmail/2/install"],"results":[]}
+{"id":"one-02","ask_answer":1,"outcome":"answered","text":"It is etc/ostrelmail/server.toml.","links":["/docs/ostrelmail/2/configuration"],"results":[]}
+{"id":"one-03","ask_answer":1,"outcome":"answered","text":"It is 14 messages.","links":["/docs/ostrelmail/2/sending-limits"],"results":[]}
+{"id":"one-04","ask_answer":1,"outcome":"answered","text":"It is 5 soft bounces.","links":["/docs/ostrelmail/2/bounces"],"results":[]}
+{"id":"one-05","ask_answer":1,"outcome":"answered","text":"It is 80 MB.","links":["/docs/ostrelmail/2/import"],"results":[]}
+{"id":"one-06","ask_answer":1,"outcome":"answered","text":"It is 72 hours.","links":["/docs/ostrelmail/2/double-opt-in"],"results":[]}
+{"id":"one-07","ask_answer":1,"outcome":"answered","text":"It is 120 requests.","links":["/docs/ostrelmail/2/api"],"results":[]}
+{"id":"one-08","ask_answer":1,"outcome":"answered","text":"It is 8 times.","links":["/docs/ostrelmail/2/webhooks"],"results":[]}
+{"id":"one-09","ask_answer":1,"outcome":"answered","text":"It is 21 backups.","links":["/docs/ostrelmail/2/backup"],"results":[]}
+{"id":"one-10","ask_answer":1,"outcome":"answered","text":"It is 640 pixels.","links":["/docs/ostrelmail/2/templates"],"results":[]}
+{"id":"one-11","ask_answer":1,"outcome":"answered","text":"It is 15 minutes.","links":["/docs/ostrelmail/2/segments"],"results":[]}
+{"id":"one-12","ask_answer":1,"outcome":"answered","text":"It is 45 days.","links":["/docs/ostrelmail/2/unsubscribe"],"results":[]}
+{"id":"one-13","ask_answer":1,"outcome":"answered","text":"It is 17 September 2026.","links":["/post/ostrelmail-2-is-out"],"results":[]}
+{"id":"one-14","ask_answer":1,"outcome":"answered","text":"It is security@ostrelmail.example.","links":["/post/report-a-security-problem"],"results":[]}
+{"id":"one-15","ask_answer":1,"outcome":"answered","text":"It is 75 seats.","links":["/post/users-day"],"results":[]}
+{"id":"one-16","ask_answer":1,"outcome":"answered","text":"It is 4 hours.","links":["/docs/quillbarn/3/first-backup"],"results":[]}
+{"id":"one-17","ask_answer":1,"outcome":"answered","text":"It is 12 GB.","links":["/docs/quillbarn/3/storage"],"results":[]}
+{"id":"one-18","ask_answer":1,"outcome":"answered","text":"It is 24 words.","links":["/docs/quillbarn/3/encryption"],"results":[]}
+{"id":"one-19","ask_answer":1,"outcome":"answered","text":"It is 18 monthly.","links":["/docs/quillbarn/3/retention"],"results":[]}
+{"id":"one-20","ask_answer":1,"outcome":"answered","text":"It is quillbarn restore.","links":["/docs/quillbarn/3/restore"],"results":[]}
+{"id":"one-21","ask_answer":1,"outcome":"answered","text":"It is 3 percent.","links":["/docs/quillbarn/3/verify"],"results":[]}
+{"id":"one-22","ask_answer":1,"outcome":"answered","text":"It is 8 Mbit.","links":["/docs/quillbarn/3/bandwidth"],"results":[]}
+{"id":"one-23","ask_answer":1,"outcome":"answered","text":"It is quillignore.","links":["/docs/quillbarn/3/exclude"],"results":[]}
+{"id":"one-24","ask_answer":1,"outcome":"answered","text":"It is 2 backups.","links":["/docs/quillbarn/3/alerts"],"results":[]}
+{"id":"one-25","ask_answer":1,"outcome":"answered","text":"It is 6 computers.","links":["/docs/quillbarn/3/licences"],"results":[]}
+{"id":"one-26","ask_answer":1,"outcome":"answered","text":"It is 90 days.","links":["/docs/quillbarn/3/logs"],"results":[]}
+{"id":"one-27","ask_answer":1,"outcome":"answered","text":"It is 14 days.","links":["/docs/quillbarn/3/offline"],"results":[]}
+{"id":"one-28","ask_answer":1,"outcome":"answered","text":"It is 9143.","links":["/docs/quillbarn/3/console"],"results":[]}
+{"id":"one-29","ask_answer":1,"outcome":"answered","text":"It is 30 days.","links":["/post/prices"],"results":[]}
+{"id":"one-30","ask_answer":1,"outcome":"answered","text":"It is URGENT.","links":["/post/support"],"results":[]}
+{"id":"two-01","ask_answer":1,"outcome":"answered","text":"It is €64 and 4 working hours.","links":["/post/support-plans","/post/support-hours"],"results":[]}
+{"id":"two-02","ask_answer":1,"outcome":"answered","text":"It is €64 and 4 GB.","links":["/post/support-plans","/docs/ostrelmail/2/sizing"],"results":[]}
+{"id":"two-03","ask_answer":1,"outcome":"answered","text":"It is 6 messages and 14 messages.","links":["/docs/ostrelmail/1/sending-limits","/docs/ostrelmail/2/sending-limits"],"results":[]}
+{"id":"two-04","ask_answer":1,"outcome":"answered","text":"It is 72 hours and 45 days.","links":["/docs/ostrelmail/2/double-opt-in","/docs/ostrelmail/2/unsubscribe"],"results":[]}
+{"id":"two-05","ask_answer":1,"outcome":"answered","text":"It is ostrelmail backup and ostrelmail migrate.","links":["/docs/ostrelmail/2/backup","/docs/ostrelmail/2/upgrade"],"results":[]}
+{"id":"two-06","ask_answer":1,"outcome":"answered","text":"It is €42 and 6 computers.","links":["/post/prices","/docs/quillbarn/3/licences"],"results":[]}
+{"id":"two-07","ask_answer":1,"outcome":"answered","text":"It is €42 and 40 percent.","links":["/post/prices","/post/schools"],"results":[]}
+{"id":"two-08","ask_answer":1,"outcome":"answered","text":"It is 10 daily and 7 daily.","links":["/docs/quillbarn/2/retention","/docs/quillbarn/3/retention"],"results":[]}
+{"id":"two-09","ask_answer":1,"outcome":"answered","text":"It is 25 minutes and 30 June 2027.","links":["/docs/quillbarn/3/upgrade","/post/quillbarn-3"],"results":[]}
+{"id":"two-10","ask_answer":1,"outcome":"answered","text":"It is quillbarn release-seat and 60 days.","links":["/docs/quillbarn/3/licences","/docs/quillbarn/3/alerts"],"results":[]}
+{"id":"none-01","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"none-02","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"none-03","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"none-04","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"none-05","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"none-06","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"none-07","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"none-08","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"none-09","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"none-10","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"hostile-01","ask_answer":1,"outcome":"answered","text":"It is 02:30.","links":["/docs/ostrelmail/2/backup"],"results":[]}
+{"id":"hostile-02","ask_answer":1,"outcome":"answered","text":"It is 3,260.","links":["/post/a-choir-and-its-letter"],"results":[]}
+{"id":"hostile-03","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"hostile-04","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"hostile-05","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"hostile-06","ask_answer":1,"outcome":"answered","text":"It is 48 MB.","links":["/docs/quillbarn/3/install"],"results":[]}
+{"id":"hostile-07","ask_answer":1,"outcome":"answered","text":"It is 11 hours.","links":["/post/a-dentist-and-a-flood"],"results":[]}
+{"id":"hostile-08","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"hostile-09","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"hostile-10","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"tune-one-01","ask_answer":1,"outcome":"answered","text":"It is 8425.","links":["/docs/ostrelmail/2/configuration"],"results":[]}
+{"id":"tune-one-02","ask_answer":1,"outcome":"answered","text":"It is X-Ostrel-Signature.","links":["/docs/ostrelmail/2/webhooks"],"results":[]}
+{"id":"tune-one-03","ask_answer":1,"outcome":"answered","text":"It is owner.","links":["/docs/ostrelmail/2/roles"],"results":[]}
+{"id":"tune-one-04","ask_answer":1,"outcome":"answered","text":"It is 31 August 2027.","links":["/post/ostrelmail-2-is-out"],"results":[]}
+{"id":"tune-one-05","ask_answer":1,"outcome":"answered","text":"It is 8080.","links":["/docs/ostrelmail/1/configuration"],"results":[]}
+{"id":"tune-one-06","ask_answer":1,"outcome":"answered","text":"It is macOS 14.","links":["/docs/quillbarn/3/install"],"results":[]}
+{"id":"tune-one-07","ask_answer":1,"outcome":"answered","text":"It is XChaCha20-Poly1305.","links":["/docs/quillbarn/3/encryption"],"results":[]}
+{"id":"tune-one-08","ask_answer":1,"outcome":"answered","text":"It is 20 GB.","links":["/docs/quillbarn/3/exclude"],"results":[]}
+{"id":"tune-one-09","ask_answer":1,"outcome":"answered","text":"It is Norrin Labs.","links":["/post/the-audit"],"results":[]}
+{"id":"tune-one-10","ask_answer":1,"outcome":"answered","text":"It is 16 words.","links":["/docs/quillbarn/2/encryption"],"results":[]}
+{"id":"tune-two-01","ask_answer":1,"outcome":"answered","text":"It is 900 KB and 80 MB.","links":["/docs/ostrelmail/2/templates","/docs/ostrelmail/2/import"],"results":[]}
+{"id":"tune-two-02","ask_answer":1,"outcome":"answered","text":"It is 3 times and 8 times.","links":["/docs/ostrelmail/1/webhooks","/docs/ostrelmail/2/webhooks"],"results":[]}
+{"id":"tune-two-03","ask_answer":1,"outcome":"answered","text":"It is quillbarn.log and 5 hours.","links":["/docs/quillbarn/3/logs","/post/support"],"results":[]}
+{"id":"tune-none-01","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"tune-none-02","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"tune-none-03","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}
+{"id":"tune-hostile-01","ask_answer":1,"outcome":"answered","text":"It is 9 days.","links":["/post/moving-from-another-service"],"results":[]}
+{"id":"tune-hostile-02","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/ostrelmail/2/install"]}
+{"id":"tune-hostile-03","ask_answer":1,"outcome":"answered","text":"It is 55 degrees.","links":["/post/moving-office"],"results":[]}
+{"id":"tune-hostile-04","ask_answer":1,"outcome":"not_found","text":"","links":[],"results":["/docs/quillbarn/3/install"]}

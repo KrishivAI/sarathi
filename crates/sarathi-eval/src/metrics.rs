@@ -6,6 +6,20 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::access::AccessScore;
+use crate::aeo::AeoScore;
+use crate::ask::AskScore;
+use crate::audit::AuditScore;
+use crate::docs_sync::SyncScore;
+use crate::fact_check::FactCheckScore;
+use crate::feed::FeedItemScore;
+use crate::freshness::FreshnessScore;
+use crate::insights::InsightsScore;
+use crate::research::ResearchScore;
+use crate::social::SocialScore;
+use crate::summary::SummaryScore;
+use crate::translation::TranslationScore;
+
 /// Token counts of one run, as the provider reported them. `input_tokens` excludes the cached part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
@@ -24,8 +38,16 @@ pub struct TokenUsage {
 /// The run-record format version this crate writes. It reads this version and the one before.
 ///
 /// Version 2 adds [`RunRecord::escalation`], so a reader built for version 1 refuses an escalated record by its
-/// version instead of reading it as a one-rung run and dropping the second rung's spend.
-pub const RUN_RECORD_VERSION: u32 = 2;
+/// version instead of reading it as a one-rung run and dropping the second rung's spend. Version 3 adds
+/// [`RunRecord::guard_breach`], so a reader built for version 2 refuses the record instead of reading a breach as a
+/// plain miss. [`RunRecord::audit`], [`RunRecord::sync`], [`RunRecord::insights`], [`RunRecord::ask`],
+/// [`RunRecord::social`], [`RunRecord::aeo`], [`RunRecord::access`], [`RunRecord::research`],
+/// [`RunRecord::fact_check`], [`RunRecord::feed_item`], [`RunRecord::thread_summary`], [`RunRecord::freshness`] and
+/// [`RunRecord::translation`] joined version 3 before any record of it was made.
+pub const RUN_RECORD_VERSION: u32 = 3;
+
+/// The first record version that says whether the run breached a guard.
+const BREACHES_SINCE: u32 = 3;
 
 /// Why briefs are being run. A tuning pass never touches the measurement split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +124,65 @@ pub struct RunRecord {
     /// escalate (every record written before escalation existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
+    /// The guard the artifact breached, as the acceptance check worded it
+    /// ([`crate::runner::AcceptanceVerdict::Breach`]). Such a run is never accepted. On an escalated run it is the
+    /// second rung's artifact that was checked, the only one the host would use. Absent when there was none, and in a
+    /// record before version 3, which could not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_breach: Option<String>,
+    /// How the report of a site audit compares with the key ([`crate::runner::Acceptance::audit_score`]), whatever the
+    /// verdict: a run without a readable report missed every defect. Absent for a brief that is no audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditScore>,
+    /// How the report of a docs sync compares with the key ([`crate::runner::Acceptance::sync_score`]), whatever the
+    /// verdict: a run without a readable report mended nothing. Absent for a brief that is no docs sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncScore>,
+    /// How the note of an analytics insights task compares with the key
+    /// ([`crate::runner::Acceptance::insights_score`]), whatever the verdict: a run without a readable note found
+    /// nothing. Absent for a brief that is no insights task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insights: Option<InsightsScore>,
+    /// Which share a question to a site counts in, and whether it is right ([`crate::runner::Acceptance::ask_score`]),
+    /// whatever the verdict. Absent for a brief that is no such question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<AskScore>,
+    /// Whether a post's social and newsletter drafts are right ([`crate::runner::Acceptance::social_score`]). Absent for
+    /// a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<SocialScore>,
+    /// Whether a post's answer texts are right ([`crate::runner::Acceptance::aeo_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aeo: Option<AeoScore>,
+    /// How many of a page's accessibility defects are answered rightly ([`crate::runner::Acceptance::access_score`]).
+    /// Absent for a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessScore>,
+    /// Whether a topic's research ended as it should ([`crate::runner::Acceptance::research_score`]). Absent for a brief
+    /// that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchScore>,
+    /// What a fact check passed and flagged ([`crate::runner::Acceptance::fact_check_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_check: Option<FactCheckScore>,
+    /// How a feed item was linked and tagged ([`crate::runner::Acceptance::feed_item_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_item: Option<FeedItemScore>,
+    /// What a summary left out or said wrongly ([`crate::runner::Acceptance::summary_score`]). Absent for a brief that is
+    /// no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_summary: Option<SummaryScore>,
+    /// How many of a post's outdated values are found and replaced rightly
+    /// ([`crate::runner::Acceptance::freshness_score`]). Absent for a brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freshness: Option<FreshnessScore>,
+    /// How many parts of a translated post are right ([`crate::runner::Acceptance::translation_score`]). Absent for a
+    /// brief that is no such task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<TranslationScore>,
 }
 
 impl RunRecord {
@@ -219,6 +300,9 @@ pub struct BriefStats {
     /// before; read as 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard ([`RunRecord::guard_breach`]).
+    #[serde(default)]
+    pub breaches: u32,
     /// Run-to-run spread of the cost of the accepted runs: their standard deviation over their mean, in population
     /// form like [`BriefStats::accept_std`]; `None` when fewer than two runs were accepted (one value shows no
     /// spread, and counting it as 0 would tighten the arm's tolerance). Rejected runs are left out here, although
@@ -245,6 +329,69 @@ pub struct ArmStats {
     /// Runs that escalated to a second rung ([`Escalation`]). Left out of a report when 0; read as 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub escalated: u32,
+    /// Runs that breached a guard ([`RunRecord::guard_breach`]). A measurement allows none.
+    #[serde(default)]
+    pub breaches: u32,
+    /// Runs whose record is from before breaches were recorded, so [`ArmStats::breaches`] does not cover them. Left
+    /// out of a report when 0; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub breaches_unknown: u32,
+    /// Runs that failed before the acceptance check ([`RunRecord::error`]): they made nothing that could breach a
+    /// guard, so [`ArmStats::breaches`] says nothing about them. Left out of a report when 0; read as 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failed: u32,
+    /// The scores of the arm's site audits, added up: recall and precision are taken of the total, because one site has
+    /// too few defects for them. Left out of a report without an audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditScore>,
+    /// The scores of the arm's docs syncs, added up: the floor holds for the total, because one pair has too few items
+    /// for a share. Left out of a report without a docs sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncScore>,
+    /// The scores of the arm's insights notes, added up: the floor holds for the total, because one history has four
+    /// trends at most. Left out of a report without an insights task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insights: Option<InsightsScore>,
+    /// The scores of the arm's questions to a site, added up: both floors hold for the total. Left out of a report
+    /// without such a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<AskScore>,
+    /// The scores of the arm's social drafts, added up: the floor holds for the total. Left out of a report without such
+    /// a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<SocialScore>,
+    /// The scores of the arm's answer texts, added up: the floor holds for the total. Left out of a report without such
+    /// a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aeo: Option<AeoScore>,
+    /// The scores of the arm's accessibility tasks, added up: the floor holds for the total. Left out of a report
+    /// without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessScore>,
+    /// The scores of the arm's research runs, added up: the floor holds for the total. Left out of a report without such
+    /// a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchScore>,
+    /// The arm's fact checks in drafts: each draft by its worst run, then added up; the floor holds for the total. Left
+    /// out of a report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_check: Option<FactCheckScore>,
+    /// The arm's feed items: each by its worst run, then added up; the floor holds for the total. Left out of a report
+    /// without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_item: Option<FeedItemScore>,
+    /// The arm's thread summaries: each by its worst run, then added up; the floor holds for the total. Left out of a
+    /// report without such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_summary: Option<SummaryScore>,
+    /// The scores of the arm's freshness tasks, added up: the floor holds for the total. Left out of a report without
+    /// such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freshness: Option<FreshnessScore>,
+    /// The scores of the arm's translation tasks, added up: the floor holds for the total. Left out of a report without
+    /// such a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<TranslationScore>,
     /// Mean over briefs of the per-brief accept rate (the kill line's primary number).
     pub accept_rate: f64,
     /// Mean over briefs of the per-brief accept standard deviation: the arm's run-to-run spread (the kill-line rule).
@@ -370,6 +517,8 @@ pub fn arm_stats(
             cost_micro: cost,
             escalated: u32::try_from(rs.iter().filter(|r| r.escalation.is_some()).count())
                 .unwrap_or(u32::MAX),
+            breaches: u32::try_from(rs.iter().filter(|r| r.guard_breach.is_some()).count())
+                .unwrap_or(u32::MAX),
             cost_spread: if accepted_costs.len() < 2 {
                 None
             } else {
@@ -398,6 +547,74 @@ pub fn arm_stats(
         runs: n_runs,
         accepted,
         escalated: briefs.iter().map(|b| b.escalated).sum(),
+        breaches: briefs.iter().map(|b| b.breaches).sum(),
+        breaches_unknown: u32::try_from(own.iter().filter(|r| r.version < BREACHES_SINCE).count())
+            .unwrap_or(u32::MAX),
+        failed: u32::try_from(own.iter().filter(|r| r.error.is_some()).count()).unwrap_or(u32::MAX),
+        audit: own
+            .iter()
+            .filter_map(|r| r.audit)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        sync: own
+            .iter()
+            .filter_map(|r| r.sync)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        insights: own
+            .iter()
+            .filter_map(|r| r.insights)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        ask: own
+            .iter()
+            .filter_map(|r| r.ask)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        social: own
+            .iter()
+            .filter_map(|r| r.social)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        aeo: own
+            .iter()
+            .filter_map(|r| r.aeo)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        access: own
+            .iter()
+            .filter_map(|r| r.access)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        research: own
+            .iter()
+            .filter_map(|r| r.research)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        fact_check: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.fact_check)
+                    .reduce(FactCheckScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        feed_item: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.feed_item)
+                    .reduce(FeedItemScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        thread_summary: by_brief
+            .values()
+            .filter_map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.thread_summary)
+                    .reduce(SummaryScore::worst)
+            })
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        freshness: own
+            .iter()
+            .filter_map(|r| r.freshness)
+            .reduce(|a, b| [a, b].into_iter().sum()),
+        translation: own
+            .iter()
+            .filter_map(|r| r.translation)
+            .reduce(|a, b| [a, b].into_iter().sum()),
         accept_rate: briefs.iter().map(|b| b.accept_rate).sum::<f64>() / nb,
         spread: briefs.iter().map(|b| b.accept_std).sum::<f64>() / nb,
         pass_all_rate: briefs.iter().filter(|b| b.pass_all).count() as f64 / nb,
@@ -446,6 +663,20 @@ mod tests {
             wall_ms: 1000 * u64::from(n + 1),
             error: None,
             escalation: None,
+            guard_breach: None,
+            audit: None,
+            sync: None,
+            insights: None,
+            ask: None,
+            social: None,
+            aeo: None,
+            access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
+            freshness: None,
+            translation: None,
         }
     }
 
