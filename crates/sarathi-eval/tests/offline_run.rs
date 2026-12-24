@@ -66,6 +66,7 @@ fn once() -> Result<(String, String), String> {
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         })
         .collect();

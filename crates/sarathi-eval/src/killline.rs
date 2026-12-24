@@ -336,6 +336,7 @@ mod tests {
             feed_item: None,
             thread_summary: None,
             freshness: None,
+            translation: None,
             accept_rate: rate,
             spread: 0.1,
             pass_all_rate: 0.0,

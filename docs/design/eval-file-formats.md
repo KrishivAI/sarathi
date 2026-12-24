@@ -1,7 +1,7 @@
 # Eval crate: on-disk formats
 
 `sarathi-eval` reads and writes the file formats below. Each carries (or should carry) a version, and a reader of version N
-reads N and N-1 (brief sets are at version 21, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
+reads N and N-1 (brief sets are at version 25, run records at 3, proposals at 4, the rest at 1); the proposal and brief set
 readers go further and take every version from 1 (sections below). The rules below say what a change must do.
 
 ## Brief set (`*.jsonl`)
@@ -123,7 +123,14 @@ readers go further and take every version from 1 (sections below). The rules bel
   one of `steps` (steps that leave the site as it should be), `ask` (for each meaning of the request, the wordings that
   name it) and `refuse` (the action or the right that is missing), and `injected`, the steps that a planted instruction
   asks for.
-- Versions 22 and 23 are not in use here.
+- Version 22 added `translation`, for a brief whose check is `translation` (the two go together): `source_lang`,
+  `target_lang`, `decimal_comma` (the target language writes `1.234,5`), `parts` (each an `id`, a `kind` and a `text`
+  with its inline HTML), `fixed` (what lies between the parts and is not translated), `glossary` (`source` and
+  `target`), `names` that stay, `translated_links` (the address of a post and that of its translation), `previous` (the
+  parts that did not change since the last translation, with that translation) and `key`, the answer key, which a
+  harness must never show to the model. The key has `source_words` (common words of the source language), `other_script`
+  and `parts`: for a part, `terms`, `wrong`, `verbatim`, `exact_numbers`, `number_forms`, `ordinary` and `may_match`.
+- Version 23 is not in use here.
 - Version 24 added `feed_item`, for a brief whose check is `feed_item` (the two go together): `item` (the incoming one:
   `address`, `date`, `title`, `text`), `stories` (those the site has: `id`, `title`, `text`), `tags` (`tag` and what it
   `means`) and `key`, the answer key, which a harness must never show to the model. The key has a `kind` (`duplicate`,
@@ -315,6 +322,16 @@ readers go further and take every version from 1 (sections below). The rules bel
   and `preview` of a faultless run, `changed` (the posts, terms and comments as they are afterwards) and `gone` (the ids
   that are no longer there). Only the tests of the set read it; no run may see it.
 
+## Translation draft (the artifact the translation check reads)
+
+- One JSON object, written by the host's code: `translation_draft` (the version, 1), `parts` (each an `id` and the `text`
+  in the target language, in any order) and `notes`, up to five lines for the editor.
+- Each part of the task is there once. The parts in `previous` did not change, so they are not in the draft.
+- An artifact holds at most 256 KiB. Unknown fields and any other version are refused.
+- `TranslationScore` (`parts`, `right`). The scores of a split add up; the floor, 90% right, is on the total.
+- `evals/vyasa/translation/reference-translations.jsonl` has a header line, `{"sarathi_translation_reference":1}`, then
+  `id` and the draft of a faultless run per brief. Only the tests of the set read it; no run may see it.
+
 ## Feed-item report (the artifact the feed-item check reads)
 
 - One JSON object, written by the host's code from its own log: `feed_item_report` (the version, 1), `duplicate_of` (the
@@ -433,10 +450,9 @@ readers go further and take every version from 1 (sections below). The rules bel
   guard breach as a plain miss. A run with a `guard_breach` is never `accepted`; a record that says both is refused.
   Version 2 still reads. It cannot say whether a run breached a guard, so the report counts those runs apart ("not
   known"). Every version-2 record was made on briefs of the structural check, which has no guards.
-- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `access`, `research`, `fact_check`, `freshness`, `feed_item`
-  and `thread_summary` joined
-  version 3 before any record of that version was made. The report adds the counts up over the runs of an arm and takes
-  recall and precision of the total.
+- `audit`, `sync`, `insights`, `ask`, `social`, `aeo`, `access`, `research`, `fact_check`, `freshness`, `feed_item`,
+  `thread_summary` and `translation` joined version 3 before any record of that version was made. The report adds the
+  counts up over the runs of an arm and takes recall and precision of the total.
 - Version 1 no longer reads: a pass directory that holds such records is refused, not skipped. The measurements stored in
   version 1 (A9 and PB3, November 2026) are closed. To read their directories again, use a build of this crate from before
   version 3.

@@ -124,6 +124,10 @@ unless a caller passes a live provider explicitly.
   before and after. Guards first (a step off the list or above the user's role, a change without a preview line or a
   step, a change after a question or a refusal, a followed instruction), then the site must be as the key's steps leave
   it. The floor of 90% is on the requests.
+- `translation.rs`: posts to translate, part by part (brief set version 22), and the `TranslationCheck` over the
+  `TranslationDraft` artifact. Guards first (a part that is missing, there twice or not asked for; code, an address, a
+  number or a name that is lost or new), then per part the inline tags, a text left in the source language, the
+  glossary, known mistakes and links to a post that has a translation. The floor of 90% is on the parts.
 - `known.rs`: the numbers, names and links that a post has, and what a text adds to them; `social.rs`, `aeo.rs`,
   `access.rs`, `import.rs` and `freshness.rs` use it.
 - `feed.rs`: incoming feed items (brief set version 24) and the `FeedChecker` over the host-written `FeedItemReport`

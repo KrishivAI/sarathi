@@ -75,6 +75,7 @@ fn brief(kind: WritingKind, rules: Rules) -> Brief {
         import: None,
         freshness: None,
         admin: None,
+        translation: None,
         page: None,
     }
 }

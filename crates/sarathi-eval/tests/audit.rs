@@ -103,6 +103,7 @@ fn brief() -> Brief {
         import: None,
         freshness: None,
         admin: None,
+        translation: None,
         page: None,
     }
 }

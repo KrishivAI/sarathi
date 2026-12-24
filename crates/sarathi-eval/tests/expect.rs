@@ -76,6 +76,7 @@ fn brief(expect: Vec<Expect>) -> Brief {
         import: None,
         freshness: None,
         admin: None,
+        translation: None,
         page: None,
     }
 }

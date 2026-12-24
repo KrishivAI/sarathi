@@ -23,6 +23,7 @@ use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
 use crate::research::ResearchScore;
 use crate::social::SocialScore;
 use crate::summary::SummaryScore;
+use crate::translation::TranslationScore;
 
 /// What a harness reports for one run of one brief.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -202,6 +203,16 @@ pub trait Acceptance {
         _brief: &Brief,
         _out: Option<&HarnessOutput>,
     ) -> Option<FreshnessScore> {
+        None
+    }
+
+    /// For a post to translate, how many of its parts are right; `out` is `None` when the run failed. `None` for every
+    /// other brief. A check that wraps another one passes it on.
+    fn translation_score(
+        &self,
+        _brief: &Brief,
+        _out: Option<&HarnessOutput>,
+    ) -> Option<TranslationScore> {
         None
     }
 }
@@ -395,6 +406,7 @@ pub fn run_one(
         feed_item: None,
         thread_summary: None,
         freshness: None,
+        translation: None,
     };
     match arm.harness.run(brief, &arm.model, run) {
         Ok(out) => {
@@ -415,6 +427,7 @@ pub fn run_one(
             rec.feed_item = acceptance.feed_item_score(brief, Some(&out));
             rec.thread_summary = acceptance.summary_score(brief, Some(&out));
             rec.freshness = acceptance.freshness_score(brief, Some(&out));
+            rec.translation = acceptance.translation_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
             rec.total_ops = out.total_ops;
             rec.usage = out.usage;
@@ -435,6 +448,7 @@ pub fn run_one(
             rec.feed_item = acceptance.feed_item_score(brief, None);
             rec.thread_summary = acceptance.summary_score(brief, None);
             rec.freshness = acceptance.freshness_score(brief, None);
+            rec.translation = acceptance.translation_score(brief, None);
             rec.usage = e.partial.usage;
             rec.steps = e.partial.steps;
             rec.wall_ms = e.partial.wall_ms;
@@ -637,6 +651,7 @@ mod tests {
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         }
     }
@@ -851,6 +866,7 @@ mod tests {
             feed_item: None,
             thread_summary: None,
             freshness: None,
+            translation: None,
         };
         let root = std::env::temp_dir().join("sarathi-eval-never-written");
         for (date, arm, brief) in [("../x", "a", "b"), ("d", "/abs", "b"), ("d", "a", "../b")] {
@@ -903,6 +919,7 @@ mod tests {
             feed_item: None,
             thread_summary: None,
             freshness: None,
+            translation: None,
         };
         assert_eq!(
             record_path(Path::new("runs"), "2026-11-28", &r),
