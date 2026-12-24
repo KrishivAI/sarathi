@@ -25,21 +25,7 @@ impl ChatRequest {
     /// A request for `model` with no messages.
     pub fn new(model: impl Into<String>) -> Self {
         ChatRequest {
-            inner: types::ChatRequest {
-                model: model.into(),
-                messages: Vec::new(),
-                max_tokens: None,
-                temperature: None,
-                top_p: None,
-                stop: None,
-                stream: false,
-                tools: Vec::new(),
-                tool_choice: None,
-                parallel_tool_calls: None,
-                response_format: None,
-                reasoning_effort: None,
-                dropped: Vec::new(),
-            },
+            inner: types::ChatRequest::new(model, Vec::new()),
             tags: BTreeMap::new(),
         }
     }
@@ -171,7 +157,7 @@ impl ChatRequest {
         self
     }
 
-    /// A tag sent to a gateway target in `x-uf-tags`; providers never see tags.
+    /// A tag sent to a gateway target in `x-krishiv-tags`; providers never see tags.
     pub fn tag(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.tags.insert(key.into(), value.into());
         self
@@ -187,7 +173,7 @@ impl From<types::ChatRequest> for ChatRequest {
     }
 }
 
-/// The `x-uf-tags` value; see [`crate::wire::tags::tags_header`].
+/// The `x-krishiv-tags` value; see [`crate::wire::tags::tags_header`].
 pub(crate) fn tags_header(tags: &BTreeMap<String, String>) -> Result<Option<String>, Error> {
     crate::wire::tags::tags_header(tags).map_err(|c| Error::new(c.kind, c.message))
 }

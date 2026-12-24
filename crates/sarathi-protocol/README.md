@@ -19,16 +19,26 @@ Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent har
 
 A host talks to the agent in [`Op`]s. They serialize to JSON, so they can cross a pipe or a socket.
 
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-protocol = "0.1"
+serde_json = "1"
+```
+
 ```rust
 use sarathi_protocol::{Op, RawJson};
 
-# fn main() -> Result<(), serde_json::Error> {
-let op = Op::UserMessage { content: RawJson::string("How many words are in README.md?") };
-let line = serde_json::to_string(&op)?;
-assert!(line.starts_with(r#"{"user_message""#));
-assert_eq!(serde_json::from_str::<Op>(&line)?, op);
-# Ok(())
-# }
+fn main() -> Result<(), serde_json::Error> {
+    let op = Op::UserMessage {
+        content: RawJson::string("How many words are in README.md?"),
+    };
+    let line = serde_json::to_string(&op)?;
+    assert!(line.starts_with(r#"{"user_message""#));
+    assert_eq!(serde_json::from_str::<Op>(&line)?, op);
+    Ok(())
+}
 ```
 
 [`Op`]: https://docs.rs/sarathi-protocol/latest/sarathi_protocol/enum.Op.html

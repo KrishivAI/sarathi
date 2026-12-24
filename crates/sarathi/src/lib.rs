@@ -41,3 +41,7 @@ pub use sarathi_tools as tools;
 
 pub use crate::builder::{Agent, AgentBuilder, BuildError};
 pub use sarathi_core::{Core, CoreConfig, Limits, StepProtocol};
+
+#[cfg(all(doctest, feature = "anthropic"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

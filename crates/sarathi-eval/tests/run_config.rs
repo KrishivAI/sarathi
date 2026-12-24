@@ -218,9 +218,14 @@ fn briefs(n: usize) -> Vec<Brief> {
             social: None,
             aeo: None,
             access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         })
         .collect()
@@ -406,7 +411,12 @@ fn a_ladder_slot_pays_for_both_rungs_against_its_own_cap() {
         social: None,
         aeo: None,
         access: None,
+        research: None,
+        fact_check: None,
+        feed_item: None,
+        thread_summary: None,
         freshness: None,
+        translation: None,
     };
     let spent = spent_by_slot(&[rec], &c.price_table());
     // 1M input on gpt-5-mini ($0.25) + 1M input on the strong model ($2), both on the ladder's slot.
@@ -548,7 +558,12 @@ fn a_record_escalates_only_to_its_slots_escalate_to() {
         social: None,
         aeo: None,
         access: None,
+        research: None,
+        fact_check: None,
+        feed_item: None,
+        thread_summary: None,
         freshness: None,
+        translation: None,
     };
     let strong = c.slots[0].model.clone();
     assert_eq!(

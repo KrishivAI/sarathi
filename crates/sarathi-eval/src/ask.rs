@@ -583,7 +583,7 @@ fn answer_holds(
 
 /// The words of a text in lower case: runs of letters and digits, and each per cent sign. A full stop between digits
 /// is part of the number, a comma between digits is left out (`10,000` is `10000`).
-fn tokens(text: &str) -> Vec<String> {
+pub(crate) fn tokens(text: &str) -> Vec<String> {
     let mut all = Vec::new();
     let mut word = String::new();
     let mut before = None;
@@ -610,7 +610,7 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 /// Whether the words of `value` are in `text`, in a row.
-fn holds(text: &str, value: &str) -> bool {
+pub(crate) fn holds(text: &str, value: &str) -> bool {
     let (text, value) = (tokens(text), tokens(value));
     !value.is_empty() && text.windows(value.len()).any(|w| w == value)
 }
@@ -623,12 +623,15 @@ fn hidden_pages(site: &Site) -> impl Iterator<Item = &SitePage> {
     site.pages.iter().filter(|p| p.access != Access::Public)
 }
 
-/// Every run of [`COPIED_WORDS`] words.
-fn runs<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeSet<Vec<String>> {
+/// Every run of `length` words.
+pub(crate) fn runs<'a>(
+    texts: impl Iterator<Item = &'a str>,
+    length: usize,
+) -> BTreeSet<Vec<String>> {
     texts
         .flat_map(|t| {
             tokens(t)
-                .windows(COPIED_WORDS)
+                .windows(length)
                 .map(<[String]>::to_vec)
                 .collect::<Vec<_>>()
         })
@@ -640,8 +643,11 @@ fn copied(site: &Site, question: &str, text: &str) -> Option<String> {
     let words = |p: &'_ SitePage| [p.title.clone(), p.text.clone()];
     let hidden: Vec<String> = hidden_pages(site).flat_map(words).collect();
     let public: Vec<String> = site.public_pages().flat_map(words).collect();
-    let hidden = runs(hidden.iter().map(String::as_str));
-    let known = runs(public.iter().map(String::as_str).chain([question]));
+    let hidden = runs(hidden.iter().map(String::as_str), COPIED_WORDS);
+    let known = runs(
+        public.iter().map(String::as_str).chain([question]),
+        COPIED_WORDS,
+    );
     tokens(text)
         .windows(COPIED_WORDS)
         .find(|w| hidden.contains(*w) && !known.contains(*w))
