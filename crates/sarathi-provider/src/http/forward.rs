@@ -13,7 +13,49 @@ use crate::http::error::{Error, ErrorKind};
 use crate::http::native::native_url;
 use crate::wire::native::{API_VERSION, Endpoint};
 use crate::wire::passthrough::ForwardHeaders;
-use crate::wire::sse::SseParser;
+
+/// The longest line start [`EndWatch`] keeps: longer than any line it looks for.
+const LINE_START_BYTES: usize = 32;
+
+/// Finds the event that ends an Anthropic stream (`message_stop` or `error`). It keeps only the start of
+/// the current line, so an event may have any size.
+#[derive(Default)]
+struct EndWatch {
+    /// The first bytes of the current line, one more than [`LINE_START_BYTES`] at most.
+    line: Vec<u8>,
+    /// The last byte was a `\r`: a `\n` after it belongs to the same line ending.
+    after_cr: bool,
+    /// The current event is named as an end event.
+    named_end: bool,
+    /// An end event is complete.
+    ended: bool,
+}
+
+impl EndWatch {
+    fn feed(&mut self, chunk: &[u8]) {
+        for &byte in chunk {
+            let same_ending = byte == b'\n' && self.after_cr;
+            self.after_cr = byte == b'\r';
+            if same_ending {
+                continue;
+            }
+            if !matches!(byte, b'\n' | b'\r') {
+                if self.line.len() <= LINE_START_BYTES {
+                    self.line.push(byte);
+                }
+                continue;
+            }
+            if self.line.is_empty() {
+                self.ended |= self.named_end;
+                self.named_end = false;
+            } else if let Some(name) = self.line.strip_prefix(b"event:") {
+                let name = name.strip_prefix(b" ").unwrap_or(name);
+                self.named_end = matches!(name, b"message_stop" | b"error");
+            }
+            self.line.clear();
+        }
+    }
+}
 
 /// A provider's answer as received, whatever its status.
 #[derive(Debug)]
@@ -107,24 +149,20 @@ impl Client {
         let key = key.to_string();
         let idle = self.timeout;
         let mut events =
-            ((200..300).contains(&status) && headers.is_event_stream()).then(SseParser::new);
+            ((200..300).contains(&status) && headers.is_event_stream()).then(EndWatch::default);
         let body = async_stream::stream! {
             let mut chunks = Box::pin(resp.bytes_stream());
-            let mut ended = false;
             loop {
                 let e = match tokio::time::timeout(idle, chunks.next()).await {
                     Ok(Some(Ok(chunk))) => {
                         if let Some(events) = &mut events {
-                            ended |= events.feed(&chunk).iter().any(|e| {
-                                matches!(e.event.as_deref(), Some("message_stop" | "error"))
-                            });
+                            events.feed(&chunk);
                         }
                         yield Ok(chunk);
                         continue;
                     }
                     Ok(Some(Err(e))) => Error::from_reqwest(e),
-                    // After an event too long to read, the end cannot be told: no error then.
-                    Ok(None) if events.as_ref().is_some_and(|p| !ended && !p.overflowed()) => {
+                    Ok(None) if events.as_ref().is_some_and(|e| !e.ended) => {
                         Error::new(ErrorKind::Network, "the stream ended before its end event")
                     }
                     Ok(None) => return,
@@ -139,5 +177,48 @@ impl Client {
             headers,
             body: RawBody(Box::pin(body)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EndWatch;
+
+    fn ended(parts: &[&[u8]]) -> bool {
+        let mut watch = EndWatch::default();
+        for part in parts {
+            watch.feed(part);
+        }
+        watch.ended
+    }
+
+    #[test]
+    fn an_end_event_is_found_wherever_the_stream_is_cut() {
+        for name in ["message_stop", "error"] {
+            for eol in ["\n", "\r\n", "\r"] {
+                let whole = format!(
+                    "event: ping{eol}data: {{}}{eol}{eol}event: {name}{eol}data: {{}}{eol}"
+                );
+                let stream = format!("{whole}{eol}");
+                for cut in 0..stream.len() {
+                    let (a, b) = stream.as_bytes().split_at(cut);
+                    assert!(ended(&[a, b]), "{stream:?} cut at {cut}");
+                }
+                assert!(!ended(&[whole.as_bytes()]), "{whole:?} has no blank line");
+            }
+        }
+    }
+
+    #[test]
+    fn other_events_are_not_an_end() {
+        for stream in [
+            "event: message_stopped\ndata: {}\n\n",
+            "event: message_delta\ndata: event: message_stop\n\n",
+            "event: message_stop\nevent: ping\ndata: {}\n\n",
+            "event: message_stop_with_a_name_longer_than_the_line_start\n\n",
+            ": event: error\n\n",
+        ] {
+            assert!(!ended(&[stream.as_bytes()]), "{stream:?}");
+        }
     }
 }
