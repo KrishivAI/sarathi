@@ -37,6 +37,9 @@ pub use wire::native::{
     RateLimitHeaders, SessionPrefix,
 };
 pub use wire::openai_chat::{ChatAnswer, ChatBody, ChatParams, TokenField};
+/// The headers [`Client::forward_messages`] passes on, and those of its answer.
+#[cfg(feature = "server")]
+pub use wire::passthrough::ForwardHeaders;
 pub use wire::provider::ProviderKind;
 pub use wire::sse::SseEvent;
 /// The common request and response types (re-export of [`wire::types`]).
