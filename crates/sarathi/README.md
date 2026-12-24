@@ -22,14 +22,63 @@ No module is named like a standard or common crate (`core`, `log`), so `use sara
 
 ## An agent
 
-`AgentBuilder` puts a model, a system prompt and tools together:
+`AgentBuilder` puts a model, a system prompt and tools together. This agent calls the Anthropic API: set
+`ANTHROPIC_API_KEY` and `MODEL` (a model id) before you run it.
 
-```rust,ignore
-let (mut agent, handle) = AgentBuilder::new(caller, "You count words.")
-    .tool(WordCount)
-    .build()
-    .await?;
-let end = agent.run_turn(Op::UserMessage { content }, &mut |event| println!("{event:?}")).await?;
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+```rust,no_run
+use sarathi::AgentBuilder;
+use sarathi::agent::anthropic::AnthropicCaller;
+use sarathi::protocol::{Op, RawJson};
+use sarathi::provider::{Chain, Client, Slot, Target};
+use sarathi::tools::{BoxFuture, Tool, ToolSpec};
+use serde_json::{Value, json};
+
+struct WordCount;
+
+impl Tool for WordCount {
+    fn spec(&self) -> ToolSpec {
+        let schema = json!({"type": "object", "properties": {"text": {"type": "string"}}});
+        ToolSpec::new("word_count", "Counts the words in a text.", schema).read_only()
+    }
+
+    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let text = input["text"].as_str().ok_or("`text` is missing")?;
+            Ok(text.split_whitespace().count().to_string())
+        })
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Client::new(Target::anthropic(std::env::var("ANTHROPIC_API_KEY")?))?;
+    let chain = Chain::new(vec![Slot::new(
+        "anthropic",
+        client,
+        std::env::var("MODEL")?,
+    )])?;
+    let caller = AnthropicCaller::new(chain, 1024).map_err(|e| e.detail.into_string())?;
+
+    let (mut agent, _handle) = AgentBuilder::new(caller, "You count words.")
+        .tool(WordCount)
+        .build()
+        .await?;
+    let content = RawJson::string("How many words are in \"to be or not to be\"?");
+    let end = agent
+        .run_turn(Op::UserMessage { content }, &mut |_| {})
+        .await?;
+    println!("{}", end.reply.as_deref().unwrap_or("(no reply)"));
+    Ok(())
+}
 ```
 
 The defaults are the careful ones: the session log stays in memory, a call that is not read-only is asked about, and

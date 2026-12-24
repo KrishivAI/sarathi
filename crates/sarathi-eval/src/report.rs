@@ -319,6 +319,22 @@ pub fn to_markdown(r: &Report) -> String {
         }
     }
     for a in &r.arms {
+        if let Some(s) = &a.research {
+            o.push_str(&format!(
+                "- {} research: {} of {} topics with a draft right ({} ended without one), {} of {} without a draft \
+                 right; floor {}% of all: {}\n",
+                a.arm,
+                s.drafts_right,
+                s.drafts,
+                s.false_refusals,
+                s.no_drafts_right,
+                s.no_drafts,
+                crate::research::FLOOR_PERCENT,
+                if s.floor_met() { "met" } else { "not met" }
+            ));
+        }
+    }
+    for a in &r.arms {
         if let Some(s) = &a.access {
             o.push_str(&format!(
                 "- {} accessibility defects: {} of {} answered rightly ({}); floor {}%: {}\n",
@@ -475,6 +491,7 @@ mod tests {
                 social: None,
                 aeo: None,
                 access: None,
+                research: None,
                 freshness: None,
             })
             .collect()

@@ -218,6 +218,7 @@ fn briefs(n: usize) -> Vec<Brief> {
             social: None,
             aeo: None,
             access: None,
+            research: None,
             import: None,
             freshness: None,
             admin: None,
@@ -406,6 +407,7 @@ fn a_ladder_slot_pays_for_both_rungs_against_its_own_cap() {
         social: None,
         aeo: None,
         access: None,
+        research: None,
         freshness: None,
     };
     let spent = spent_by_slot(&[rec], &c.price_table());
@@ -548,6 +550,7 @@ fn a_record_escalates_only_to_its_slots_escalate_to() {
         social: None,
         aeo: None,
         access: None,
+        research: None,
         freshness: None,
     };
     let strong = c.slots[0].model.clone();

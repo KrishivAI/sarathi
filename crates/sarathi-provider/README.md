@@ -19,6 +19,44 @@ once, so their bytes go out unchanged; `chat` builds the body as a JSON value an
 misses one, holds vectors of different lengths, or holds a number that is not finite, is an error. Anthropic has no
 embeddings API.
 
+## Example
+
+Build a chat-completions request and read an answer, with no network and no key. To send requests, make a `Client`
+from a `Target`.
+
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-provider = "0.1"
+sarathi-protocol = "0.1"
+bytes = "1"
+serde_json = "1"
+```
+
+```rust
+use bytes::Bytes;
+use sarathi_protocol::RawJson;
+use sarathi_provider::wire::openai_chat::parse;
+use sarathi_provider::{ChatBody, ChatParams, TokenField};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let params = ChatParams::new("my-model", 256, TokenField::MaxTokens);
+    let mut request = ChatBody::new(params, Some(RawJson::string("You are brief.")), None);
+    request.push(RawJson::from_string(
+        r#"{"role":"user","content":"Say hello."}"#.into(),
+    )?);
+    assert!(
+        String::from_utf8(request.body())?.starts_with(r#"{"model":"my-model","max_tokens":256"#)
+    );
+
+    let raw = br#"{"choices":[{"message":{"role":"assistant","content":"Hello."},"finish_reason":"stop"}]}"#;
+    let answer = parse(Bytes::from_static(raw))?;
+    assert_eq!(answer.view.stop_reason.as_deref(), Some("stop"));
+    Ok(())
+}
+```
+
 Parts are derived from Ultrafast Gateway; see `PROVENANCE.md` in the repository and `NOTICE` in this package.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. Most hosts depend on the

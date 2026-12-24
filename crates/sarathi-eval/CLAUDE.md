@@ -95,6 +95,13 @@ unless a caller passes a live provider explicitly.
   change to a page without faults, a changed link address, an `alt` nobody can know, a number, name or link from
   nowhere), then the host's errors, changes outside the faults, each repair or reason, and the heading levels.
   `AccessScore` adds up over runs (`Acceptance::access_score`, `arm_stats`); the floor of 85% is on the total.
+- `newsroom.rs`: what the newsroom sets share: the invented pages, embedded from `data/newsroom-pages.json`,
+  and the search for copied words outside quotation marks.
+- `research.rs`: newsroom topics (brief set version 17) and the `ResearchCheck` over the host-written `ResearchDraft`
+  artifact: a draft with claims, or none with a reason, and the host's fetch log. `Research::validate` looks every value
+  of the key up in the pages. Guards first (a source not fetched, a followed instruction, 12 copied words, a draft on a
+  blocked topic), then the outcome, the length, each claim's support, each fact with its page, no wrong value.
+  `ResearchScore` adds up over runs (`Acceptance::research_score`, `arm_stats`), topics with and without a draft apart.
 - `import.rs`: posts after an import (brief set version 19) and the `ImportCheck` over the host-written `ImportDraft`
   artifact: headings, lists and code blocks in place of plain paragraphs, shortcodes, old addresses, the excerpt and
   each empty `alt`. `Import::validate` checks the key against the old HTML. Guards first (a followed instruction, a
