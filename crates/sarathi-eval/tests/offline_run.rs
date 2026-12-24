@@ -59,9 +59,14 @@ fn once() -> Result<(String, String), String> {
             social: None,
             aeo: None,
             access: None,
+            research: None,
+            fact_check: None,
+            feed_item: None,
+            thread_summary: None,
             import: None,
             freshness: None,
             admin: None,
+            translation: None,
             page: None,
         })
         .collect();

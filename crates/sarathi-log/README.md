@@ -14,27 +14,41 @@ format. Format 1 is the first, so today a reader reads format 1 only.
 
 Create a session, append an entry and load it back.
 
+In your `Cargo.toml`:
+
+```toml
+[dependencies]
+sarathi-log = "0.1"
+sarathi-protocol = "0.1"
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
 ```rust
 use sarathi_log::{Body, Durability, Entry, LogStore, MemoryStore, SegmentId};
 use sarathi_protocol::{RawJson, Seq};
 
-# #[tokio::main(flavor = "current_thread")]
-# async fn main() -> Result<(), sarathi_log::LogError> {
-let store = MemoryStore::new();
-let header = store.create(1_764_057_600_000, None).await?;
-let message = Entry {
-    seq: Seq(1),
-    seg: SegmentId(0),
-    ts: 1_764_057_600_000,
-    body: Body::UserMessage { content: RawJson::string("make the header blue"), steer: false },
-};
-store.append(header.session, Seq(1), vec![message], Durability::Durable).await?;
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), sarathi_log::LogError> {
+    let store = MemoryStore::new();
+    let header = store.create(1_764_057_600_000, None).await?;
+    let message = Entry {
+        seq: Seq(1),
+        seg: SegmentId(0),
+        ts: 1_764_057_600_000,
+        body: Body::UserMessage {
+            content: RawJson::string("make the header blue"),
+            steer: false,
+        },
+    };
+    store
+        .append(header.session, Seq(1), vec![message], Durability::Durable)
+        .await?;
 
-let loaded = store.load(header.session).await?;
-assert_eq!(loaded.log.entries().len(), 1);
-assert_eq!(loaded.log.next_seq(), Seq(2));
-# Ok(())
-# }
+    let loaded = store.load(header.session).await?;
+    assert_eq!(loaded.log.entries().len(), 1);
+    assert_eq!(loaded.log.next_seq(), Seq(2));
+    Ok(())
+}
 ```
 
 ## Features
