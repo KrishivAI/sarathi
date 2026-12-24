@@ -38,7 +38,8 @@ From a clean checkout of `main`:
 python3 scripts/release.py 0.1.0 --upload
 ```
 
-It repeats the checks, asks you to type the version, and uploads the crates in order.
+It repeats the checks, stops if a crate name belongs to another project, asks you to type the version, and uploads the
+crates in order.
 
 A first release takes about half an hour: crates.io takes five new crates at once and then one every ten minutes, and
 0.1.0 has eight. The script waits and goes on by itself. If it stops for another reason, fix the cause and run the same

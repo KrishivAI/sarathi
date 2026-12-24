@@ -95,7 +95,8 @@ def check_checkout() -> str:
     if int(output("git", "rev-list", "--count", "origin/main..HEAD")):
         fail("HEAD has commits that are not on origin/main")
     commit = output("git", "rev-parse", "HEAD").strip()
-    print(f"release: from commit {commit}, {behind} commits behind origin/main", flush=True)
+    origin = output("git", "remote", "get-url", "origin").strip()
+    print(f"release: from commit {commit} of {origin}, {behind} commits behind its main", flush=True)
     return commit
 
 
@@ -105,18 +106,24 @@ def check_commit(commit: str) -> None:
         fail(f"the checkout is no longer at {commit}. Go back to it and run the same command again.")
 
 
-def on_crates_io(name: str, version: str | None = None) -> bool:
-    """Whether crates.io has this version of the crate, or without a version, any crate of this name."""
+def on_crates_io(name: str, version: str | None = None) -> str | None:
+    """What cargo tells about this version of the crate, or without a version, the newest. None if there is none."""
     # Outside the workspace: inside it, cargo would describe the local crate.
     with tempfile.TemporaryDirectory() as empty:
         cmd = ("cargo", "info", *REGISTRY, f"{name}@{version}" if version else name)
         done = subprocess.run(cmd, cwd=empty, capture_output=True, text=True, check=False)
     if done.returncode == 0:
-        return True
-    if "could not find" in done.stderr:
-        return False
-    fail(f"could not ask crates.io about {name}:\n{done.stderr.strip()}")
-    return False
+        return done.stdout
+    if "could not find" not in done.stderr:
+        fail(f"could not ask crates.io about {name}:\n{done.stderr.strip()}")
+    return None
+
+
+def check_name(name: str, repository: str) -> None:
+    """Stop before the first upload if a name is somebody else's: the release would end halfway, for good."""
+    about = on_crates_io(name)
+    if about is not None and f"repository: {repository}" not in about.splitlines():
+        fail(f"crates.io has a crate named {name} that is not from {repository}; nothing was uploaded in this run")
 
 
 def uploaded_commit(name: str, version: str) -> str | None:
@@ -131,7 +138,7 @@ def not_uploaded(order: list[str], version: str, commit: str) -> list[str]:
     """The crates still to upload. One that is there already must come from this commit: all of a version share one."""
     left = []
     for name in order:
-        if not on_crates_io(name, version):
+        if on_crates_io(name, version) is None:
             left.append(name)
             continue
         found = uploaded_commit(name, version)
@@ -160,17 +167,15 @@ def package(order: list[str], allow_dirty: bool) -> None:
 def upload(name: str, version: str, commit: str) -> None:
     for attempt in range(1, LIMIT_TRIES + 1):
         check_commit(commit)
-        done = subprocess.run(
-            ["cargo", "publish", "--locked", *REGISTRY, "-p", name],
-            cwd=ROOT,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        sys.stderr.write(done.stderr)
-        if done.returncode == 0:
+        cmd = ["cargo", "publish", "--locked", *REGISTRY, "-p", name]
+        messages = ""
+        with subprocess.Popen(cmd, cwd=ROOT, stderr=subprocess.PIPE, text=True) as run:
+            for line in run.stderr or ():
+                sys.stderr.write(line)
+                messages += line.lower()
+        if run.returncode == 0:
             return
-        limited = any(text in done.stderr.lower() for text in LIMIT_TEXT)
+        limited = any(text in messages for text in LIMIT_TEXT)
         if not limited or attempt == LIMIT_TRIES:
             break
         print(f"release: crates.io limits new crates; trying {name} again in {LIMIT_WAIT_S // 60} minutes", flush=True)
@@ -202,10 +207,8 @@ def main() -> None:
 
     left = not_uploaded(order, args.version, commit)
     if left:
-        taken = [name for name in left if on_crates_io(name)]
-        if taken:
-            print(f"release: crates.io already has a crate named {', '.join(taken)}. In a first release that crate is")
-            print("release: somebody else's: stop here. In a later one, check on crates.io that it is yours.")
+        for name in left:
+            check_name(name, crates[name]["repository"])
         print(f"release: this uploads {len(left)} crates at {args.version}, for good: {', '.join(left)}")
         if input(f"Type {args.version} to go on: ").strip() != args.version:
             fail("stopped; nothing was uploaded")
