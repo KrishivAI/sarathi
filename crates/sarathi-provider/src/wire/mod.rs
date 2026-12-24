@@ -4,8 +4,14 @@
 pub mod classify;
 /// The translation error type.
 pub mod error;
+#[cfg(feature = "server")]
+pub mod estimate;
+#[cfg(feature = "server")]
+pub mod ingress;
 pub mod native;
 pub mod openai_chat;
+#[cfg(feature = "server")]
+pub mod passthrough;
 pub mod provider;
 pub mod sse;
 pub mod tags;

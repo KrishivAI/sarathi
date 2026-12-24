@@ -15,8 +15,9 @@ For Anthropic, the native Messages call keeps thinking blocks, unknown block typ
 Other providers use OpenAI-style chat completions. `chat_spliced` sends a request body spliced from slices rendered
 once, so their bytes go out unchanged; `chat` builds the body as a JSON value and serializes it, so it keeps no bytes.
 
-`wire` is hidden from the docs and outside the version promise: it may change in any release. The types re-exported at
-the crate root and `types` are the public surface; build them with their constructors and `with_*` methods.
+`wire` is hidden from the docs and outside the version promise: it may change in any release, and so may the `server`
+feature's modules inside it (a gateway that uses them pins the exact version). The types re-exported at the crate root
+and `types` are the public surface; build them with their constructors and `with_*` methods.
 `sarathi-core` and `sarathi-eval` use `wire`, so the workspace pins this crate exactly: they and the `sarathi` facade
 take its matching version.
 
