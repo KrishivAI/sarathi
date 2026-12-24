@@ -186,7 +186,9 @@ async fn a_writing_tool_needs_the_opt_in_and_still_passes_the_gate() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+// The clock is paused: it moves only when every task is idle, so the limit cannot pass before the
+// second call is answered.
+#[tokio::test(start_paused = true)]
 async fn a_slow_call_ends_at_the_limit_and_calls_beyond_the_queue_are_refused() {
     let slow_runs = Arc::new(Notify::new());
     let (runner, _) = runner_signalling(&[], &slow_runs);
