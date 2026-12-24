@@ -100,8 +100,9 @@ for await (const event of session.run("How many orders do we have?", { signal })
   does, so a turn that is being read is not cut off.
 - A turn nobody reads does not hold the process. If the process ends first, the stored session is unfinished and can be
   resumed.
-- In a worker thread a session belongs to the worker. When the worker ends, a call to its tools finds the function
-  closed, which is an error result, and its turns are abandoned.
+- In a worker thread a session belongs to the worker. When the worker ends, its turns are abandoned and make no
+  other model call. Its open tool calls lose their function a moment before that, so a call that lost its function
+  waits up to a second for the turn's stop before it is an error result.
 
 ## Size
 The addon is measured with and without Sarathi in the host's release profile, compressed as npm ships it, for each
