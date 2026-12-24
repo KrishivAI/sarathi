@@ -119,20 +119,23 @@ measured number is the first estimate.
 - `tsc --noEmit`, a lint, and a check that the public declarations did not change unnoticed. No test calls a live model.
 
 ## Order of work
-1. A spike that answers the three checks below. It is thrown away or becomes step 2.
+1. Done: a spike that answers the three questions under [Checked with a spike](#checked-with-a-spike).
 2. The addon and the TypeScript half: session, events, signals, tools, permissions, errors.
 3. Resume, the parity file, worker threads, exit tests, the CI job.
 4. The host: linking, the export from its package, the size measurement.
 
-## To check first
-1. **`unsafe`.** The `#[napi]` macros generate `unsafe` code. If it does not compile under the workspace's
-   `forbid(unsafe_code)`, this crate needs its own lint table with `deny`, and the rule "`unsafe` is forbidden in every
-   crate" needs an exception for it. That is a change of a hard rule and is decided before the crate is merged.
-2. **Registration.** `napi` registers exports in constructors that run when the addon loads. Whether those of an
-   `rlib` survive the host's link has to be shown with the host's release profile, not only a debug build. If they do
-   not, the host names one item of the crate, or writes the shells itself over our plain functions.
-3. **Event loop.** That an unreferenced thread-safe function still delivers a call while only a `next()` promise is
-   pending, and that this promise keeps the loop alive.
+## Checked with a spike
+One `rlib` with a function and a class, linked into a separate `cdylib`; `napi` 3.16.3, `napi-derive` 3.7.2, Linux x64,
+Node 26. Node 22 and 24, macOS and Windows are not tried yet.
+
+1. **`unsafe`.** `#[napi]` does not compile under `forbid(unsafe_code)`: its code has `allow(unsafe_code)`, which
+   `forbid` refuses. Under `deny` it compiles with no exception in our code. So this crate has its own lint table, the
+   workspace's with `unsafe_code = "deny"`, and the pull request that adds it changes the rule in `CLAUDE.md`.
+2. **Registration.** The exports survive the link, in a debug build and with fat LTO, one codegen unit and stripped
+   symbols. The host only has `extern crate sarathi_node;`.
+3. **Event loop.** While only a `next()` promise is pending, the process stays alive and a weak (unreferenced)
+   thread-safe function still delivers its call; the promise the function returns is awaited from Rust. An agent that
+   only exists does not keep the process alive.
 
 ## Open questions
 - How the TypeScript half reaches a host's package before there is an npm package of ours. Proposal: the host keeps a
