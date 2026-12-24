@@ -24,7 +24,7 @@ async fn gateway_embed() {
     assert_eq!((r.model.as_str(), r.prompt_tokens), ("te3", Some(4)));
     let sent = s.requests().remove(0);
     assert!(sent.starts_with("post /v1/embeddings "), "{sent}");
-    assert!(sent.contains(r#"x-uf-tags: {"team":"x"}"#), "{sent}");
+    assert!(sent.contains(r#"x-krishiv-tags: {"team":"x"}"#), "{sent}");
     assert!(sent.contains(r#""dimensions":1"#), "{sent}");
 }
 
@@ -35,7 +35,7 @@ async fn a_provider_never_sees_tags() {
     c.embed(ab().tag("team", "x")).await.unwrap();
     let sent = s.requests().remove(0);
     assert!(sent.starts_with("post /embeddings "), "{sent}");
-    assert!(!sent.contains("x-uf-tags"), "{sent}");
+    assert!(!sent.contains("x-krishiv-tags"), "{sent}");
 }
 
 #[tokio::test]

@@ -531,7 +531,7 @@
         "auth_header": "authorization",
         "headers": {
           "content-type": "application/json",
-          "x-uf-tags": "{\"team\":\"search\"}"
+          "x-krishiv-tags": "{\"team\":\"search\"}"
         },
         "body": {
           "dimensions": 8,
