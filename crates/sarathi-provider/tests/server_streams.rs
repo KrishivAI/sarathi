@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Every client format against every provider format: requests, whole answers, streams and broken streams.
 //!
-//! The provider answers are the crate's existing fixtures. What is written for the OpenAI and Anthropic formats is
-//! read back with this crate's own provider side, so each side checks the other; Responses is checked field by field.
+//! The provider answers are the crate's existing fixtures. What is written for each format is read
+//! back with this crate's own provider side, so each side checks the other; Responses is also checked field by field.
 #![cfg(feature = "server")]
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
@@ -22,14 +22,24 @@ const FORMATS: [ClientFormat; 3] = [
     ClientFormat::Anthropic,
     ClientFormat::Responses,
 ];
-const PROVIDERS: [ProviderKind; 2] = [ProviderKind::OpenAi, ProviderKind::Anthropic];
+const PROVIDERS: [ProviderKind; 5] = [
+    ProviderKind::OpenAi,
+    ProviderKind::Anthropic,
+    ProviderKind::Azure,
+    ProviderKind::Responses,
+    ProviderKind::Gemini,
+];
 
 const IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 fn stream_fixture(kind: ProviderKind) -> &'static [u8] {
     match kind {
-        ProviderKind::OpenAi => include_bytes!("fixtures/openai/stream_tool_calls.txt"),
+        ProviderKind::OpenAi | ProviderKind::Azure => {
+            include_bytes!("fixtures/openai/stream_tool_calls.txt")
+        }
         ProviderKind::Anthropic => include_bytes!("fixtures/anthropic/stream_tool_use.txt"),
+        ProviderKind::Responses => include_bytes!("fixtures/responses/stream_tool_calls.txt"),
+        ProviderKind::Gemini => include_bytes!("fixtures/gemini/stream_function_call.txt"),
         other => panic!("no fixture for {other:?}"),
     }
 }
@@ -92,9 +102,12 @@ fn reply(format: ClientFormat) -> Reply {
     Reply::new(&request(format), "id-1", 1_700_000_000)
 }
 
-/// The events of a provider's stream, read in one piece.
+/// The events of a provider's stream, read in one piece and closed.
 fn events(kind: ProviderKind, bytes: &[u8]) -> Vec<StreamEvent> {
-    StreamDecoder::new(kind).feed(bytes).unwrap()
+    let mut decoder = StreamDecoder::new(kind);
+    let mut events = decoder.feed(bytes).unwrap();
+    events.extend(decoder.finish());
+    events
 }
 
 /// What a gateway does: decode, write, end.
@@ -118,6 +131,9 @@ fn relay<'a>(
             }
             Err(e) => out.extend(stream.fail(&e.to_string())),
         }
+    }
+    for event in decoder.finish() {
+        out.extend(stream.push(&event));
     }
     out.extend(stream.finish());
     out
@@ -206,19 +222,57 @@ fn a_conversation_reaches_every_provider_from_every_format() {
         let request = request(format);
         assert_eq!(request.dropped, Vec::<String>::new(), "{format:?}");
         for kind in PROVIDERS {
-            let target = Target::new(kind, "https://provider.test", Some("k".into()), "real");
+            let mut target = Target::new(kind, "https://provider.test", Some("k".into()), "real");
+            if kind == ProviderKind::Azure {
+                target = target.with_deployment("real", "2024-12-01-preview");
+            }
             let sent = build_request(&target, &request).unwrap();
-            let body: Value = serde_json::from_slice(&sent.body).unwrap();
+            let mut body: Value = serde_json::from_slice(&sent.body).unwrap();
+            if kind == ProviderKind::Azure {
+                assert!(sent.url.contains("/deployments/real/"), "{}", sent.url);
+                assert_eq!(body.get("model"), None, "{body}");
+                body["model"] = json!("real");
+            }
             let at = format!("{format:?} to {kind:?}: {body}");
+            if kind == ProviderKind::Gemini {
+                // No client speaks this format, so the parts are checked one by one.
+                assert_eq!(
+                    sent.url,
+                    "https://provider.test/v1beta/models/real:streamGenerateContent?alt=sse"
+                );
+                assert_eq!(body["systemInstruction"]["parts"][0]["text"], "be brief");
+                let contents = &body["contents"];
+                assert_eq!(contents[0]["parts"][0]["text"], "where is this?", "{at}");
+                let image = &contents[0]["parts"][1]["inlineData"];
+                assert_eq!(image["mimeType"], "image/png", "{at}");
+                assert_eq!(image["data"], "iVBORw0KGgo=", "{at}");
+                let call = &contents[1]["parts"][1]["functionCall"];
+                assert_eq!(call["args"], json!({"city": "Rome"}), "{at}");
+                let result = &contents[2]["parts"][1]["functionResponse"];
+                assert_eq!(result["name"], "look", "{at}");
+                assert!(result.to_string().contains("arena"), "{at}");
+                assert_eq!(body["generationConfig"]["maxOutputTokens"], 64, "{at}");
+                let tool = &body["tools"][0]["functionDeclarations"][0];
+                assert_eq!(tool["name"], "look", "{at}");
+                continue;
+            }
             assert_eq!(body["model"], "real", "{at}");
             assert_eq!(body["stream"], true, "{at}");
             // Sent in the provider's own format, the conversation reads back as the same request.
             let own = match kind {
-                ProviderKind::OpenAi => {
+                ProviderKind::OpenAi | ProviderKind::Azure => {
                     assert_eq!(body["messages"][2]["tool_calls"][1]["id"], "c2", "{at}");
                     assert_eq!(body["messages"][1]["content"][1]["image_url"]["url"], IMAGE);
                     assert_eq!(body["messages"][4]["content"], "arena", "{at}");
                     ClientFormat::OpenAiChat
+                }
+                ProviderKind::Responses => {
+                    assert_eq!(body["store"], false, "{at}");
+                    let image = &body["input"][1]["content"][1];
+                    assert_eq!(image["image_url"], IMAGE, "{at}");
+                    assert_eq!(body["input"][3]["call_id"], "c2", "{at}");
+                    assert_eq!(body["input"][5]["output"], "arena", "{at}");
+                    ClientFormat::Responses
                 }
                 _ => {
                     assert_eq!(body["messages"][1]["content"][1]["id"], "c2", "{at}");
@@ -231,7 +285,7 @@ fn a_conversation_reaches_every_provider_from_every_format() {
                     ClientFormat::Anthropic
                 }
             };
-            let back = parse_request(own, &sent.body).unwrap();
+            let back = parse_request(own, body.to_string().as_bytes()).unwrap();
             assert_eq!(back.messages, request.messages, "{at}");
             assert_eq!(back.max_tokens, Some(64), "{at}");
             assert_eq!(back.tools.len(), 1, "{at}");
@@ -252,9 +306,23 @@ fn a_whole_answer_keeps_its_text_calls_reason_and_counts() {
         {"type": "tool_use", "id": "a", "name": "f", "input": {"x": 1}},
         {"type": "tool_use", "id": "b", "name": "g", "input": {}}],
         "usage": {"input_tokens": 20, "output_tokens": 30}});
+    let responses = json!({"id": "r", "model": "real", "status": "completed", "output": [
+        {"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": "Let me check."}]},
+        {"type": "function_call", "call_id": "a", "name": "f", "arguments": "{\"x\":1}"},
+        {"type": "function_call", "call_id": "b", "name": "g", "arguments": "{}"}],
+        "usage": {"input_tokens": 20, "output_tokens": 30}});
+    let gemini = json!({"responseId": "g", "modelVersion": "real", "candidates": [{"finishReason": "STOP",
+        "content": {"role": "model", "parts": [
+            {"text": "Let me check."},
+            {"functionCall": {"name": "f", "args": {"x": 1}}},
+            {"functionCall": {"name": "g", "args": {}}}]}}],
+        "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 30}});
     for (kind, body) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
+        (ProviderKind::Responses, responses),
+        (ProviderKind::Gemini, gemini),
     ] {
         let answer = parse_response(kind, 200, body.to_string().as_bytes()).unwrap();
         for format in FORMATS {
@@ -270,7 +338,7 @@ fn a_whole_answer_keeps_its_text_calls_reason_and_counts() {
                     assert_eq!(calls_in_responses(&v["output"]).len(), 2, "{v}");
                     assert_eq!(v["usage"]["input_tokens"], 20, "{v}");
                     assert_eq!(v["usage"]["output_tokens"], 30, "{v}");
-                    continue;
+                    ProviderKind::Responses
                 }
             };
             let back = parse_response(own, 200, &out).unwrap();
@@ -316,7 +384,7 @@ fn a_stream_keeps_its_text_and_parallel_calls() {
                         assert_eq!(v["sequence_number"], i, "{v}");
                         assert_eq!(e.event.as_deref(), v["type"].as_str());
                     }
-                    continue;
+                    ProviderKind::Responses
                 }
             };
             let back = events(own, &out);
@@ -384,9 +452,17 @@ fn a_provider_error_in_the_middle_ends_the_stream_with_that_error() {
     let anthropic = "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n\
         event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"over \\\"capacity\\\"\"}}\n\n\
         data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n";
+    let responses = "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Hi\"}\n\n\
+        event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"over \\\"capacity\\\"\"}\n\n\
+        data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n";
+    let gemini = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}\n\n\
+        data: {\"error\":{\"code\":503,\"message\":\"over \\\"capacity\\\"\",\"status\":\"UNAVAILABLE\"}}\n\n\
+        data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"late\"}]},\"finishReason\":\"STOP\"}]}\n\n";
     for (kind, bytes) in [
         (ProviderKind::OpenAi, openai),
         (ProviderKind::Anthropic, anthropic),
+        (ProviderKind::Responses, responses),
+        (ProviderKind::Gemini, gemini),
     ] {
         for format in FORMATS {
             for chunks in [vec![bytes.as_bytes()], bytes.as_bytes().chunks(1).collect()] {

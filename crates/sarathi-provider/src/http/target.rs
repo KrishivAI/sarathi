@@ -64,6 +64,10 @@ pub enum Target {
         base_url: String,
         /// The provider API key.
         key: String,
+        /// Azure only: the deployment that answers.
+        deployment: Option<String>,
+        /// Azure only: the API version.
+        api_version: Option<String>,
     },
 }
 
@@ -93,7 +97,9 @@ impl Target {
     }
 
     /// A provider's API at `base_url`, in `kind`'s wire format. For OpenAI's
-    /// format `base_url` includes the version segment, for Anthropic's it does not.
+    /// two formats (chat completions and Responses) `base_url` includes the version segment, for Anthropic's it does
+    /// not. An Azure target also needs a deployment and an API version, so its calls are refused when it is built
+    /// here: use `Target::azure` (feature `server`).
     pub fn provider(
         kind: ProviderKind,
         base_url: impl Into<String>,
@@ -103,6 +109,27 @@ impl Target {
             kind,
             base_url: base_url.into(),
             key: key.into(),
+            deployment: None,
+            api_version: None,
+        }
+    }
+
+    /// An Azure OpenAI deployment. `base_url` is the resource's address, such as
+    /// `https://name.openai.azure.com`; `api_version` is a dated version, such as `2024-10-21`. The deployment
+    /// answers whatever model a call names.
+    #[cfg(feature = "server")]
+    pub fn azure(
+        base_url: impl Into<String>,
+        deployment: impl Into<String>,
+        api_version: impl Into<String>,
+        key: impl Into<String>,
+    ) -> Self {
+        Target::Provider {
+            kind: ProviderKind::Azure,
+            base_url: base_url.into(),
+            key: key.into(),
+            deployment: Some(deployment.into()),
+            api_version: Some(api_version.into()),
         }
     }
 
@@ -167,16 +194,22 @@ impl Target {
                 base_url: gateway_base(base_url),
                 api_key: key(k),
                 model: model.to_string(),
+                deployment: None,
+                api_version: None,
             },
             Target::Provider {
                 kind,
                 base_url,
                 key: k,
+                deployment,
+                api_version,
             } => crate::wire::provider::Target {
                 kind: *kind,
                 base_url: base_url.clone(),
                 api_key: key(k),
                 model: model.to_string(),
+                deployment: deployment.clone(),
+                api_version: api_version.clone(),
             },
         }
     }
@@ -215,12 +248,23 @@ impl fmt::Debug for Target {
                 .field("base_url", &shown(base_url))
                 .field("key", &REDACTED)
                 .finish(),
-            Target::Provider { kind, base_url, .. } => f
-                .debug_struct("Provider")
-                .field("kind", kind)
-                .field("base_url", &shown(base_url))
-                .field("key", &REDACTED)
-                .finish(),
+            Target::Provider {
+                kind,
+                base_url,
+                deployment,
+                api_version,
+                ..
+            } => {
+                let mut out = f.debug_struct("Provider");
+                out.field("kind", kind)
+                    .field("base_url", &shown(base_url))
+                    .field("key", &REDACTED);
+                if *kind == ProviderKind::Azure {
+                    out.field("deployment", deployment)
+                        .field("api_version", api_version);
+                }
+                out.finish()
+            }
         }
     }
 }
