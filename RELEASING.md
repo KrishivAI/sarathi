@@ -65,8 +65,9 @@ on crates.io.
 ### 4. After
 
 This is the order for 0.1.1, which is uploaded before it is tagged, because the tag starts the release workflow. For
-0.1.2 the tag comes first: do the first two steps for the eight crates that are already on crates.io, tag the release
-commit, let the workflow upload the eight, and then upload the three bindings by hand as step 3 says.
+0.1.2 the tag comes first: do the first two items of this list for the eight crates that are already on crates.io, tag
+the release commit as `v0.1.2`, let the workflow upload the eight, and then upload the three bindings by hand as step 3
+says. Revoke the token after that upload.
 
 - [ ] The GitHub environment `release` exists, with a required reviewer, and allows only `v*` tags. Without it, GitHub
       creates one with no reviewer.
