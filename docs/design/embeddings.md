@@ -15,12 +15,13 @@ it also asks Azure OpenAI (the same format at the deployment's address) and Gemi
 | Tags | sent to a gateway only |
 | Retries | none here; `Error::retryable` and `Error::retry_after` tell the caller |
 
-The wire request and `EmbeddingsResponse` are `#[non_exhaustive]`, so a field can be added later
-(see `provider-api.md`). Not done: base64 vectors from a provider, token-array input and splitting a large batch.
+`types::EmbeddingsRequest` (the provider-neutral request) and `EmbeddingsResponse` are `#[non_exhaustive]`, so a field
+can be added later (see `provider-api.md`). Not done: base64 vectors from a provider, token-array input and splitting a
+large batch.
 
 ## The caller's side (`server`)
 
-A gateway reads a client's request with `wire::embeddings::parse_request`. The `ParsedRequest` holds the wire
-request, the encoding the client asked for and the names of the fields that are not carried over (`dropped`).
-`parse_response_from` reads the answer of any provider kind, and `write_response` writes it back in OpenAI's
-format, as numbers or base64.
+A gateway reads a client's request with `wire::embeddings::parse_request` (`wire` is outside the version promise). The
+`ParsedRequest` holds the wire request, the encoding the client asked for and the names of the fields that are not
+carried over (`dropped`). `parse_response_from` reads the answer of any provider kind, and `write_response` writes it
+back in OpenAI's format, as numbers or base64.

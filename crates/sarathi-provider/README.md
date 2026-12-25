@@ -19,6 +19,12 @@ once, so their bytes go out unchanged; `chat` builds the body as a JSON value an
 misses one, holds vectors of different lengths, or holds a number that is not finite, is an error. With the `server`
 feature it also asks Azure OpenAI and Gemini. Anthropic has no embeddings API.
 
+`wire` is hidden from the docs and outside the version promise: it may change in any release, and so may the `server`
+feature's modules inside it (a gateway that uses them pins the exact version). The types re-exported at the crate root
+and `types` are the public surface; build them with their constructors and `with_*` methods.
+`sarathi-core` and `sarathi-eval` use `wire`, so the workspace pins this crate exactly: they and the `sarathi` facade
+take its matching version.
+
 ## Example
 
 Build a chat-completions request and read an answer, with no network and no key. To send requests, make a `Client`
@@ -37,8 +43,7 @@ serde_json = "1"
 ```rust
 use bytes::Bytes;
 use sarathi_protocol::RawJson;
-use sarathi_provider::wire::openai_chat::parse;
-use sarathi_provider::{ChatBody, ChatParams, TokenField};
+use sarathi_provider::{ChatAnswer, ChatBody, ChatParams, TokenField};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let params = ChatParams::new("my-model", 256, TokenField::MaxTokens);
@@ -51,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let raw = br#"{"choices":[{"message":{"role":"assistant","content":"Hello."},"finish_reason":"stop"}]}"#;
-    let answer = parse(Bytes::from_static(raw))?;
+    let answer = ChatAnswer::parse(Bytes::from_static(raw))?;
     assert_eq!(answer.view.stop_reason.as_deref(), Some("stop"));
     Ok(())
 }

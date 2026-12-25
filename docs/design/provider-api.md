@@ -10,13 +10,17 @@ write them as struct literals; they use a constructor and then set fields.
 
 | Type | Built with |
 |---|---|
-| `wire::types::ChatRequest` | `ChatRequest::new(model, messages)` |
-| `wire::types::ChatResponse` | `ChatResponse::new(model, message)` |
-| `wire::embeddings::EmbeddingsRequest` | `EmbeddingsRequest::new(model, input)` |
-| `wire::embeddings::EmbeddingsResponse` | read only |
-| `wire::embeddings::ParsedRequest` (`server`) | `wire::embeddings::parse_request(body)` |
-| `wire::types::Usage` | `Usage::default()` |
-| `wire::provider::Target` | `Target::new(kind, base_url, api_key, model)` |
+| `types::ChatRequest` | `ChatRequest::new(model, messages)` |
+| `types::ChatResponse` | `ChatResponse::new(model, message)` |
+| `types::EmbeddingsRequest` | `EmbeddingsRequest::new(model, input)` |
+| `EmbeddingsResponse` | read only |
+| `types::Usage` | `Usage::default()` |
+| `ImageRequest` (`server`) | `ImageRequest::new(model, prompt)` |
+| `TranscribeRequest`, `AudioFile` (`server`) | `TranscribeRequest::new(task, model, file)`, `AudioFile::new(name, content_type, bytes)` |
+| `SpeechRequest` (`server`) | `SpeechRequest::new(model, input, voice)` |
+| `ImageResponse`, `Image`, `ImageUsage`, `TranscriptAnswer`, `AudioUsage`, `Speech` (`server`) | read only |
+| `wire::embeddings::ParsedRequest` (`server`, hidden) | `wire::embeddings::parse_request(body)` |
+| `wire::provider::Target` (hidden, outside the version promise) | `Target::new(kind, base_url, api_key, model)` |
 | `http::Target::Provider` | `Target::provider(kind, base_url, key)` or a named constructor |
 | `http::Capabilities` | read only |
 

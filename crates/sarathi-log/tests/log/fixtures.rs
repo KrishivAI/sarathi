@@ -70,11 +70,7 @@ async fn write_fixtures(out: &Path) {
         content: start..end,
         sse: Some("event: message_start\ndata: {\"type\":\"message_start\"}\n\n".into()),
         request_id: Some("req_2".into()),
-        usage: Usage {
-            input_tokens: 3,
-            output_tokens: 2,
-            ..Usage::default()
-        },
+        usage: Usage::default().with_input_tokens(3).with_output_tokens(2),
     });
     streamed.push(Body::AssistantMessage {
         from: r.seq,

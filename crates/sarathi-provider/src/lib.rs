@@ -24,6 +24,7 @@
 
 pub mod http;
 pub mod resilience;
+#[doc(hidden)]
 pub mod wire;
 
 pub use http::{
@@ -34,13 +35,26 @@ pub use http::{ChatRequest, EmbeddingsRequest, MAX_TAGS_BYTES};
 #[cfg(feature = "server")]
 pub use http::{RawBody, RawResponse};
 pub use resilience::{Chain, CircuitBreaker, RetryPolicy, Slot};
+/// The request and answer types of [`Client::transcribe`] and [`Client::speak`].
+#[cfg(feature = "server")]
+pub use wire::audio::{
+    AudioFile, AudioUsage, Piece, Speech, SpeechRequest, Task, TextFormat, TranscribeRequest,
+    Transcript, TranscriptAnswer, Voice,
+};
 pub use wire::embeddings::EmbeddingsResponse;
+/// The request and answer types of [`Client::generate_images`].
+#[cfg(feature = "server")]
+pub use wire::images::{Image, ImageRequest, ImageResponse, ImageUsage};
 pub use wire::native::{
     Assembler, CallParams, Endpoint, MessagesRequest, MessagesResponse, NativeError,
     RateLimitHeaders, SessionPrefix,
 };
 pub use wire::openai_chat::{ChatAnswer, ChatBody, ChatParams, TokenField};
+/// The headers [`Client::forward_messages`] passes on, and those of its answer.
+#[cfg(feature = "server")]
+pub use wire::passthrough::ForwardHeaders;
 pub use wire::provider::ProviderKind;
+pub use wire::sse::SseEvent;
 /// The common request and response types (re-export of [`wire::types`]).
 pub use wire::types;
 pub use wire::types::{ImageSource, Part, ResponseFormat, Tool, ToolCall, ToolChoice};

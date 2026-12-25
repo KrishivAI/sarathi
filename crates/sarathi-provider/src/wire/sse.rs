@@ -9,6 +9,7 @@
 
 /// One server-sent event.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SseEvent {
     /// The `event:` field, if any.
     pub event: Option<String>,

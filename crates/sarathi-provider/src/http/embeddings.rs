@@ -10,6 +10,7 @@ use crate::wire::embeddings::{self, EmbeddingsResponse};
 
 /// An embeddings request with its gateway tags; built with the methods below.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct EmbeddingsRequest {
     /// The provider-neutral request.
     pub inner: embeddings::EmbeddingsRequest,

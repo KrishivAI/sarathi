@@ -14,6 +14,7 @@ use crate::stop::StopSignal;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One tool as the model sees it, plus what the permission layer needs to know about it.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolSpec {
     /// The name the model calls.
@@ -66,30 +67,6 @@ impl ToolSpec {
     pub fn evidence(mut self, kind: impl Into<String>) -> Self {
         self.evidence = Some(kind.into());
         self
-    }
-}
-
-/// The result of a tool call: text for the model, and whether it is a failure the model should see as one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolResult {
-    /// What the model reads.
-    pub content: String,
-    /// The call failed (the model recovers; the run goes on).
-    pub is_error: bool,
-}
-
-impl From<Result<String, String>> for ToolResult {
-    fn from(r: Result<String, String>) -> Self {
-        match r {
-            Ok(content) => ToolResult {
-                content,
-                is_error: false,
-            },
-            Err(content) => ToolResult {
-                content,
-                is_error: true,
-            },
-        }
     }
 }
 
@@ -172,6 +149,7 @@ pub trait Tool: Send + Sync {
 }
 
 /// Two tools share a name.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ToolError {
     /// A name is used twice.
@@ -328,14 +306,12 @@ mod tests {
     }
 
     #[test]
-    fn spec_builders_and_result_conversion() {
+    fn spec_builders() {
         let s = ToolSpec::new("look", "d", json!({}))
             .read_only()
             .evidence("look");
         assert!(s.read_only && !s.edits);
         assert_eq!(s.evidence.as_deref(), Some("look"));
         assert!(ToolSpec::new("e", "d", json!({})).edits().edits);
-        assert!(!ToolResult::from(Ok("x".to_owned())).is_error);
-        assert!(ToolResult::from(Err("x".to_owned())).is_error);
     }
 }

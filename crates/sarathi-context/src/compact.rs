@@ -80,6 +80,7 @@ impl Compactor {
 /// A compaction call to make: render [`recipe`](Self::recipe), append [`entries`](Self::entries) and
 /// [`model_request`](Self::model_request) in one batch at [`Log::next_seq`], then make the call. The request is marked
 /// as a compaction call, so its answer can only become a seed ([`compaction_seed`]).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompactionRequest {
     /// Who summarizes.
@@ -151,17 +152,17 @@ pub fn compaction_request(
         }
         Compactor::ClientSummary => {
             let seq = log.next_seq();
-            let prompt = Entry {
+            let prompt = Entry::new(
                 seq,
-                seg: log.segment(),
+                log.segment(),
                 ts,
-                body: Body::SegmentSeed {
+                Body::SegmentSeed {
                     role: Role::User,
                     content: RawJson::string(SUMMARY_PROMPT),
                     from: None,
                     calls: Vec::new(),
                 },
-            };
+            );
             let mut recipe = log.next_recipe(params.clone())?;
             recipe.messages.push(seq);
             Ok(CompactionRequest {
@@ -264,28 +265,28 @@ pub fn compaction_seed(log: &Log, ts: u64) -> Result<Seed, ContextError> {
         .map_or(Seq(1), |e| e.seq);
     let new_seg = seg.0.checked_add(1).ok_or_else(|| out_of_seqs(next))?;
     let entries = vec![
-        Entry {
-            seq: s,
+        Entry::new(
+            s,
             seg,
             ts,
-            body: Body::SegmentSeed {
+            Body::SegmentSeed {
                 role,
                 content,
                 from: Some(response),
                 calls: Vec::new(),
             },
-        },
-        Entry {
-            seq: next,
-            seg: SegmentId(new_seg),
+        ),
+        Entry::new(
+            next,
+            SegmentId(new_seg),
             ts,
-            body: Body::SegmentStart {
+            Body::SegmentStart {
                 reason: SegmentReason::Compaction,
                 strategy: Some(pending.compactor.strategy()),
                 seed: vec![s],
                 replaces: Some(first_of_segment..s),
             },
-        },
+        ),
     ];
     Ok(Seed {
         entries,

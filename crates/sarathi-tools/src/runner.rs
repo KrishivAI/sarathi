@@ -9,6 +9,7 @@ use crate::hook::Hooks;
 use crate::tool::{CallContext, ToolSpec, Toolbox};
 
 /// What became of a call.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Disposition {
     /// The tool ran (its own failure, if any, is in [`Executed::is_error`]).
@@ -22,6 +23,7 @@ pub enum Disposition {
 }
 
 /// The result of one call, in the form the run loop needs.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Executed {
     /// What happened.
@@ -181,6 +183,7 @@ impl<T: Toolbox> ToolRunner<T> {
 }
 
 /// A call that passed the hooks and the permission check and has not run.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ready {
     /// The tool's name.
@@ -207,7 +210,7 @@ pub enum Prepared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gate::{AskRequest, PermissionHost};
+    use crate::gate::{AskRequest, GateHost};
     use crate::hook::{Hook, PostAction, PostTool, PreAction, PreTool};
     use crate::policy::{Mode, Policy, Scope};
     use crate::rule::{Effect, Rule};
@@ -245,7 +248,7 @@ mod tests {
     }
 
     struct Yes;
-    impl PermissionHost for Yes {
+    impl GateHost for Yes {
         fn ask<'a>(&'a self, _: &'a AskRequest) -> BoxFuture<'a, Decision> {
             Box::pin(std::future::ready(Decision::AllowOnce))
         }

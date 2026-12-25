@@ -10,8 +10,8 @@ use crate::wire::provider::{ProviderKind, gateway_base};
 const REDACTED: &str = "[redacted]";
 
 /// What a target can do (capability flags, used where present and never required).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Capabilities {
     /// The Anthropic-native calls ([`Client::messages`](crate::Client::messages) and the rest) are available.
     pub native_messages: bool,

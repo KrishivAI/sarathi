@@ -636,11 +636,9 @@ mod tests {
         assert_eq!(r.view.stop_reason.as_deref(), Some("compaction"));
         assert_eq!(
             r.view.usage,
-            sarathi_protocol::Usage {
-                input_tokens: 144,
-                output_tokens: 276,
-                ..sarathi_protocol::Usage::default()
-            }
+            sarathi_protocol::Usage::default()
+                .with_input_tokens(144)
+                .with_output_tokens(276)
         );
     }
 

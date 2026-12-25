@@ -41,12 +41,11 @@ fn request(model: &str) -> MessagesRequest {
 
 /// Short waits, no jitter.
 fn fast(attempts: u32) -> RetryPolicy {
-    RetryPolicy {
-        max_attempts: attempts,
-        base_delay: Duration::from_millis(1),
-        max_delay: Duration::from_millis(4),
-        ..RetryPolicy::default().without_jitter()
-    }
+    RetryPolicy::default()
+        .without_jitter()
+        .with_max_attempts(attempts)
+        .with_base_delay(Duration::from_millis(1))
+        .with_max_delay(Duration::from_millis(4))
 }
 
 async fn ask(

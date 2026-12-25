@@ -12,6 +12,9 @@ own format version: a release reads its own format and the one before it.
 
 The first version. The API is unstable.
 
+Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: build them with their constructors and
+`with_*` methods.
+
 ### `sarathi-protocol`
 
 - The types every crate shares: ids, the commands a host sends (`Op`), the reports it gets (`Event`), error kinds, and
@@ -34,6 +37,7 @@ The first version. The API is unstable.
   OpenAI and Gemini, image and audio calls, and what a gateway needs to read a client's request and write the answer.
 - Retries, failover, a circuit breaker and a budget check, in `resilience`.
 - TLS through rustls, offering post-quantum key exchange (X25519MLKEM768) first.
+- `wire` is hidden and outside the version promise.
 
 ### `sarathi-tools`
 
@@ -41,6 +45,7 @@ The first version. The API is unstable.
   host, and hooks before and after a call.
 - A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
   would cover.
+- `GateHost` is the trait a host implements to answer permission asks.
 - A call receives a `CallContext`: its call id and a stop signal that fires on an interrupt.
 
 ### `sarathi-context`

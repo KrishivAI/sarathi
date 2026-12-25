@@ -194,12 +194,12 @@ async fn compact<S: LogStore, C: ModelCaller>(
     };
     let mut entries = req.entries.clone();
     let seq = Seq(at.0 + entries.len() as u64);
-    entries.push(Entry {
+    entries.push(Entry::new(
         seq,
-        seg: w.log.segment(),
+        w.log.segment(),
         ts,
-        body: req.model_request(sha256_hex(&body)),
-    });
+        req.model_request(sha256_hex(&body)),
+    ));
     w.write_entries(at, entries, Durability::Buffered).await?;
     call(w, caller, request, on_event).await.map(Some)
 }

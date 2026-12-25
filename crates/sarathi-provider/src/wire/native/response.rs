@@ -16,6 +16,7 @@ use serde_json::value::RawValue;
 use super::NativeError;
 
 /// The `anthropic-ratelimit-*` and `retry-after` headers of an answer, as sent.
+#[non_exhaustive]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RateLimitHeaders(pub Vec<(String, String)>);
 
@@ -36,6 +37,7 @@ impl RateLimitHeaders {
 }
 
 /// A Messages answer: the body as received (or as assembled from a stream), where its content is, and the view.
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct MessagesResponse {
     /// The body exactly as received (non-streaming), or the assembled message (streaming).
@@ -231,22 +233,21 @@ pub fn parse(raw: Bytes) -> Result<MessagesResponse, NativeError> {
     for item in items {
         let head: Head<'_> = serde_json::from_str(item.get())
             .map_err(|e| NativeError::Malformed(format!("a content block without a type: {e}")))?;
-        blocks.push(BlockView {
-            kind: kind(text, head)?,
-            range: range(text, item.get())?,
-        });
+        blocks.push(BlockView::new(kind(text, head)?, range(text, item.get())?));
     }
-    let view = ResponseView {
-        id: top.id.map(Into::into),
-        model: top.model.map(Into::into),
-        stop_reason: top.stop_reason.map(Into::into),
-        stop_details: top
+    let view = {
+        let mut view = ResponseView::default();
+        view.id = top.id.map(Into::into);
+        view.model = top.model.map(Into::into);
+        view.stop_reason = top.stop_reason.map(Into::into);
+        view.stop_details = top
             .stop_details
             .map(|d| RawJson::from_text(d.get()))
             .transpose()
-            .map_err(|e| NativeError::Malformed(e.to_string()))?,
-        usage: top.usage.map(WireUsage::billed).unwrap_or_default(),
-        blocks,
+            .map_err(|e| NativeError::Malformed(e.to_string()))?;
+        view.usage = top.usage.map(WireUsage::billed).unwrap_or_default();
+        view.blocks = blocks;
+        view
     };
     Ok(MessagesResponse {
         content,
@@ -419,11 +420,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             r.view.usage,
-            Usage {
-                input_tokens: 144,
-                output_tokens: 276,
-                ..Usage::default()
-            }
+            Usage::default()
+                .with_input_tokens(144)
+                .with_output_tokens(276)
         );
     }
 
@@ -435,12 +434,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             r.view.usage,
-            Usage {
-                input_tokens: 203_000,
-                output_tokens: 4_500,
-                cache_read_input_tokens: 7,
-                ..Usage::default()
-            }
+            Usage::default()
+                .with_input_tokens(203_000)
+                .with_output_tokens(4_500)
+                .with_cache_read_input_tokens(7)
         );
     }
 
@@ -475,12 +472,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             r.view.usage,
-            Usage {
-                input_tokens: 1,
-                output_tokens: 3,
-                cache_read_input_tokens: 4,
-                ..Usage::default()
-            }
+            Usage::default()
+                .with_input_tokens(1)
+                .with_output_tokens(3)
+                .with_cache_read_input_tokens(4)
         );
     }
 
