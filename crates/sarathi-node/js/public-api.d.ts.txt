@@ -1,0 +1,301 @@
+// ---- agent.d.ts
+import { type Model } from "./models.js";
+import { Session } from "./session.js";
+import { type OnToolError, type Tool, type ToolContext } from "./tool.js";
+/** An answer to a permission question; `always` holds for the session. */
+export type Permission = "allow" | "always" | "deny";
+/** Which tools run without a question. */
+export type Mode = "default" | "accept_edits" | "plan" | "bypass";
+/** Options of an agent. */
+export interface AgentOptions {
+    model: Model;
+    system?: string;
+    tools?: Tool[];
+    /** Answers the questions whether a tool may run. A throw, or any other answer, denies. */
+    permissions?: (tool: string, input: unknown, context: ToolContext) => Permission | Promise<Permission>;
+    mode?: Mode;
+    /** The folder of the sessions' logs. Without it a session is only in memory. */
+    store?: string;
+    /** The most model calls of one turn. */
+    maxSteps?: number;
+    onToolError?: OnToolError;
+}
+/** A model, its instructions and its tools. Sessions start from it. */
+export declare class Agent {
+    #private;
+    /** @throws SarathiError if an option is wrong */
+    constructor(options: AgentOptions);
+    /** Starts a new session. */
+    session(): Promise<Session>;
+}
+// ---- errors.d.ts
+import type { Outcome } from "./events.js";
+/** An error of Sarathi. */
+export declare class SarathiError extends Error {
+    name: string;
+}
+/** The session is running a turn, and takes no second one. */
+export declare class SessionBusyError extends SarathiError {
+    name: string;
+}
+/** A turn ended without a reply. */
+export declare class TurnError extends SarathiError {
+    name: string;
+    /** How the turn ended. */
+    readonly outcome: Outcome;
+    constructor(message: string, outcome: Outcome);
+}
+/** Throw it in a tool to tell the model what went wrong: the model reads exactly this message. */
+export declare class ToolError extends Error {
+    name: string;
+}
+// ---- events.d.ts
+/** How a turn ended. */
+export type Outcome = "finished" | "ran_out" | "interrupted" | "refused" | "failed" | "unknown";
+/** Tokens of a model call. */
+export interface Usage {
+    input_tokens: number;
+    output_tokens: number;
+    cache_creation_input_tokens: number;
+    cache_read_input_tokens: number;
+}
+/** What a block of a message is. */
+export type BlockKind = {
+    type: "text" | "thinking" | "redacted_thinking" | "server_tool_result" | "compaction";
+} | {
+    type: "tool_use";
+    id: string;
+    name: string;
+    input: {
+        start: number;
+        end: number;
+    };
+} | {
+    type: "server_tool_use";
+    id: string;
+    name: string;
+} | {
+    type: "opaque";
+    block_type: string;
+};
+/** A message of the model, without its text: the ranges are places in the log. */
+export interface MessageView {
+    id: string;
+    model: string;
+    stop_reason: string | null;
+    stop_details: unknown;
+    usage: Usage;
+    blocks: {
+        kind: BlockKind;
+        range: {
+            start: number;
+            end: number;
+        };
+    }[];
+}
+/**
+ * What happens in a turn, in the words of the session's log. A later version can add types: ignore the ones you do
+ * not know.
+ */
+export type Event = {
+    type: "turn_started";
+    turn: string;
+} | {
+    type: "model_call";
+    seq: number;
+    provider: string;
+    model: string;
+} | {
+    type: "delta";
+    block: number;
+    kind: "text" | "thinking" | "input_json" | "unknown";
+    text: string;
+} | {
+    type: "assistant_message";
+    seq: number;
+    view: MessageView;
+} | {
+    type: "permission_asked";
+    call: string;
+    tool: string;
+    input: unknown;
+    subject?: string;
+} | {
+    type: "tool_started";
+    call: string;
+    tool: string;
+} | {
+    type: "tool_finished";
+    call: string;
+    is_error: boolean;
+    preview: string;
+} | {
+    type: "segment_started";
+    segment: number;
+    reason: "compaction" | "protocol_switch" | "fork" | "unknown";
+} | {
+    type: "usage";
+    seq: number;
+    usage: Usage;
+    cost_micros: number | null;
+} | {
+    type: "error";
+    kind: string;
+    detail: string;
+} | {
+    type: "done";
+    turn: string;
+    outcome: Outcome;
+};
+// ---- host.d.ts
+/** For the package that ships the native addon, not for its users. */
+export { type Addon, setAddon } from "./native.js";
+// ---- index.d.ts
+export { Agent, type AgentOptions, type Mode, type Permission } from "./agent.js";
+export { SarathiError, SessionBusyError, ToolError, TurnError } from "./errors.js";
+export type { BlockKind, Event, MessageView, Outcome, Usage } from "./events.js";
+export { anthropic, type HostedOptions, type Model, openai, type ScriptedReply, scriptedModel, } from "./models.js";
+export type { RunOptions, Session, Turn } from "./session.js";
+export { type OnToolError, type Tool, type ToolContext, type ToolOptions, tool } from "./tool.js";
+// ---- models.d.ts
+/** A model for an agent, made by `anthropic`, `openai` or `scriptedModel`. */
+export interface Model {
+    readonly provider: string;
+    readonly name: string;
+}
+/** Options of a model behind an API. */
+export interface HostedOptions {
+    /** The API key. Without it and without `baseUrl`, the provider's environment variable. */
+    apiKey?: string;
+    /** The most tokens of one answer; 8192 if not given. */
+    maxTokens?: number;
+    /** Another server that speaks the provider's protocol. The environment's key is not sent to it. */
+    baseUrl?: string;
+}
+/** A reply of a scripted model: a text, a content block, or a list of blocks, in Anthropic's form. */
+export type ScriptedReply = string | Record<string, unknown> | Record<string, unknown>[];
+/** A Claude model. The key is `apiKey` or the variable ANTHROPIC_API_KEY. */
+export declare function anthropic(name: string, options?: HostedOptions): Model;
+/** A model of OpenAI, or of a server with its protocol. The key is `apiKey` or the variable OPENAI_API_KEY. */
+export declare function openai(name: string, options?: HostedOptions): Model;
+/** A model for tests: it gives these replies in order, one for each call of the model. */
+export declare function scriptedModel(replies: ScriptedReply[]): Model;
+// ---- native.d.ts
+/** Answers one call of the native half, and never rejects. An input of `null` stops the call instead. */
+export type NativeFunction = (call: number, input: string | null) => Promise<string>;
+export interface SarathiTurn {
+    next(): Promise<string | null>;
+    answer(): Promise<string>;
+    end(): string | null;
+    interrupt(): void;
+    close(): void;
+}
+export interface SarathiSession {
+    id(): string;
+    run(text: string): SarathiTurn;
+    steer(text: string): void;
+    interrupt(): void;
+}
+export interface SarathiAgent {
+    start(tools: NativeFunction[], permissions?: NativeFunction): Promise<SarathiSession>;
+}
+/** The part of a host's addon that belongs to Sarathi. */
+export interface Addon {
+    SarathiAgent: new (options: string) => SarathiAgent;
+}
+/** For the package that ships the addon: gives the function that loads it, called when the first agent is made. */
+export declare function setAddon(loader: () => Addon): void;
+// ---- session.d.ts
+import type { Event, Outcome } from "./events.js";
+/** Options of a turn. */
+export interface RunOptions {
+    /** Interrupts the turn when it aborts. The turn still ends with its `done` event. */
+    signal?: AbortSignal;
+}
+/** A conversation with an agent, one turn at a time. */
+export declare class Session {
+    #private;
+    /** The session's id, which names its log. */
+    get id(): string;
+    /**
+     * Starts a turn and gives its events. Leaving the loop early interrupts the turn, and so does losing the iterator:
+     * read it to the end.
+     *
+     * @throws SessionBusyError while another turn runs
+     * @throws the signal's reason if it has aborted already
+     */
+    run(text: string, options?: RunOptions): Turn;
+    /**
+     * Runs a turn and gives the model's last text.
+     *
+     * @throws TurnError if the turn does not finish; its `outcome` says how it ended
+     */
+    ask(text: string, options?: RunOptions): Promise<string>;
+    /**
+     * Adds a message to the running turn. The model reads it at its next call.
+     *
+     * @throws SarathiError if no turn runs
+     */
+    steer(text: string): void;
+    /** Asks the running turn to stop, if there is one. */
+    interrupt(): void;
+}
+/** The events of a turn. */
+export declare class Turn implements AsyncIterableIterator<Event> {
+    #private;
+    /**
+     * How the turn ended, or `undefined` while it runs.
+     *
+     * @throws SarathiError, like `reply` and `unsent`, if the turn broke off with an error that `next` threw
+     */
+    get outcome(): Outcome | undefined;
+    /** The final text, or `undefined` while the turn runs or if it has none. */
+    get reply(): string | undefined;
+    /** The contents of the `steer` messages that the model did not see. */
+    get unsent(): unknown[];
+    /** The next event. Calls may overlap; they are answered in order. */
+    next(): Promise<IteratorResult<Event, undefined>>;
+    /** Interrupts the turn and ends the iterator. The session can run its next turn. */
+    return(): Promise<IteratorResult<Event, undefined>>;
+    [Symbol.asyncIterator](): this;
+}
+// ---- tool.d.ts
+/** What a tool's function gets besides its input. */
+export interface ToolContext {
+    /** Aborts when the turn no longer wants the result: on an interrupt, or when its reader goes away. */
+    signal: AbortSignal;
+}
+/** A tool's description and function. */
+export interface ToolOptions<Input> {
+    name: string;
+    description: string;
+    /** The JSON Schema of the input, an object. The model reads it; the input is checked only by `parse`. */
+    input: Record<string, unknown>;
+    /** Checks the input and gives it its type. The model reads what it throws. */
+    parse?: (input: unknown) => Input | Promise<Input>;
+    /** The tool changes nothing: it runs without a question, and beside other such tools. */
+    readOnly?: boolean;
+    /** The tool changes files: the mode `accept_edits` allows it. */
+    edits?: boolean;
+    /** The kind of evidence that a result is. */
+    evidence?: string;
+    /** The input field that permission rules look at. */
+    subject?: string;
+    /**
+     * Does the work. A string is the result as it is, `undefined` is an empty one, and any other value is its JSON.
+     * Throw a `ToolError` to choose what the model reads.
+     */
+    run: (input: Input, context: ToolContext) => unknown;
+}
+/** A tool for an agent, made by `tool`. */
+export interface Tool {
+    readonly name: string;
+}
+/** Hears of an error in a tool that was no `ToolError`. The model reads only its name and message. */
+export type OnToolError = (error: unknown, tool: string) => void;
+/**
+ * Makes a tool out of a function.
+ *
+ * @throws SarathiError if `run` is no function or `input` is not JSON
+ */
+export declare function tool<Input = Record<string, unknown>>(options: ToolOptions<Input>): Tool;
