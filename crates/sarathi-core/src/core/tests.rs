@@ -1741,6 +1741,20 @@ mod stop_check {
     }
 
     #[test]
+    fn a_blank_message_is_not_sent_to_the_model() {
+        for blank in ["", " \n"] {
+            let mut h = checking(Limits::default());
+            let a = h.answer(done());
+            let (turn, _) = check(&a).unwrap();
+            let a = say(&mut h, turn, more(blank));
+            assert_eq!(
+                sent(&a),
+                [RawJson::string("The work is not finished yet. Go on.")]
+            );
+        }
+    }
+
+    #[test]
     fn an_allowed_finish_ends_with_the_reply() {
         let mut h = checking(Limits::default());
         let a = h.answer(done());

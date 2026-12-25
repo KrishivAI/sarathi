@@ -132,7 +132,7 @@ impl<T: Toolbox> ToolboxTools<T> {
     /// of that kind for every criterion asking for it, fresh when no edit follows. Pass the returned [`SharedGate`]
     /// to the driver ([`crate::driver::DriverConfig::with_completion`]): a model that stops without a plan or
     /// without fresh evidence is told what is missing and goes on, up to [`crate::MAX_COMPLETION_REFUSALS`] times a
-    /// turn. The gate is memory only: a resumed session starts with no plan and the model is asked for one.
+    /// turn, a limit it shares with the stop hooks. The gate is memory only: a resumed session starts with no plan and the model is asked for one.
     ///
     /// # Errors
     /// [`PlanNameTaken`] when the host's toolbox already has a tool named [`PLAN_TOOL`].
@@ -327,6 +327,7 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
         })
     }
 
+    // A hook does not say which events it implements, so any hook counts.
     fn has_stop_hooks(&self) -> bool {
         !self.hooks.is_empty()
     }

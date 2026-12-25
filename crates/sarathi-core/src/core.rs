@@ -47,9 +47,9 @@ pub struct Limits {
     /// earlier ones ran (a denied call counts). Unknown and unreadable calls do not break a run of identical calls.
     pub repeat_limit: u32,
     /// The spend cap of a turn in micro-dollars, checked before every model call. An answer whose cost is not
-    /// known counts as zero, so the cap does not hold for a built-in caller without a [`crate::Price`]. The driver's compaction calls
-    /// count too ([`Core::charge`]): one inside a turn before the call it preceded, one before a turn from that
-    /// turn's second call on.
+    /// known counts as zero, so the cap does not hold for a built-in caller without a [`crate::Price`]. The
+    /// driver's compaction calls count too ([`Core::charge`]): one inside a turn before the call it preceded, one
+    /// before a turn from that turn's second call on.
     pub max_cost_micros: Option<u64>,
     /// How long an interrupted write tool is given to stop before it is abandoned.
     pub write_grace: Duration,
@@ -1218,7 +1218,8 @@ impl Core {
     }
 
     /// A refused finish: the model goes back to work with `text`, or the turn ends [`Outcome::RanOut`] when it was
-    /// sent back too often or may not make another call.
+    /// sent back too often or may not make another call. A blank `text` is replaced: providers refuse an empty
+    /// message, and it would stay in the log for every later request.
     fn send_back(&mut self, out: &mut Vec<Action>, text: &str, reply: Option<Box<str>>) {
         let Some(t) = self.turn.as_mut() else { return };
         t.refused += 1;
@@ -1227,6 +1228,11 @@ impl Core {
             return;
         }
         self.failures = 0;
+        let text = if text.trim().is_empty() {
+            "The work is not finished yet. Go on."
+        } else {
+            text
+        };
         self.append(
             out,
             vec![Record::UserMessage {

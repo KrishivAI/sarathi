@@ -294,24 +294,32 @@ async fn an_image_is_said_in_words_and_the_session_goes_on() {
 
 #[tokio::test]
 async fn a_priced_caller_reports_what_each_answer_costs() {
-    let (url, _) = serve(vec![completion(r#""Done.""#, &[], "stop")]).await;
+    let plain = completion(r#""Done.""#, &[], "stop");
+    let cached = plain.replace(
+        r#""prompt_tokens":9"#,
+        r#""prompt_tokens":9,"prompt_tokens_details":{"cached_tokens":4}"#,
+    );
+    assert_ne!(plain, cached);
+    let (url, _) = serve(vec![plain, cached]).await;
     let (mut d, _) = Driver::new(
         config(ModelProfile::native()),
         Shared::default(),
-        caller(&url).with_price(Price::new(2_000_000, 10_000_000)),
+        caller(&url).with_price(Price::new(2_000_000, 10_000_000).with_cached_input(1_000_000)),
         TestTools::default(),
         Host(None),
     )
     .await
     .unwrap();
     let mut costs = Vec::new();
-    d.run_turn(user("Go."), &mut |e| {
-        if let sarathi_protocol::Event::Usage { cost_micros, .. } = e {
-            costs.push(cost_micros);
-        }
-    })
-    .await
-    .unwrap();
-    // 9 input and 2 output tokens.
-    assert_eq!(costs, [Some(38)]);
+    for text in ["Go.", "Again."] {
+        d.run_turn(user(text), &mut |e| {
+            if let sarathi_protocol::Event::Usage { cost_micros, .. } = e {
+                costs.push(cost_micros);
+            }
+        })
+        .await
+        .unwrap();
+    }
+    // 9 input and 2 output tokens, then the same with 4 of the 9 read from the cache.
+    assert_eq!(costs, [Some(38), Some(34)]);
 }

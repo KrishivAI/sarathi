@@ -125,6 +125,9 @@ pub trait Hook: Send + Sync {
     }
 
     /// When the model tries to end the run.
+    ///
+    /// A session with any hook asks this one too, so the turn is still running while it is asked: an interrupt at
+    /// that moment ends the turn as interrupted, and a message sent then keeps the turn going.
     fn stop<'a>(&'a self, event: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
         let _ = event;
         Box::pin(std::future::ready(StopAction::Allow))
