@@ -5,18 +5,22 @@ Only the repository owner releases. An upload to crates.io can't be undone: a ve
 ## What is released
 
 The crates with `publish = true`, all at the workspace version. `scripts/release.py` reads the order from the manifests;
-for 0.1.1 it is:
+from 0.1.2 it is:
 
 1. `sarathi-protocol`
 2. `sarathi-log`, `sarathi-provider`, `sarathi-tools`
 3. `sarathi-context`
 4. `sarathi-core`
 5. `sarathi`, `sarathi-eval`
+6. `sarathi-binding`
+7. `sarathi-node`, `sarathi-py`
 
-The other workspace crates, such as `sarathi-mcp`, `sarathi-skills` and the language bindings, are not part of 0.1.1.
+`sarathi-binding`, `sarathi-node` and `sarathi-py`, the language bindings, are new in 0.1.2 and experimental: their
+READMEs say so. They are Rust crates for hosts that ship their own addon or wheel; nothing goes to npm or PyPI. The
+other workspace crates, such as `sarathi-mcp` and `sarathi-skills`, are not released.
 
 `sarathi-protocol` and `sarathi-provider` 0.1.0 were uploaded on 2026-12-25 from the commit tagged `v0.1.0`. A version
-comes from one commit, so the first release of all eight crates is 0.1.1.
+comes from one commit, so the first release of the eight library crates is 0.1.1.
 
 ## Checklist
 
@@ -51,17 +55,25 @@ if one of them was made from another commit.
 
 0.1.1 is uploaded by hand. Later versions come from the workflow `.github/workflows/release.yml`, which a `v*` tag
 starts and which uses crates.io Trusted Publishing instead of a token. It uploads only `sarathi-protocol` and
-`sarathi-provider` so far; it must cover all eight crates before the tag `v0.1.2`. Trusted Publishing can't create a
-crate, so the first upload of each new crate is always by hand, with a token.
+`sarathi-provider` so far; it must cover the eight library crates before the tag `v0.1.2`.
+
+Trusted Publishing can't create a crate, so the first upload of a new crate is always by hand, with a token. For 0.1.2
+that is the three language bindings: after the workflow has uploaded the other eight, run the command above with `0.1.2`
+from the tagged commit. It skips what is already there. Then add the three to the workflow and to the trusted publishers
+on crates.io.
 
 ### 4. After
 
-In this order, because the tag starts the release workflow:
+This is the order for 0.1.1, which is uploaded before it is tagged, because the tag starts the release workflow. For
+0.1.2 the tag comes first: do the first two items of this list for the eight crates that are already on crates.io, tag
+the release commit as `v0.1.2`, let the workflow upload the eight, and then upload the three bindings by hand as step 3
+says. Revoke the token after that upload.
 
 - [ ] The GitHub environment `release` exists, with a required reviewer, and allows only `v*` tags. Without it, GitHub
       creates one with no reviewer.
-- [ ] On crates.io, all eight crates have this repository, the workflow `release.yml` and the environment `release` as
-      a trusted publisher. The workflow logs in before it looks at what is uploaded, so it fails without this.
+- [ ] On crates.io, all the uploaded crates have this repository, the workflow `release.yml` and the environment
+      `release` as a trusted publisher. The workflow logs in before it looks at what is uploaded, so it fails without
+      this.
 - [ ] Tag exactly the uploaded commit, `<commit>`: `git tag -s v0.1.1 <commit> -m "Sarathi 0.1.1"`, then
       `git push origin v0.1.1`. For 0.1.1 the workflow uploads nothing: it finds both of its crates there and skips
       them. It fails if they were made from another commit.

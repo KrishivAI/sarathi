@@ -24,3 +24,7 @@ pub use crate::event::event_json;
 pub use crate::models::{Caller, Model, ModelError, Provider};
 pub use crate::session::{NoTurn, Refused, Session, SessionConfig, StartError};
 pub use crate::turn::{Next, Turn, TurnError};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

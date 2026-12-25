@@ -1,12 +1,20 @@
 # Changelog
 
 Notable changes to the Sarathi crates. The eight library crates (`sarathi-protocol`, `sarathi-log`,
-`sarathi-provider`, `sarathi-tools`, `sarathi-context`, `sarathi-core`, the facade `sarathi` and `sarathi-eval`) share
-one version.
+`sarathi-provider`, `sarathi-tools`, `sarathi-context`, `sarathi-core`, the facade `sarathi` and `sarathi-eval`) and, from
+0.1.2, the experimental language bindings (`sarathi-binding`, `sarathi-node`, `sarathi-py`) share one version.
 The other workspace crates are not part of a release.
 
 Before 1.0 a minor version (0.x) may change the public API; a patch version does not. The on-disk session log has its
 own format version: a release reads its own format and the one before it.
+
+## 0.1.2 (unreleased)
+
+### `sarathi-binding`, `sarathi-node`, `sarathi-py`
+
+- New, and experimental: any release may change them. `sarathi-py` puts the Python module `sarathi` into a host's
+  extension, `sarathi-node` puts the Node half into a host's addon and carries its TypeScript sources, and
+  `sarathi-binding` is what the two share.
 
 ## 0.1.1 (2026-12-28)
 

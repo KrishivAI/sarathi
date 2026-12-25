@@ -98,7 +98,9 @@ def tool(
     """Makes a function a tool: `@tool` or `@tool(read_only=True)`.
 
     The arguments' schema comes from the type hints and the description from the docstring's first paragraph. A tool
-    that is neither `read_only` nor `edits` needs approval for every call.
+    that is not `read_only` changes things. In the mode `default` each of its calls needs the approval of the agent's
+    `permissions` callback, and is refused without one; `accept_edits` allows the tools that `edits`, `plan` none of
+    them and `bypass` all.
     """
 
 @overload

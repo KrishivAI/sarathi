@@ -181,6 +181,20 @@ test("an aborted signal starts nothing", async () => {
   expect(await chat.ask("a")).toBe("one");
 });
 
+test.each([
+  ["null", null],
+  ["a controller", new AbortController()],
+  ["half a signal", { throwIfAborted() {} }],
+])("a signal that is none starts nothing: %s", async (_, value) => {
+  const chat = await session(["one"]);
+  const signal = value as unknown as AbortSignal;
+  const wrong = new TypeError("`signal` is not an AbortSignal");
+  expect(() => chat.run("a", { signal })).toThrow(wrong);
+  expect(() => chat.finish({ signal })).toThrow(wrong);
+  await expect(chat.ask("a", { signal })).rejects.toThrow(wrong);
+  expect(await chat.ask("a")).toBe("one");
+});
+
 test("ask is interrupted by its signal", async () => {
   const { wait, started } = endless();
   const chat = await session([call("wait")], { tools: [wait] });

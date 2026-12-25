@@ -15,3 +15,11 @@ test("the first agent loads the addon, once", () => {
   new Agent({ model });
   expect(load).toHaveBeenCalledOnce();
 });
+
+test("without a host the first agent says what is missing", async () => {
+  vi.resetModules();
+  const fresh = await import("../src/index.js");
+  expect(() => new fresh.Agent({ model: fresh.scriptedModel([]) })).toThrow(
+    "its host did not call `setAddon`",
+  );
+});

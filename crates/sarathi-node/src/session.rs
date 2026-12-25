@@ -300,14 +300,13 @@ mod tests {
 
     /// Goes on with the session once the log's last owner has let go of it.
     async fn resumed(agent: &Agent, id: &str) -> Session {
-        let mut tries = 0;
+        let start = std::time::Instant::now();
         loop {
             let tool = Fake::new(|_| Some(json!({"ok": "3 rows"}).to_string()));
             match agent.start(vec![tool], Some(allow()), Some(id)).await {
                 Ok(session) => return session,
                 Err(e) => {
-                    tries += 1;
-                    assert!(tries < 200, "{}", e.json());
+                    assert!(start.elapsed().as_secs() < 30, "{}", e.json());
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
             }

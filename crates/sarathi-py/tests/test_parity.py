@@ -40,9 +40,10 @@ def write() -> str:
 
 
 def same(value):
-    """The value without the fields that differ by run."""
+    """The value without the fields that differ by run. A tool's input is the script's own: nothing in it differs."""
     if isinstance(value, dict):
-        return {name: same(field) for name, field in value.items() if name not in PARITY["differ"]}
+        kept = {name: field for name, field in value.items() if name not in PARITY["differ"]}
+        return {name: field if name == "input" else same(field) for name, field in kept.items()}
     if isinstance(value, str) and value.startswith("{"):
         return json.loads(value)  # The languages differ in the spaces.
     return [same(item) for item in value] if isinstance(value, list) else value
