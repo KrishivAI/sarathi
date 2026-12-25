@@ -10,8 +10,8 @@ use std::time::Duration;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use sarathi::agent::TurnEnd;
-use sarathi::protocol::{Event, Outcome, SessionId};
-use sarathi::tools::Mode;
+use sarathi::protocol::{Event, SessionId};
+use sarathi_binding::rules::{self, Reply, outcome_name};
 use sarathi_binding::{Approver, Next, Refused, SessionConfig, event_json};
 
 use crate::async_turn::{AsyncTurn, running_loop};
@@ -56,26 +56,10 @@ impl Agent {
                 model.get_type().name()?
             )));
         };
-        let mode = match mode {
-            "default" => Mode::Default,
-            "accept_edits" => Mode::AcceptEdits,
-            "plan" => Mode::Plan,
-            "bypass" => Mode::Bypass,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "mode {other:?} is not one of default, accept_edits, plan, bypass"
-                )));
-            }
-        };
+        let mode = rules::mode(mode).map_err(PyValueError::new_err)?;
         let tools = AnyTool::list(&tools)?;
-        for (at, tool) in tools.iter().enumerate() {
-            if tools[..at].iter().any(|t| t.name() == tool.name()) {
-                return Err(PyValueError::new_err(format!(
-                    "two tools are named `{}`",
-                    tool.name()
-                )));
-            }
-        }
+        let names: Vec<_> = tools.iter().map(AnyTool::name).collect();
+        rules::distinct(&names).map_err(PyValueError::new_err)?;
         let permissions = permissions.as_ref().map(permit::callable).transpose()?;
         Ok(Self {
             config: SessionConfig {
@@ -185,24 +169,21 @@ impl Session {
     /// Runs a turn and returns its reply. Raises `TurnError` if the turn does not finish.
     fn ask(&self, py: Python<'_>, text: &str) -> PyResult<String> {
         let turn = self.run(py, text)?;
-        let mut detail = None;
+        let mut reply = Reply::default();
         while let Some(event) = turn.next(py)? {
-            if let Event::Error { detail: said, .. } = event {
-                detail = Some(said);
-            }
+            reply.event(event);
         }
         let end = turn
             .0
             .end()?
             .ok_or_else(|| SarathiError::new_err("the turn has no end"))?;
-        if end.outcome == Outcome::Finished {
-            return Ok(end.reply.map(String::from).unwrap_or_default());
-        }
-        let outcome = name(end.outcome)?;
-        let detail = detail.map(|d| format!(": {d}")).unwrap_or_default();
-        let error = TurnError::new_err(format!("the turn ended as {outcome}{detail}"));
-        error.value(py).setattr("outcome", outcome)?;
-        Err(error)
+        reply.end(end.outcome, end.reply).map_err(|e| {
+            let error = TurnError::new_err(e.to_string());
+            match error.value(py).setattr("outcome", e.outcome) {
+                Ok(()) => error,
+                Err(failed) => failed,
+            }
+        })
     }
 
     /// Adds a message to the running turn.
@@ -271,7 +252,7 @@ impl Held {
     }
 
     pub(crate) fn outcome(&self) -> PyResult<Option<String>> {
-        self.end()?.map(|end| name(end.outcome)).transpose()
+        Ok(self.end()?.map(|end| outcome_name(end.outcome)))
     }
 
     pub(crate) fn reply(&self) -> PyResult<Option<String>> {
@@ -368,10 +349,4 @@ impl Turn {
         }
         raised.map_or(Ok(None), Err)
     }
-}
-
-/// The outcome's name, as events give it.
-fn name(outcome: Outcome) -> PyResult<String> {
-    let value = serde_json::to_value(outcome).map_err(|e| SarathiError::new_err(e.to_string()))?;
-    Ok(value.as_str().unwrap_or("unknown").to_owned())
 }

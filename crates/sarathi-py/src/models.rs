@@ -3,12 +3,10 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use sarathi_binding::rules::MAX_TOKENS;
 use sarathi_binding::{ModelError, Provider};
 
 use crate::tool::to_value;
-
-/// The answer's token limit unless the caller gives one.
-const MAX_TOKENS: u32 = 8192;
 
 /// The base of the model classes.
 #[pyclass(frozen, subclass, module = "sarathi")]

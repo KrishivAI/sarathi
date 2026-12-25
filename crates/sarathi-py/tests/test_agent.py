@@ -238,6 +238,15 @@ def test_one_turn_at_a_time_and_steer():
     assert turn.outcome == "finished"
 
 
+def test_steering_an_abandoned_turn_is_an_error():
+    session = agent(["one", "two"]).session()
+    for _ in session.run("go"):
+        break
+    with pytest.raises(sarathi.SarathiError):
+        session.steer("lost")
+    assert session.ask("again") in {"one", "two"}
+
+
 def test_a_tool_cannot_run_its_own_session():
     raised = []
 
