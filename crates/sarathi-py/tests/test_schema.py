@@ -124,6 +124,11 @@ def test_wrong_options():
         sarathi.tool(f, read_only=True, edits=True)
     with pytest.raises(sarathi.SchemaError, match="subject `b`"):
         sarathi.tool(f, subject="b")
+    given = {"type": "object", "properties": {"a": {"type": "integer"}}}
+    with pytest.raises(sarathi.SchemaError, match="subject `b`"):
+        sarathi.tool(f, schema=given, subject="b")
+    sarathi.tool(f, schema=given, subject="a")
+    sarathi.tool(f, schema={"$ref": "#/$defs/a"}, subject="b")
     with pytest.raises(sarathi.SchemaError, match="name"):
         sarathi.tool(lambda: 1, description="L.")
     with pytest.raises(sarathi.SchemaError, match="must be a function"):

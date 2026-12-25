@@ -94,7 +94,8 @@ for event in session.run("How many orders do we have?"):
 - **The waiting thread.** `run` waits with the GIL released and wakes regularly to check for signals. Ctrl-C interrupts
   the turn, waits for it to end in the log, then raises `KeyboardInterrupt`.
 - **Permissions.** `read_only=True`, `edits=True` and `evidence="..."` map to `ToolSpec`. `subject="path"` names the
-  argument that permission rules match on; it is read from the JSON in Rust, without calling Python. A tool with no
+  argument that permission rules match on; it is read from the JSON in Rust, without calling Python, and must be one of
+  the schema's `properties` if the schema has them, also with `schema=`. A tool with no
   flag needs approval, so with no `permissions` callback it is refused. The documentation says so next to the first
   example.
 - **Host tools.** An opaque `HostTool` class wraps an `Arc<dyn Tool>`, so a host's Rust tools go in the same `tools=`

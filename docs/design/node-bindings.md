@@ -121,7 +121,8 @@ measured number is the first estimate.
   settles or answers late, the permission callback, resume, and a child process that must exit by itself in each case
   of [Exit](#exit).
 - Parity: one JSON file of scripted turns with the expected events and tool results, run by the Python and
-  the Node tests. Fields that differ by run (ids, times) are left out of the comparison.
+  the Node tests. Fields that differ by run (ids, times) are left out of the comparison, but not in a
+  tool's input.
 - `tsc --noEmit`, a lint, and a check that the public declarations did not change unnoticed. No test calls a live model.
 
 ## Order of work
