@@ -44,6 +44,7 @@ export class Session {
    * Goes on with the turn that was cut short, and gives its events like `run`.
    *
    * @throws SarathiError if no turn is unfinished
+   * @throws SessionBusyError while another turn runs
    * @throws the signal's reason if it has aborted already
    */
   finish(options: RunOptions = {}): Turn {

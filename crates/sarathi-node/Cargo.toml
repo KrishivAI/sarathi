@@ -29,7 +29,7 @@ napi-build = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 # The workspace's table, except that `unsafe_code` is `deny`: the code `#[napi]` makes has `allow(unsafe_code)`, which
 # `forbid` refuses. The crate's own code has no `unsafe` and no exception.

@@ -24,7 +24,7 @@ static CALLS: AtomicU32 = AtomicU32::new(0);
 
 /// How long a call without an answer waits for the turn to be stopped. The end of an event loop drops its calls and
 /// its sessions in any order, a moment apart. Without the wait a turn would ask the model again in between.
-const LAST: Duration = Duration::from_secs(1);
+const LAST: Duration = Duration::from_secs(5);
 
 /// Calls `callback` with `input` and waits for the answer. When `stop` fires the call is asked to stop and still
 /// waited for; when the future is dropped it is asked to stop and forgotten.
@@ -83,7 +83,7 @@ impl Drop for Open<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use tokio::time::Instant;
 
     use super::*;
     use crate::fake::Fake;
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(fake.seen(), ["a"]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_call_that_lost_its_function_ends_without_a_stop_too() {
         let fake = Fake::new(|_| None);
         let stop = StopSignal::new();

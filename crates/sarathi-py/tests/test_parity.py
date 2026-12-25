@@ -48,8 +48,14 @@ def same(value):
     return [same(item) for item in value] if isinstance(value, list) else value
 
 
+def test_there_are_scripts():
+    assert PARITY["scripts"]
+
+
 @pytest.mark.parametrize("script", PARITY["scripts"], ids=lambda script: script["name"])
 def test_parity(script):
+    assert set(script) <= {"name", "mode", "max_steps", "permission", "replies", "turns"}
+    assert script["turns"]
     options = {"mode": script["mode"], "max_steps": script.get("max_steps")}
     if answer := script.get("permission"):
         options["permissions"] = lambda *_: answer

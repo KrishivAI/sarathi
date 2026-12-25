@@ -63,17 +63,23 @@ function same(value: unknown): unknown {
   return Object.fromEntries(fields.map(([name, field]) => [name, same(field)]));
 }
 
+test("there are scripts", () => {
+  expect(parity.scripts).not.toHaveLength(0);
+});
+
 test.each(parity.scripts)("parity: $name", async (script) => {
-  const { mode, permission, max_steps: maxSteps } = script;
+  const { name: _, mode, permission, max_steps: maxSteps, replies, turns: expected, ...unknown } = script;
+  expect(unknown).toEqual({});
+  expect(expected).not.toHaveLength(0);
   const options: Partial<AgentOptions> = { system: "Test.", tools, mode };
   if (maxSteps !== undefined) options.maxSteps = maxSteps;
   if (permission) options.permissions = () => permission;
-  const running = await session(script.replies, options);
+  const running = await session(replies, options);
   const turns = [];
-  for (const { prompt } of script.turns) {
+  for (const { prompt } of expected) {
     const turn = running.run(prompt);
     const events = (await collect(turn)).map(same);
     turns.push({ prompt, reply: turn.reply ?? null, events });
   }
-  expect(turns).toEqual(script.turns);
+  expect(turns).toEqual(expected);
 });
