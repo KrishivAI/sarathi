@@ -8,13 +8,16 @@ Sarathi for Python: the extension module `sarathi`. Design: `docs/design/python-
 - `register(parent)` puts the same module in a host extension.
 
 ## Files
-- `src/lib.rs` the module and `register`. `src/agent.rs` `Agent`, `Session`, `Turn`. `src/tool.rs` `tool`, `Tool`, the
-  call into Python. `src/infer.rs` description and schema from a function. `src/models.rs` the model classes.
+- `src/lib.rs` the module and `register`. `src/agent.rs` `Agent`, `Session`, `Turn`. `src/async_turn.rs` `AsyncTurn`.
+  `src/call.rs` calls of Python functions, plain and `async`, their context and their cancellation; `src/call.py` the
+  threads they run on. `src/tool.rs` `tool`, `Tool`. `src/permit.rs` the permission callback. `src/infer.rs`
+  description and schema from a function. `src/models.rs` the model classes.
   `src/runtime.rs` the one tokio runtime. `src/errors.rs` the exceptions.
 
 ## Rules
 - Never wait with the interpreter attached: `py.detach` around every wait, and look for signals between waits.
 - Never hold a Rust lock while Python code runs. Dropping a `Py` can run Python code.
+- An event is taken from the turn only in the step that returns it, so a cancelled `await` loses none.
 - A tool's failure is a result the model reads, never an exception out of the turn.
 - A key never reaches a `repr`, an exception or a log.
 

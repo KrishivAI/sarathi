@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sarathi::agent::TurnEnd;
 use sarathi::protocol::{Event, Op};
+use sarathi::tools::StopSignal;
 use tokio::sync::Notify;
 
 /// The turn did not run, or could not be recorded. (A turn that ran and failed has an end with its outcome.)
@@ -47,6 +48,8 @@ pub struct Turn {
     state: Mutex<State>,
     ready: Condvar,
     notify: Notify,
+    /// Fires at an interrupt and at the end.
+    stop: StopSignal,
 }
 
 impl Turn {
@@ -64,10 +67,28 @@ impl Turn {
     /// The next event or the end. Dropping the future loses nothing.
     pub async fn next(&self) -> Next {
         loop {
-            let notified = self.notify.notified();
-            let next = take(&mut self.lock());
+            self.ready().await;
+            let next = self.try_next();
             if next != Next::Waiting {
                 return next;
+            }
+        }
+    }
+
+    /// The next event or the end, if it is there.
+    pub fn try_next(&self) -> Next {
+        take(&mut self.lock())
+    }
+
+    /// Waits until [`try_next`](Self::try_next) has something to give. One task at a time may wait.
+    pub async fn ready(&self) {
+        loop {
+            let notified = self.notify.notified();
+            {
+                let state = self.lock();
+                if !state.events.is_empty() || state.end.is_some() {
+                    return;
+                }
             }
             // A `notify_one` between the look and this wait is kept as a permit.
             notified.await;
@@ -109,6 +130,8 @@ impl Turn {
             state.events.clear();
         }
         send();
+        drop(state);
+        self.stop.fire();
     }
 
     /// Marks the turn open and sends what was asked of it before: the steers, and an interrupt.
@@ -137,11 +160,26 @@ impl Turn {
         true
     }
 
+    /// Calls `send` unless the turn has ended or was interrupted.
+    pub(crate) fn while_wanted(&self, send: impl FnOnce()) {
+        let state = self.lock();
+        if state.end.is_none() && !state.interrupted {
+            send();
+        }
+    }
+
+    /// Fires when the turn is interrupted or ends.
+    pub(crate) fn stop(&self) -> &StopSignal {
+        &self.stop
+    }
+
     pub(crate) fn abandoned(&self) -> bool {
         self.lock().abandoned
     }
 
     fn finish(&self, end: Result<TurnEnd, TurnError>) {
+        // First, so that whoever sees that the next turn may start also sees this one stopped.
+        self.stop.fire();
         self.lock().end.get_or_insert(end);
         self.wake();
     }

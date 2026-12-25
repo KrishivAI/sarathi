@@ -20,21 +20,19 @@ pub(crate) fn description(function: &Bound<'_, PyAny>) -> PyResult<Option<String
     Ok(line.filter(|l| !l.is_empty()))
 }
 
-/// Refuses functions whose call does not give the result.
-pub(crate) fn refuse_async(function: &Bound<'_, PyAny>, name: &str) -> PyResult<()> {
+/// Whether a call of `function` gives a coroutine; `None` for generators, whose call does not give the result.
+pub(crate) fn is_async(function: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
     let inspect = function.py().import("inspect")?;
-    for test in [
-        "iscoroutinefunction",
-        "isasyncgenfunction",
-        "isgeneratorfunction",
-    ] {
-        if inspect.call_method1(test, (function,))?.is_truthy()? {
-            return Err(SchemaError::new_err(format!(
-                "tool `{name}`: async and generator functions are not supported yet"
-            )));
-        }
+    // An object with `async def __call__` is not a coroutine function itself.
+    let method = function.get_type().getattr("__call__")?;
+    let any = |test: &str| -> PyResult<bool> {
+        Ok(inspect.call_method1(test, (function,))?.is_truthy()?
+            || inspect.call_method1(test, (&method,))?.is_truthy()?)
+    };
+    if any("isgeneratorfunction")? || any("isasyncgenfunction")? {
+        return Ok(None);
     }
-    Ok(())
+    any("iscoroutinefunction").map(Some)
 }
 
 /// The parameters of `function`, from its signature and type hints.
