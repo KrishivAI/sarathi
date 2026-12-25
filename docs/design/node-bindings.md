@@ -39,8 +39,9 @@ for await (const event of session.run("How many orders do we have?", { signal })
 ```
 
 - `await session.ask(text)` gives the final text, or rejects with `TurnError`, whose `outcome` says how the turn ended.
-- `session.steer(text)`, `session.interrupt()`, `session.unfinished`, `session.finish()` and `agent.resume(id)` mean
-  what they mean in Python. A second `run` while a turn runs throws `SessionBusyError`.
+- `session.steer(text)` and `session.interrupt()` mean what they mean in Python, and so will `session.unfinished`,
+  `session.finish()` and `agent.resume(id)`, which come with step 3. A second `run` while a turn runs throws
+  `SessionBusyError`.
 - Names are camelCase; event objects keep the field names of the log, so an event reads the same in every language.
 - There is no schema inference: TypeScript types are gone at run time. `input` is a JSON Schema object and `parse` any
   function, so Zod works without being a dependency and without our reading its internals.
@@ -80,12 +81,14 @@ for await (const event of session.run("How many orders do we have?", { signal })
   error result with the error's name and message, cut to the same length as in Python. The stack goes to an optional
   `onToolError` callback of the agent, not to the model.
 - Text with a lone surrogate has U+FFFD in its place, also inside JSON.
-- `signal` in the tool's second argument aborts when the turn is interrupted. As for every tool, a read-only call is
-  dropped at once and a writing call gets the core's grace period; an answer that comes later is ignored.
+- `signal` in the tool's second argument aborts when the turn is interrupted, or abandoned because its reader went away.
+  As for every tool, a read-only call is dropped at once and a writing call gets the core's grace period; an answer that
+  comes later is ignored.
 - A tool that computes without awaiting blocks the event loop, and then no interrupt is delivered. This is Node's rule,
   and the documentation says so; there is no `cancelled()` poll, because the signal could not change while the tool
   holds the loop.
-- A permission callback that throws, or answers with anything else, denies the call. An interrupt ends the question.
+- A permission callback that throws, or answers with anything else, denies the call. An interrupt ends the question,
+  also when the callback never settles.
 - Integers above 2^53 lose digits in `JSON.parse`. The input a tool gets has that limit; the log keeps the exact text.
 
 ## Errors and panics
@@ -100,11 +103,11 @@ for await (const event of session.run("How many orders do we have?", { signal })
   does, so a turn that is being read is not cut off.
 - A turn nobody reads does not hold the process. If the process ends first, the stored session is unfinished and can be
   resumed.
-- In a worker thread a session belongs to the worker, and its turns are abandoned when the worker ends. Its open tool
-  calls lose their function a moment before that, so a call that lost its function waits up to a second for the
-  turn's stop before it is an error result. The second is a bound, not a guarantee: if the worker takes longer to
-  drop the session, the turn can still ask the model once more. A call can also lose its function in a session that
-  goes on (nothing can settle its promise any more), so the loss alone does not end the turn.
+- Worker threads come with step 3. A session belongs to its worker, and its turns are abandoned when the worker ends.
+  Its open tool calls lose their function a moment before that, so a call that lost its function will wait up to a
+  second for the turn's stop before it is an error result. The second is a bound, not a guarantee: if the worker takes
+  longer to drop the session, the turn can still ask the model once more. A call can also lose its function in a session
+  that goes on (nothing can settle its promise any more), so the loss alone does not end the turn.
 
 ## Size
 The addon is measured with and without Sarathi in the host's release profile, compressed as npm ships it, for each
