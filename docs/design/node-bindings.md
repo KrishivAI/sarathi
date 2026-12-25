@@ -40,7 +40,7 @@ for await (const event of session.run("How many orders do we have?", { signal })
 
 - `await session.ask(text)` gives the final text, or rejects with `TurnError`, whose `outcome` says how the turn ended.
 - `session.steer(text)`, `session.interrupt()`, `session.unfinished`, `session.finish()` and `agent.resume(id)` mean
-  what they mean in Python, but an id that is none rejects with `SarathiError` (`ValueError` there). A second `run`
+  what they mean in Python, but a malformed id rejects with `SarathiError` (`ValueError` there). A second `run`
   while a turn runs throws `SessionBusyError`.
 - Names are camelCase; event objects keep the field names of the log, so an event reads the same in every language.
 - There is no schema inference: TypeScript types are gone at run time. `input` is a JSON Schema object and `parse` any

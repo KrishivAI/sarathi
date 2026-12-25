@@ -56,11 +56,16 @@ def test_there_are_scripts():
 def test_parity(script):
     assert set(script) <= {"name", "mode", "max_steps", "permission", "replies", "turns"}
     assert script["turns"]
-    options = {"mode": script["mode"], "max_steps": script.get("max_steps")}
-    if answer := script.get("permission"):
-        options["permissions"] = lambda *_: answer
-    model = sarathi.ScriptedModel(script["replies"])
-    session = sarathi.Agent(model=model, system="Test.", tools=[add, fail, record, write], **options).session()
+    answer = script.get("permission")
+    agent = sarathi.Agent(
+        model=sarathi.ScriptedModel(script["replies"]),
+        system="Test.",
+        tools=[add, fail, record, write],
+        mode=script["mode"],
+        max_steps=script.get("max_steps"),
+        permissions=(lambda *_: answer) if answer else None,
+    )
+    session = agent.session()
     for expected in script["turns"]:
         turn = session.run(expected["prompt"])
         events = [same(event) for event in turn]
