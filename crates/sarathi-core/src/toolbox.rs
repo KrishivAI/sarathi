@@ -16,11 +16,15 @@
 //! keeps the model's input; the rewritten input that ran is not recorded. An interrupt reaches the tool as the
 //! [`StopSignal`] of [`Toolbox::call`]; a tool that ignores it runs until the driver's grace period ends and is
 //! then dropped.
+//!
+//! When the model finishes, the stop hooks are asked ([`Tools::check_stop`]), after the host's
+//! [`crate::Completion`]; a turn resumed at its last answer asks them again. An interrupt drops a stop hook that is
+//! still running.
 
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 
 use sarathi_protocol::{CallId, RawJson, ToolOutput};
-use sarathi_tools::{CallContext, Hooks, Policy, ToolSpec, Toolbox, Verdict};
+use sarathi_tools::{CallContext, Hooks, Policy, StopAction, ToolSpec, Toolbox, Verdict};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -321,5 +325,13 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
                 is_error,
             }
         })
+    }
+
+    fn has_stop_hooks(&self) -> bool {
+        !self.hooks.is_empty()
+    }
+
+    fn check_stop(&self, reply: String) -> BoxFuture<'_, StopAction> {
+        Box::pin(async move { self.hooks.run_stop(&reply).await })
     }
 }

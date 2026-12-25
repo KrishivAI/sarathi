@@ -148,6 +148,11 @@ impl Hooks {
         self.hooks.push(hook);
     }
 
+    /// Whether there are no hooks.
+    pub fn is_empty(&self) -> bool {
+        self.hooks.is_empty()
+    }
+
     /// Runs the pre-tool hooks. The first block ends the chain; a rewrite changes the input the next hook sees.
     /// Returns the (possibly rewritten) input, or the block's reason.
     pub async fn run_pre(&self, call: &CallId, tool: &str, input: &Value) -> Result<Value, String> {

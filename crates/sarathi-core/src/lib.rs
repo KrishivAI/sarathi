@@ -18,6 +18,7 @@ pub mod driver;
 pub mod gate;
 #[cfg(feature = "openai")]
 pub mod openai;
+mod price;
 mod profile;
 mod step;
 pub mod toolbox;
@@ -25,8 +26,9 @@ pub mod toolbox;
 pub use crate::core::{
     Action, Answer, Approval, AskedCall, CUT_SHORT, Completion, Core, CoreConfig, Durability,
     Input, Limits, MAX_COMPLETION_REFUSALS, MAX_STEPS_CEILING, OpenTurn, Phase, Recipe, Record,
-    ResumeAt, Running, TurnEnd, Verdict,
+    ResumeAt, Running, StopAction, TurnEnd, Verdict,
 };
+pub use crate::price::Price;
 pub use crate::profile::{
     DONE_TOOL, Effect, ModelProfile, StepProtocol, ToolDef, protocol_text, step_schema,
 };

@@ -165,7 +165,8 @@ impl<C, T, S, P> AgentBuilder<C, T, S, P> {
         self
     }
 
-    /// Adds a hook. Hooks run in the order they were added.
+    /// Adds a hook. Hooks run in the order they were added. A stop hook can send the model back to work when it wants
+    /// to end the run.
     pub fn hook(mut self, hook: Arc<dyn Hook>) -> Self {
         self.settings.hooks.add(hook);
         self

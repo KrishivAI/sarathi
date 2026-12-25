@@ -28,6 +28,7 @@ use sarathi_provider::{
 use serde_json::value::RawValue;
 
 use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
+use crate::price::Price;
 use crate::profile::ToolDef;
 
 /// The protocol's name in the session prefix.
@@ -45,6 +46,7 @@ pub struct AnthropicCaller {
     chain: Chain,
     params: RawJson,
     betas: Vec<String>,
+    price: Option<Price>,
 }
 
 impl AnthropicCaller {
@@ -67,6 +69,7 @@ impl AnthropicCaller {
             chain,
             params: params_value(&model, max_tokens, None, false),
             betas: Vec::new(),
+            price: None,
         })
     }
 
@@ -106,6 +109,15 @@ impl AnthropicCaller {
     #[must_use]
     pub fn with_betas(mut self, betas: Vec<String>) -> Self {
         self.betas = betas;
+        self
+    }
+
+    /// The same caller reporting what each answer costs at `price`. Without it no answer has a cost, and
+    /// [`crate::Limits::max_cost_micros`] never ends a turn. An answer read back from the log has none either: it was
+    /// paid for before the restart.
+    #[must_use]
+    pub fn with_price(mut self, price: Price) -> Self {
+        self.price = Some(price);
         self
     }
 }
@@ -150,7 +162,7 @@ impl ModelCaller for AnthropicCaller {
                 .run(|slot, _| async move { slot.client.messages(request).await })
                 .await
             {
-                Ok(answered) => received(answered.value),
+                Ok(answered) => Ok(received(answered.value)?.priced(self.price)),
                 Err(failed) => Err(chain_failure(failed)),
             }
         })

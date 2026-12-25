@@ -226,6 +226,7 @@ pub(super) fn start<C: ModelCaller, T: Tools>(
     core_config.next_seq = log.next_seq();
     core_config.allowed_always = allowed_always(log, tools);
     core_config.completion = config.completion.clone();
+    core_config.stop_check = tools.has_stop_hooks();
 
     let resume = log.resume();
     if !resume.in_turn {

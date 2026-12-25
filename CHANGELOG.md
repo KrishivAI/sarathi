@@ -8,6 +8,20 @@ The other workspace crates are not part of a release.
 Before 1.0 a minor version (0.x) may change the public API; a patch version does not. The on-disk session log has its
 own format version: a release reads its own format and the one before it.
 
+## 0.1.1 (unreleased)
+
+### `sarathi-core`
+
+- A hook's `stop` is now called: when the model finishes, a stop hook can send it back to work with a message. It is
+  asked after the host's `Completion`, and the two share the limit of refusals in a turn. A host with its own `Tools`
+  takes part through `Tools::has_stop_hooks` and `Tools::check_stop`.
+- `Price`, and `with_price` on `AnthropicCaller` and `OpenAiCaller`: the callers report what an answer costs, so
+  `Limits::max_cost_micros` ends a turn. Without a price an answer still counts as free.
+
+### `sarathi-tools`
+
+- `Hooks::is_empty`.
+
 ## 0.1.0 (unreleased)
 
 The first version. The API is unstable.

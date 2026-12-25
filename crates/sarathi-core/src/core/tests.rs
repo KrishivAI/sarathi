@@ -1689,3 +1689,250 @@ fn a_refused_json_step_that_names_a_call_still_answers_it() {
     assert!(r[0].2, "as an error");
     assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Refused);
 }
+
+/// The stop hooks ([`Action::CheckStop`]).
+mod stop_check {
+    use super::*;
+
+    fn checking(limits: Limits) -> Harness {
+        let mut h = Harness::new(ModelProfile::native(), limits);
+        h.core.stop_check = true;
+        h.send(user("go"));
+        h
+    }
+
+    fn done() -> Answer {
+        native(Some("Done."), &[], "end_turn")
+    }
+
+    /// The turn and the reply of the check asked for.
+    fn check(actions: &[Action]) -> Option<(TurnId, &str)> {
+        actions.iter().find_map(|a| match a {
+            Action::CheckStop { turn, reply } => Some((*turn, &**reply)),
+            _ => None,
+        })
+    }
+
+    fn cancelled(actions: &[Action]) -> bool {
+        actions
+            .iter()
+            .any(|a| matches!(a, Action::Cancel(Running::StopCheck { .. })))
+    }
+
+    fn say(h: &mut Harness, turn: TurnId, action: StopAction) -> Vec<Action> {
+        h.send(Input::StopChecked { turn, action })
+    }
+
+    fn more(text: &str) -> StopAction {
+        StopAction::Continue(text.into())
+    }
+
+    fn sent(actions: &[Action]) -> Vec<RawJson> {
+        appended(actions)
+            .into_iter()
+            .filter_map(|r| match r {
+                Record::UserMessage {
+                    content,
+                    steer: true,
+                } => Some(content),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_allowed_finish_ends_with_the_reply() {
+        let mut h = checking(Limits::default());
+        let a = h.answer(done());
+        let (turn, reply) = check(&a).unwrap();
+        assert_eq!(reply, "Done.");
+        assert!(turn_end(&a).is_none());
+        assert_eq!(h.core.phase(), Phase::CheckingStop);
+        let a = say(&mut h, turn, StopAction::Allow);
+        let end = turn_end(&a).unwrap();
+        assert_eq!(end.outcome, Outcome::Finished);
+        assert_eq!(end.reply.as_deref(), Some("Done."));
+        assert_eq!(h.core.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn a_host_that_did_not_opt_in_is_not_asked() {
+        let mut h = Harness::native();
+        h.send(user("go"));
+        let a = h.answer(done());
+        assert!(check(&a).is_none());
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Finished);
+    }
+
+    #[test]
+    fn a_finish_without_text_is_checked_with_an_empty_reply() {
+        let mut h = checking(Limits::default());
+        let a = h.answer(native(None, &[], "end_turn"));
+        let (turn, reply) = check(&a).unwrap();
+        assert_eq!(reply, "");
+        let a = say(&mut h, turn, StopAction::Allow);
+        assert_eq!(turn_end(&a).unwrap().reply, None);
+    }
+
+    #[test]
+    fn a_refused_finish_goes_back_with_the_message_until_the_cap() {
+        let mut h = checking(Limits::default());
+        for _ in 0..MAX_COMPLETION_REFUSALS {
+            let a = h.answer(done());
+            let (turn, _) = check(&a).unwrap();
+            let a = say(&mut h, turn, more("run the tests"));
+            assert_eq!(sent(&a), [RawJson::string("run the tests")]);
+            assert!(call_model(&a).is_some());
+        }
+        let a = h.answer(done());
+        let (turn, _) = check(&a).unwrap();
+        let a = say(&mut h, turn, more("run the tests"));
+        assert!(sent(&a).is_empty());
+        let end = turn_end(&a).unwrap();
+        assert_eq!(end.outcome, Outcome::RanOut);
+        assert_eq!(end.reply.as_deref(), Some("Done."));
+    }
+
+    #[derive(Debug)]
+    struct Once(std::sync::atomic::AtomicBool);
+    impl Completion for Once {
+        fn check(&self) -> Option<String> {
+            let first = !self.0.swap(true, std::sync::atomic::Ordering::SeqCst);
+            first.then(|| "no plan".into())
+        }
+    }
+
+    #[test]
+    fn the_completion_is_asked_first_and_both_share_the_cap() {
+        let mut h = checking(Limits::default());
+        h.core.completion = Some(Arc::new(Once(false.into())));
+        let a = h.answer(done());
+        assert!(check(&a).is_none());
+        assert_eq!(sent(&a), [RawJson::string("no plan")]);
+        for _ in 1..MAX_COMPLETION_REFUSALS {
+            let a = h.answer(done());
+            let (turn, _) = check(&a).unwrap();
+            assert!(call_model(&say(&mut h, turn, more("more"))).is_some());
+        }
+        let a = h.answer(done());
+        let (turn, _) = check(&a).unwrap();
+        let a = say(&mut h, turn, more("more"));
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::RanOut);
+    }
+
+    #[test]
+    fn at_the_step_or_spend_cap_an_allowed_finish_stands_and_a_refused_one_ran_out() {
+        let steps = Limits {
+            max_steps: 1,
+            ..Limits::default()
+        };
+        let spend = Limits {
+            max_cost_micros: Some(100),
+            ..Limits::default()
+        };
+        for limits in [steps, spend] {
+            for (action, outcome) in [
+                (StopAction::Allow, Outcome::Finished),
+                (more("more"), Outcome::RanOut),
+            ] {
+                let mut h = checking(limits.clone());
+                let a = h.answer(done().with_cost(100));
+                let (turn, _) = check(&a).unwrap();
+                let a = say(&mut h, turn, action);
+                assert!(call_model(&a).is_none());
+                assert_eq!(turn_end(&a).unwrap().outcome, outcome);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_during_the_check_keeps_the_turn_going() {
+        for (action, first) in [(StopAction::Allow, None), (more("more"), Some("more"))] {
+            let mut h = checking(Limits::default());
+            let a = h.answer(done());
+            let (turn, _) = check(&a).unwrap();
+            assert!(call_model(&h.send(user("and the footer"))).is_none());
+            let a = say(&mut h, turn, action);
+            assert!(call_model(&a).is_some());
+            let want: Vec<RawJson> = first
+                .into_iter()
+                .chain(["and the footer"])
+                .map(RawJson::string)
+                .collect();
+            assert_eq!(sent(&a), want);
+        }
+    }
+
+    #[test]
+    fn a_message_during_the_check_goes_on_past_the_refusal_cap() {
+        let mut h = checking(Limits::default());
+        for _ in 0..MAX_COMPLETION_REFUSALS {
+            let a = h.answer(done());
+            let (turn, _) = check(&a).unwrap();
+            say(&mut h, turn, more("more"));
+        }
+        let a = h.answer(done());
+        let (turn, _) = check(&a).unwrap();
+        h.send(user("and the footer"));
+        let a = say(&mut h, turn, more("more"));
+        assert_eq!(sent(&a), [RawJson::string("and the footer")]);
+        assert!(call_model(&a).is_some());
+    }
+
+    #[test]
+    fn an_interrupt_drops_the_check_and_its_late_answer_is_refused() {
+        let mut h = checking(Limits::default());
+        let a = h.answer(done());
+        let (old, _) = check(&a).unwrap();
+        let a = h.send(Input::Op(Op::Interrupt));
+        assert!(cancelled(&a));
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Interrupted);
+        let a = say(&mut h, old, more("late"));
+        assert_eq!(errors(&a), [ErrorKind::InvalidRequest]);
+
+        // Also while the next turn's own check is pending.
+        h.send(user("again"));
+        let a = h.answer(done());
+        let (turn, _) = check(&a).unwrap();
+        assert_ne!(turn, old);
+        let a = say(&mut h, old, more("late"));
+        assert_eq!(errors(&a), [ErrorKind::InvalidRequest]);
+        assert_eq!(h.core.phase(), Phase::CheckingStop);
+        let a = say(&mut h, turn, StopAction::Allow);
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Finished);
+    }
+
+    #[test]
+    fn a_shutdown_finishes_without_the_hooks() {
+        let mut h = checking(Limits::default());
+        h.answer(done());
+        h.send(user("later"));
+        let a = h.send(Input::Op(Op::Shutdown));
+        assert!(cancelled(&a));
+        let end = turn_end(&a).unwrap();
+        assert_eq!(end.outcome, Outcome::Finished);
+        assert_eq!(end.reply.as_deref(), Some("Done."));
+        assert_eq!(end.unsent, [RawJson::string("later")]);
+
+        // Asked for before the answer: the hooks are not asked at all.
+        let mut h = checking(Limits::default());
+        h.send(Input::Op(Op::Shutdown));
+        let a = h.answer(done());
+        assert!(check(&a).is_none());
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Finished);
+    }
+
+    #[test]
+    fn an_abort_during_the_check_needs_no_rebuild() {
+        let mut h = checking(Limits::default());
+        h.answer(done());
+        let next_seq = h.core.next_seq();
+        let a = h.core.step(Input::Aborted {
+            kind: ErrorKind::Log,
+            detail: "disk full".into(),
+            next_seq,
+        });
+        assert_eq!(turn_end(&a).unwrap().outcome, Outcome::Failed);
+        assert!(!h.core.needs_rebuild());
+    }
+}

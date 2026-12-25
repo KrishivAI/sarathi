@@ -47,7 +47,7 @@ pub struct Limits {
     /// earlier ones ran (a denied call counts). Unknown and unreadable calls do not break a run of identical calls.
     pub repeat_limit: u32,
     /// The spend cap of a turn in micro-dollars, checked before every model call. An answer whose cost is not
-    /// known counts as zero, so the cap does not hold for a model without prices. The driver's compaction calls
+    /// known counts as zero, so the cap does not hold for a built-in caller without a [`crate::Price`]. The driver's compaction calls
     /// count too ([`Core::charge`]): one inside a turn before the call it preceded, one before a turn from that
     /// turn's second call on.
     pub max_cost_micros: Option<u64>,
@@ -101,6 +101,9 @@ pub struct CoreConfig {
     pub allowed_always: Vec<Approval>,
     /// The host's check on a finish, if it has one.
     pub completion: Option<Arc<dyn Completion>>,
+    /// Whether the core asks for the stop hooks' answer before a turn finishes ([`Action::CheckStop`]). Off by
+    /// default: turn it on only in a host that carries that action out, as [`crate::driver::Driver`] does.
+    pub stop_check: bool,
 }
 
 impl CoreConfig {
@@ -115,6 +118,7 @@ impl CoreConfig {
             next_seq: Seq(prefix.0 + 1),
             allowed_always: Vec::new(),
             completion: None,
+            stop_check: false,
         }
     }
 }
@@ -122,6 +126,9 @@ impl CoreConfig {
 /// A permission verdict on one call, as the rules give it: the tools crate's ([`sarathi_tools::Verdict`]); an ask is
 /// sent to the host as [`Event::PermissionAsked`] and answered by [`Op::ToolDecision`].
 pub use sarathi_tools::Verdict;
+
+/// What the host's stop hooks decided about a finish: the tools crate's ([`sarathi_tools::StopAction`]).
+pub use sarathi_tools::StopAction;
 
 /// What an `allow_always` decision covers for the rest of the session: later calls of the same tool on the same
 /// subject. A tool that reports no subject is covered for the same input, byte for byte.
@@ -202,7 +209,8 @@ pub trait Completion: std::fmt::Debug + Send + Sync {
     fn check(&self) -> Option<String>;
 }
 
-/// How many times in one turn a [`Completion`] may send the model back before the turn ends [`Outcome::RanOut`].
+/// How many times in one turn a [`Completion`] and the stop hooks ([`Action::CheckStop`]) together may send the model
+/// back before the turn ends [`Outcome::RanOut`].
 pub const MAX_COMPLETION_REFUSALS: u32 = 3;
 
 /// What the core is told.
@@ -256,6 +264,13 @@ pub enum Input {
         detail: Box<str>,
         /// The store's next seq.
         next_seq: Seq,
+    },
+    /// The stop hooks answered [`Action::CheckStop`].
+    StopChecked {
+        /// The turn that asked.
+        turn: TurnId,
+        /// What they decided.
+        action: StopAction,
     },
     /// A cancelled tool was dropped without a result (at once for a read tool, after the grace for a write tool).
     ToolAbandoned {
@@ -423,6 +438,11 @@ pub enum Running {
         /// How long it may take to stop.
         grace: Option<Duration>,
     },
+    /// The stop hooks asked about `turn`'s finish: drop them; report nothing.
+    StopCheck {
+        /// The turn.
+        turn: TurnId,
+    },
 }
 
 /// How a turn ended, for the host.
@@ -495,6 +515,17 @@ pub enum Action {
         /// Its effect.
         effect: Effect,
     },
+    /// The model wants to end `turn`: ask the host's stop hooks and answer with [`Input::StopChecked`]. Only with
+    /// [`CoreConfig::stop_check`]. A check cancelled by [`Action::Cancel`] is answered with nothing.
+    ///
+    /// Asked after the messages held during the turn and after the [`Completion`], so the hooks see a finish that
+    /// would otherwise stand. Nothing about the check is in the log: a turn resumed after a crash asks again.
+    CheckStop {
+        /// The turn.
+        turn: TurnId,
+        /// The model's closing text; empty when it gave none.
+        reply: Box<str>,
+    },
     /// Cancel work in flight.
     Cancel(Running),
     /// Report to the host.
@@ -519,6 +550,8 @@ pub enum Phase {
     Running,
     /// An interrupted tool is being stopped.
     Stopping,
+    /// The stop hooks are being asked whether the turn may finish.
+    CheckingStop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -631,6 +664,10 @@ enum Stage {
         calls: VecDeque<Call>,
         current: Option<(Call, CallState)>,
     },
+    /// No call is open; the turn ends with `reply` if the stop hooks allow it.
+    CheckingStop {
+        reply: Option<Box<str>>,
+    },
 }
 
 #[derive(Debug)]
@@ -640,7 +677,7 @@ struct Turn {
     spent_micros: u64,
     queued: Vec<RawJson>,
     shutdown: bool,
-    /// Finishes the [`Completion`] sent back this turn.
+    /// Finishes the [`Completion`] or the stop hooks sent back this turn.
     refused: u32,
     stage: Stage,
 }
@@ -660,6 +697,7 @@ pub struct Core {
     turn: Option<Turn>,
     broken: bool,
     completion: Option<Arc<dyn Completion>>,
+    stop_check: bool,
 }
 
 impl Core {
@@ -682,12 +720,13 @@ impl Core {
             turn: None,
             broken: false,
             completion: config.completion,
+            stop_check: config.stop_check,
         }
     }
 
     /// A core in the middle of a turn a restart cut short, and what to do first. The config is as for
     /// [`Core::new`], with `next_seq` the log's next seq and `history` the segment's slices so far. The turn's spend,
-    /// its count of failures in a row and its count of completion refusals start again from zero.
+    /// its count of failures in a row and its count of refused finishes start again from zero.
     pub fn resume(config: CoreConfig, open: OpenTurn) -> (Core, Vec<Action>) {
         let mut core = Core::new(config);
         let mut out = Vec::new();
@@ -726,6 +765,7 @@ impl Core {
             None => Phase::Idle,
             Some(t) => match &t.stage {
                 Stage::Calling { .. } => Phase::Calling,
+                Stage::CheckingStop { .. } => Phase::CheckingStop,
                 Stage::Tools { current, .. } => match current {
                     None | Some((_, CallState::Evaluating)) => Phase::Deciding,
                     Some((_, CallState::Asking)) => Phase::Asking,
@@ -853,6 +893,7 @@ impl Core {
             } => self.on_verdict(&mut out, &call, verdict, subject),
             Input::ToolDone { call, output } => self.on_tool_done(&mut out, &call, &output),
             Input::ToolAbandoned { call } => self.on_tool_abandoned(&mut out, &call),
+            Input::StopChecked { turn, action } => self.on_stop_checked(&mut out, turn, action),
         }
         out
     }
@@ -877,9 +918,15 @@ impl Core {
                 if let Some(t) = &mut self.turn {
                     t.shutdown = true;
                 }
-                // A host that is shutting down may never answer an ask.
-                if self.phase() == Phase::Asking {
-                    self.on_interrupt(out);
+                match self.phase() {
+                    // A host that is shutting down may never answer an ask.
+                    Phase::Asking => self.on_interrupt(out),
+                    // The model is done, and the hooks can no longer send it back: do not wait for them.
+                    Phase::CheckingStop => {
+                        let reply = self.drop_stop_check(out);
+                        self.end(out, Outcome::Finished, reply);
+                    }
+                    _ => {}
                 }
             }
             other => refuse(out, &format!("the run loop does not take {other:?}")),
@@ -1141,40 +1188,96 @@ impl Core {
     /// The model finished; a message held during the turn keeps it going if another call is allowed, else it goes
     /// back to the host in [`TurnEnd::unsent`].
     fn finish(&mut self, out: &mut Vec<Action>, reply: Option<Box<str>>) {
-        let held = self.turn.as_ref().is_some_and(|t| {
-            !t.queued.is_empty()
-                && !t.shutdown
-                && t.steps < self.limits.max_steps
-                && self
-                    .limits
-                    .max_cost_micros
-                    .is_none_or(|cap| t.spent_micros < cap)
-        });
-        if held {
+        if self.held() {
             self.failures = 0;
             self.next_call(out);
             return;
         }
         if let Some(text) = self.completion_refusal() {
-            let Some(t) = self.turn.as_mut() else { return };
-            t.refused += 1;
-            if t.refused > MAX_COMPLETION_REFUSALS || self.at_cap() {
-                self.end(out, Outcome::RanOut, reply);
-                return;
+            self.send_back(out, &text, reply);
+            return;
+        }
+        match &mut self.turn {
+            Some(t) if self.stop_check && !t.shutdown => {
+                out.push(Action::CheckStop {
+                    turn: t.id,
+                    reply: reply.clone().unwrap_or_default(),
+                });
+                t.stage = Stage::CheckingStop { reply };
             }
+            _ => self.end(out, Outcome::Finished, reply),
+        }
+    }
+
+    /// Whether a message held during the turn can still be added to it.
+    fn held(&self) -> bool {
+        self.turn
+            .as_ref()
+            .is_some_and(|t| !t.queued.is_empty() && !t.shutdown)
+            && !self.at_cap()
+    }
+
+    /// A refused finish: the model goes back to work with `text`, or the turn ends [`Outcome::RanOut`] when it was
+    /// sent back too often or may not make another call.
+    fn send_back(&mut self, out: &mut Vec<Action>, text: &str, reply: Option<Box<str>>) {
+        let Some(t) = self.turn.as_mut() else { return };
+        t.refused += 1;
+        if t.refused > MAX_COMPLETION_REFUSALS || self.at_cap() {
+            self.end(out, Outcome::RanOut, reply);
+            return;
+        }
+        self.failures = 0;
+        self.append(
+            out,
+            vec![Record::UserMessage {
+                content: RawJson::string(text),
+                steer: true,
+            }],
+            Durability::Buffered,
+        );
+        self.next_call(out);
+    }
+
+    /// The stop hooks' answer. A message that arrived while they were asked keeps the turn going, after the hooks'
+    /// own message if they sent the model back, and also when they may not send it back again.
+    fn on_stop_checked(&mut self, out: &mut Vec<Action>, turn: TurnId, action: StopAction) {
+        let reply = match &mut self.turn {
+            Some(Turn {
+                id,
+                stage: Stage::CheckingStop { reply },
+                ..
+            }) if *id == turn => reply.take(),
+            _ => return refuse(out, &format!("no stop check of turn {turn} is pending")),
+        };
+        let held = self.held();
+        let sent_back_enough = self
+            .turn
+            .as_ref()
+            .is_some_and(|t| t.refused >= MAX_COMPLETION_REFUSALS);
+        if let StopAction::Continue(text) = action
+            && !(held && sent_back_enough)
+        {
+            self.send_back(out, &text, reply);
+        } else if held {
             self.failures = 0;
-            self.append(
-                out,
-                vec![Record::UserMessage {
-                    content: RawJson::string(&text),
-                    steer: true,
-                }],
-                Durability::Buffered,
-            );
             self.next_call(out);
         } else {
             self.end(out, Outcome::Finished, reply);
         }
+    }
+
+    /// Cancels the pending stop check and returns the reply it was about.
+    fn drop_stop_check(&mut self, out: &mut Vec<Action>) -> Option<Box<str>> {
+        let Some(Turn {
+            id,
+            stage: Stage::CheckingStop { reply },
+            ..
+        }) = &mut self.turn
+        else {
+            return None;
+        };
+        out.push(Action::Cancel(Running::StopCheck { turn: *id }));
+        reply.take()
     }
 
     /// The host's refusal of this finish, unless the turn is shutting down.
@@ -1466,6 +1569,10 @@ impl Core {
                 );
                 self.end(out, Outcome::Interrupted, None);
             }
+            Stage::CheckingStop { .. } => {
+                self.drop_stop_check(out);
+                self.end(out, Outcome::Interrupted, None);
+            }
             Stage::Tools { current, .. } => match current {
                 None => {
                     self.skip_rest(out, step::INTERRUPTED);
@@ -1553,6 +1660,10 @@ impl Core {
                 stage: Stage::Calling { at },
                 ..
             }) => next == *at,
+            Some(Turn {
+                stage: Stage::CheckingStop { .. },
+                ..
+            }) => next == self.next_seq,
             Some(_) => false,
         };
         self.broken = !recoverable;

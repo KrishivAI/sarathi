@@ -76,5 +76,8 @@ gate.
 - A compaction call is reported as `Event::Usage` and its cost is charged to the turn (`Core::charge`); the driver
   refuses an `Op::ToolOutput` for the call its toolbox runs.
 
-Status: core, driver, both callers, the toolbox adapter (`ToolboxTools`) and the context hooks written. Not yet: the
-stop hook is not yet called by the completion gate.
+- A finish goes through the host's `Completion`, then the stop hooks (`Tools::check_stop`, only when
+  `Tools::has_stop_hooks`); both share the refusal cap. A resumed turn asks again.
+- The built-in callers report a cost only with a `Price` (`with_price`); without one `max_cost_micros` never holds.
+
+Status: core, driver, both callers, the toolbox adapter (`ToolboxTools`) and the context hooks written.

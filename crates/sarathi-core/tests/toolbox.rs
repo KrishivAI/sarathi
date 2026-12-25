@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The tools crate's toolbox, policy and hooks through the driver: a read runs without an ask, a write is asked, a
 //! deny rule on the call's subject and plan mode refuse without running, hooks block, rewrite (checked again) and
-//! replace output, a toolbox's `Err` is an observation, and an interrupt reaches the tool that is running.
+//! replace output, a toolbox's `Err` is an observation, and an interrupt reaches the tool that is running. Stop hooks
+//! send a finish back, a resumed turn asks them again, and an interrupt drops the one that is running.
 
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
@@ -16,7 +17,7 @@ use sarathi_core::{Effect, ModelProfile};
 use sarathi_protocol::{Decision, Event, Op, Outcome};
 use sarathi_tools::{
     BoxFuture, CallContext, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool,
-    Rule, Scope, ToolSpec, Toolbox,
+    Rule, Scope, StopAction, StopEvent, ToolSpec, Toolbox,
 };
 use serde_json::{Value, json};
 
@@ -455,4 +456,164 @@ async fn an_interrupted_read_is_dropped_at_once() {
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
     assert_eq!(*tool.dropped.lock().unwrap(), 1);
     check_log(d.log());
+}
+
+/// A stop hook that sends every reply but `accepts` back to work, and keeps the replies it was asked about.
+struct Accepts {
+    accepts: &'static str,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Hook for Accepts {
+    fn stop<'a>(&'a self, event: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
+        self.asked.lock().unwrap().push(event.reply.to_owned());
+        let action = if event.reply == self.accepts {
+            StopAction::Allow
+        } else {
+            StopAction::Continue("Look again.".to_owned())
+        };
+        Box::pin(std::future::ready(action))
+    }
+}
+
+/// The page with a stop hook that lets only `accepts` end the run, and the replies the hook sees.
+fn accepting(accepts: &'static str) -> (ToolboxTools<Page>, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut hooks = Hooks::new();
+    hooks.add(Arc::new(Accepts {
+        accepts,
+        asked: asked.clone(),
+    }));
+    let tools = ToolboxTools::new(Page::default(), Policy::new(Mode::Default), hooks);
+    (tools, asked)
+}
+
+#[tokio::test]
+async fn a_stop_hook_sends_the_model_back_until_it_accepts() {
+    let (tools, asked) = accepting("Checked.");
+    let replies = vec![finished("Done."), look_call(1), finished("Checked.")];
+    let (log, model, outcome) = run(tools, None, replies).await;
+    assert_eq!(outcome, Outcome::Finished);
+    assert_eq!(model.left(), 0);
+    assert_eq!(*asked.lock().unwrap(), ["Done.", "Checked."]);
+    let sent_back = log
+        .entries()
+        .iter()
+        .filter(|e| {
+            matches!(&e.body, sarathi_log::Body::UserMessage { content, .. }
+                if content.as_str().contains("Look again."))
+        })
+        .count();
+    assert_eq!(sent_back, 1);
+}
+
+#[tokio::test]
+async fn a_stop_hook_that_never_accepts_ends_the_turn_as_ran_out() {
+    let (tools, asked) = accepting("Never said.");
+    let replies = (0..10).map(|_| finished("Done.")).collect();
+    let (_, model, outcome) = run(tools, None, replies).await;
+    assert_eq!(outcome, Outcome::RanOut);
+    let calls = sarathi_core::MAX_COMPLETION_REFUSALS as usize + 1;
+    assert_eq!(asked.lock().unwrap().len(), calls);
+    assert_eq!(model.left(), 10 - calls);
+}
+
+/// A stop hook that interrupts its own turn, never answers, and says when its future is dropped.
+struct StuckStop(Stuck);
+
+impl Hook for StuckStop {
+    fn stop<'a>(&'a self, _: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
+        let guard = OnDrop(self.0.dropped.clone());
+        let handle = self.0.handle.clone();
+        Box::pin(async move {
+            let _guard = guard;
+            handle.get().unwrap().send(Op::Interrupt);
+            std::future::pending().await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupt_drops_a_stop_hook_that_is_running() {
+    let stuck = Stuck::default();
+    let mut hooks = Hooks::new();
+    hooks.add(Arc::new(StuckStop(stuck.clone())));
+    let tools = ToolboxTools::new(Page::default(), Policy::new(Mode::Default), hooks);
+    let config = DriverConfig::new(
+        ModelProfile::native(),
+        tools.defs().unwrap(),
+        "You are a test.",
+    )
+    .with_limits(limits(10));
+    let model = Scripted::new(vec![finished("Done.")]);
+    let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
+        .await
+        .unwrap();
+    stuck.handle.set(d.handle()).unwrap();
+    let end = d.run_turn(user("Go."), &mut |_| {}).await.unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert_eq!(*stuck.dropped.lock().unwrap(), 1);
+    check_log(d.log());
+}
+
+#[tokio::test]
+async fn a_turn_resumed_at_its_last_answer_asks_the_stop_hook_again() {
+    let mut asked_again = 0;
+    for n in 1..=12 {
+        let (tools, asked) = accepting("Checked.");
+        let config = || {
+            DriverConfig::new(
+                ModelProfile::native(),
+                tools.defs().unwrap(),
+                "You are a test.",
+            )
+            .with_limits(limits(10))
+        };
+        let model = Scripted::new(vec![
+            finished("Done."),
+            finished("Checked."),
+            finished("Checked."),
+        ]);
+        let store = Shared::default().stopping_after(n);
+        let Ok((mut d, _)) = Driver::new(
+            config(),
+            store.clone(),
+            model.clone(),
+            accepting("Checked.").0,
+            Host(None),
+        )
+        .await
+        else {
+            continue;
+        };
+        let first = d.run_turn(user("Go."), &mut |_| {}).await;
+        let session = d.session();
+        drop(d);
+        if first.is_ok_and(|end| end.outcome == Outcome::Finished) {
+            break;
+        }
+        let (mut again, _) = Driver::resume(
+            config(),
+            store.reopened(),
+            session,
+            model.clone(),
+            tools,
+            Host(None),
+        )
+        .await
+        .unwrap();
+        if !again.in_turn() {
+            continue;
+        }
+        let calls = model.left();
+        let end = again.continue_turn(&mut |_| {}).await.unwrap().unwrap();
+        assert_eq!(end.outcome, Outcome::Finished, "after append {n}");
+        assert_eq!(end.reply.as_deref(), Some("Checked."), "after append {n}");
+        assert_eq!(asked.lock().unwrap().last().unwrap(), "Checked.");
+        if model.left() == calls {
+            asked_again += 1;
+        }
+        check_log(again.log());
+    }
+    assert!(asked_again > 0, "no resume ended without a model call");
 }
