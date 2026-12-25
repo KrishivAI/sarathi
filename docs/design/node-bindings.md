@@ -1,7 +1,7 @@
 # Node bindings
 
-Design of `sarathi-node`, the crate that makes Sarathi usable from JavaScript and TypeScript. Status: the Rust half of
-step 2 of the [order of work](#order-of-work) is written; the TypeScript half follows. The parts that
+Design of `sarathi-node`, the crate that makes Sarathi usable from JavaScript and TypeScript. Status: steps 1 and 2
+of the [order of work](#order-of-work) are written. The parts that
 [`python-bindings.md`](python-bindings.md) marks "shared" are not repeated here; they are the crate `sarathi-binding`.
 
 ## Goals
