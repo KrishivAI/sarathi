@@ -1,7 +1,7 @@
 # Node bindings
 
-Design of `sarathi-node`, the crate that makes Sarathi usable from JavaScript and TypeScript. Status: the Rust half of
-step 2 of the [order of work](#order-of-work) is written; the TypeScript half follows. The parts that
+Design of `sarathi-node`, the crate that makes Sarathi usable from JavaScript and TypeScript. Status: steps 1 to 3
+of the [order of work](#order-of-work) are written. The parts that
 [`python-bindings.md`](python-bindings.md) marks "shared" are not repeated here; they are the crate `sarathi-binding`.
 
 ## Goals
@@ -119,8 +119,8 @@ measured number is the first estimate.
 - `vitest` on Node 22 and 24 with the built addon: events, `break`, both signals, a tool that throws, rejects, never
   settles or answers late, the permission callback, resume, and a child process that must exit by itself in each case
   of [Exit](#exit).
-- Parity: one JSON file of scripted turns with the expected events and tool results, run by the Python and the Node
-  tests. Fields that differ by run (ids, times) are left out of the comparison.
+- Parity: one JSON file of scripted turns with the expected events and tool results, run by the Python and
+  the Node tests. Fields that differ by run (ids, times) are left out of the comparison.
 - `tsc --noEmit`, a lint, and a check that the public declarations did not change unnoticed. No test calls a live model.
 
 ## Order of work

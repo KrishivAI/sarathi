@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { getEventListeners } from "node:events";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
 
 import { SarathiError, SessionBusyError, type ToolContext, TurnError, tool } from "../src/index.js";
+import { Turn } from "../src/session.js";
 import { call, collect, endless, session } from "./helpers.js";
 
 test("a turn gives its events and how it ended", async () => {
@@ -16,7 +18,7 @@ test("a turn gives its events and how it ended", async () => {
   const turn = chat.run("What is 2+3?");
   const events = await collect(turn);
   const types = events.map((event) => event.type);
-  expect(types[0]).toBe("turn_started");
+  expect(events[0]).toEqual({ type: "turn_started", turn: expect.any(Number) });
   expect(types).toContain("assistant_message");
   expect(events.at(-1)).toMatchObject({ type: "done", outcome: "finished" });
   expect([turn.outcome, turn.reply, turn.unsent]).toEqual(["finished", "It is 5.", []]);
@@ -103,16 +105,71 @@ test("a signal interrupts the turn, which still ends with done", async () => {
   expect((await turn).at(-1)).toMatchObject({ type: "done", outcome: "interrupted" });
 });
 
-test("a signal of an ended turn does not touch the next one", async () => {
+test("a turn that is over has left its signal", async () => {
+  const chat = await session(["one", "two", "three"]);
+  const { signal } = new AbortController();
+  const listeners = () => getEventListeners(signal, "abort").length;
+  const read = chat.run("a", { signal });
+  expect(listeners()).toBe(1);
+  await collect(read);
+  expect(listeners()).toBe(0);
+  const left = chat.run("b", { signal });
+  expect(listeners()).toBe(1);
+  await left.return();
+  expect(listeners()).toBe(0);
+  const answer = chat.ask("c", { signal });
+  expect(listeners()).toBe(1);
+  await answer;
+  expect(listeners()).toBe(0);
+});
+
+test("an error of the native half ends the turn's events", async () => {
+  const broken = () => {
+    throw new Error(JSON.stringify({ code: "error", message: "broken" }));
+  };
+  const detach = vi.fn();
+  const turn = new Turn(
+    { next: async () => broken(), answer: async () => broken(), end: broken, interrupt() {}, close() {} },
+    detach,
+  );
+  await expect(turn.next()).rejects.toThrow(new SarathiError("broken"));
+  expect(detach).toHaveBeenCalledOnce();
+  expect(await turn.next()).toEqual({ done: true, value: undefined });
+  expect(() => turn.outcome).toThrow(SarathiError);
+});
+
+test("an interrupted turn gives back what the model did not see", async () => {
   const { wait, started } = endless();
-  const chat = await session(["one", call("wait")], { tools: [wait] });
-  const controller = new AbortController();
-  await collect(chat.run("a", { signal: controller.signal }));
-  const turn = chat.run("b");
+  const chat = await session([call("wait")], { tools: [wait] });
+  const turn = chat.run("a");
   await started;
-  controller.abort();
-  expect(turn.outcome).toBeUndefined();
-  await turn.return();
+  chat.steer("more");
+  chat.interrupt();
+  await collect(turn);
+  expect([turn.outcome, turn.unsent]).toEqual(["interrupted", ["more"]]);
+});
+
+test("a tool's answer after the interrupt is ignored", async () => {
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<string>();
+  const slow = tool({
+    name: "slow",
+    description: "Does not hear the signal.",
+    input: { type: "object" },
+    readOnly: true,
+    run: () => {
+      started.resolve();
+      return late.promise;
+    },
+  });
+  const chat = await session([call("slow"), "next"], { tools: [slow] });
+  const turn = chat.run("a");
+  await started.promise;
+  chat.interrupt();
+  const events = await collect(turn);
+  late.resolve("too late");
+  expect(JSON.stringify(events)).not.toContain("too late");
+  expect(await chat.ask("b")).toBe("next");
 });
 
 test("an aborted signal starts nothing", async () => {
@@ -189,6 +246,7 @@ test("a turn that nobody holds is interrupted when it is collected", async () =>
   await started;
   const timer = setInterval(gc, 10);
   await stopped;
+  await vi.waitFor(() => expect(getEventListeners(signal, "abort")).toHaveLength(0), 5_000);
   clearInterval(timer);
   expect(await chat.ask("b")).toBe("next");
 });

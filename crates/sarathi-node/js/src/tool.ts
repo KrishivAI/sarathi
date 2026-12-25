@@ -68,7 +68,7 @@ export function tool<Input = Record<string, unknown>>(options: ToolOptions<Input
         const result = await run(parse ? await parse(value) : (value as Input), { signal });
         ok = resultText(result);
       } catch (error) {
-        if (error instanceof ToolError) return toJson({ error: String(error.message) }) ?? "";
+        if (error instanceof ToolError) return toJson({ error: guarded(() => String(error.message)) }) ?? "";
         // A stopped call often ends with the signal's error, which is no news.
         if (!signal.aborted) report(onToolError, error, name);
         return toJson({ thrown: describe(error) }) ?? "";
@@ -102,10 +102,15 @@ function resultText(result: unknown): string {
   return text;
 }
 
-/** An error's class and message. It can be any value, with any getters. */
+/** An error's class and message. */
 function describe(error: unknown): string {
+  return guarded(() => (error instanceof Error ? `${error.name}: ${error.message}` : String(error)));
+}
+
+/** The text that `read` gets out of an error, which can be any value, with any getters. */
+function guarded(read: () => string): string {
   try {
-    return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    return read();
   } catch {
     return "the tool failed";
   }

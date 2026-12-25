@@ -81,6 +81,17 @@ test("a thrown value of any kind is an error of the tool", async () => {
   }
 });
 
+test("a ToolError whose message throws is an error of the tool", async () => {
+  const error = new ToolError();
+  Object.defineProperty(error, "message", {
+    get() {
+      throw new Error("no");
+    },
+  });
+  const one = make(() => Promise.reject(error));
+  expect(await result(one)).toEqual({ is_error: true, preview: "the tool failed" });
+});
+
 test("a result without JSON is an error", async () => {
   const cycle: Record<string, unknown> = {};
   cycle.self = cycle;
