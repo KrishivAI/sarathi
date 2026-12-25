@@ -13,7 +13,7 @@ for 0.1.1 it is:
 4. `sarathi-core`
 5. `sarathi`, `sarathi-eval`
 
-The other workspace crates, such as `sarathi-mcp` and `sarathi-skills`, are not part of 0.1.1.
+The other workspace crates, such as `sarathi-mcp`, `sarathi-skills` and the language bindings, are not part of 0.1.1.
 
 `sarathi-protocol` and `sarathi-provider` 0.1.0 were uploaded on 2026-12-25 from the commit tagged `v0.1.0`. A version
 comes from one commit, so the first release of all eight crates is 0.1.1.
@@ -49,12 +49,26 @@ six new ones. The script waits and goes on by itself. If it stops for another re
 command again from the same commit, even if `main` has moved on. It skips the crates that are already there, and stops
 if one of them was made from another commit.
 
-Later releases are meant to come from a GitHub Actions workflow with crates.io Trusted Publishing instead of a token.
-Trusted Publishing can't create a crate, so the first upload of each new crate needs a token.
+0.1.1 is uploaded by hand. Later versions come from the workflow `.github/workflows/release.yml`, which a `v*` tag
+starts and which uses crates.io Trusted Publishing instead of a token. It uploads only `sarathi-protocol` and
+`sarathi-provider` so far; it must cover all eight crates before the tag `v0.1.2`. Trusted Publishing can't create a
+crate, so the first upload of each new crate is always by hand, with a token.
 
 ### 4. After
 
-- [ ] Tag the released commit: `git tag -s v0.1.1 -m "Sarathi 0.1.1"`, then `git push origin v0.1.1`.
+In this order, because the tag starts the release workflow:
+
+- [ ] The GitHub environment `release` exists, with a required reviewer, and allows only `v*` tags. Without it, GitHub
+      creates one with no reviewer.
+- [ ] On crates.io, all eight crates have this repository, the workflow `release.yml` and the environment `release` as
+      a trusted publisher. The workflow logs in before it looks at what is uploaded, so it fails without this.
+- [ ] Tag exactly the uploaded commit, `<commit>`: `git tag -s v0.1.1 <commit> -m "Sarathi 0.1.1"`, then
+      `git push origin v0.1.1`. For 0.1.1 the workflow uploads nothing: it finds both of its crates there and skips
+      them. It fails if they were made from another commit.
+- [ ] Revoke the token.
+
+Then check:
+
 - [ ] `https://docs.rs/sarathi/0.1.1` and the other crates' pages are built.
 - [ ] In a new project, `cargo add sarathi` and `cargo build` work.
 - [ ] The root `README.md` and `docs/getting-started.md` say that the crates are on crates.io.
