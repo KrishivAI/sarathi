@@ -33,6 +33,8 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
 - The native Anthropic Messages call and OpenAI-style chat completions, both with streaming.
 - `Client::embed`: embeddings from an OpenAI-style API, one finite vector per input text, all of one
   length, or an error. `Capabilities::embeddings` says whether a target has the call.
+- Feature `server` (off by default): the Azure OpenAI, OpenAI Responses and Gemini providers, embeddings from Azure
+  OpenAI and Gemini, image and audio calls, and what a gateway needs to read a client's request and write the answer.
 - Retries, failover, a circuit breaker and a budget check, in `resilience`.
 - TLS through rustls, offering post-quantum key exchange (X25519MLKEM768) first.
 - `wire` is hidden and outside the version promise.

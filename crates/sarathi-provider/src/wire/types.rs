@@ -328,8 +328,8 @@ pub struct ChatRequest {
     /// How the answer text must be shaped (structured outputs).
     #[serde(default)]
     pub response_format: Option<ResponseFormat>,
-    /// OpenAI's `reasoning_effort` (`none` .. `max`). Only the OpenAI format
-    /// can express it; the Anthropic path refuses a call that sets it.
+    /// OpenAI's `reasoning_effort` (`none` .. `max`). OpenAI's two
+    /// formats and Azure can express it; the Anthropic and Gemini paths refuse a call that sets it.
     #[serde(default)]
     pub reasoning_effort: Option<String>,
     /// Names of what translation left out of the caller's request (fields,

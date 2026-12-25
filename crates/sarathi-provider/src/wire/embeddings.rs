@@ -1,15 +1,31 @@
 // Derived from Ultrafast Gateway @ c9c3eaf (MIT); see PROVENANCE.md
 // SPDX-License-Identifier: Apache-2.0
-//! Embeddings in OpenAI's format: text in, one float vector per text out. No IO.
+//! Embeddings: text in, one float vector per text out. No IO.
+//!
+//! OpenAI's format in every build; Azure and Gemini, and the client side of a server, with the `server` feature.
+
+#[cfg(feature = "server")]
+mod gemini;
+#[cfg(feature = "server")]
+mod server;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::wire::error::TranslateError;
 use crate::wire::openai_chat::error_envelope;
+#[cfg(not(feature = "server"))]
+use crate::wire::provider::needs_server;
+#[cfg(feature = "server")]
+use crate::wire::provider::openai_post;
 use crate::wire::provider::{
     HttpRequest, ProviderKind, Target, openai_endpoint, provider_error, saturate,
 };
+
+#[cfg(feature = "server")]
+pub use gemini::GEMINI_MAX_INPUTS;
+#[cfg(feature = "server")]
+pub use server::{Encoding, MAX_INPUTS, ParsedRequest, parse_request, write_response};
 
 /// What a caller is told when the target cannot embed.
 const NOT_SUPPORTED: &str = "This model does not support embeddings.";
@@ -55,11 +71,13 @@ pub struct EmbeddingsResponse {
 }
 
 impl ProviderKind {
-    /// Whether this crate can ask the provider for embeddings. Anthropic has no embeddings API.
+    /// Whether this build can ask the provider for embeddings: Azure and Gemini need the `server` feature. Anthropic
+    /// has no embeddings API, and the Responses API has none.
     pub fn supports_embeddings(self) -> bool {
         match self {
             ProviderKind::OpenAi => true,
-            ProviderKind::Anthropic => false,
+            ProviderKind::Azure | ProviderKind::Gemini => cfg!(feature = "server"),
+            ProviderKind::Anthropic | ProviderKind::Responses => false,
         }
     }
 }
@@ -67,31 +85,56 @@ impl ProviderKind {
 /// Builds the HTTP request for `target`, whose model is the one sent.
 ///
 /// # Errors
-/// `Unsupported` when the provider has no embeddings API, `InvalidRequest` when there is no input.
+/// `Unsupported` when the provider has no embeddings API or needs the `server` feature, `InvalidRequest` when there is
+/// no input, more than the provider takes, or the target lacks a part of its address.
 pub fn build_request(
     target: &Target,
     request: &EmbeddingsRequest,
 ) -> Result<HttpRequest, TranslateError> {
-    if !target.kind.supports_embeddings() {
-        return Err(TranslateError::Unsupported(NOT_SUPPORTED.into()));
+    let mut http = match target.kind {
+        ProviderKind::OpenAi => {
+            let mut http = openai_endpoint(target);
+            http.url = format!("{}/embeddings", target.base_url.trim_end_matches('/'));
+            http
+        }
+        #[cfg(feature = "server")]
+        ProviderKind::Azure => openai_post(target, "embeddings").ok_or_else(not_supported)??,
+        #[cfg(feature = "server")]
+        ProviderKind::Gemini => {
+            check_input(request)?;
+            return gemini::build(target, request);
+        }
+        #[cfg(not(feature = "server"))]
+        ProviderKind::Azure | ProviderKind::Gemini => return Err(needs_server(target.kind)),
+        ProviderKind::Anthropic | ProviderKind::Responses => return Err(not_supported()),
+    };
+    check_input(request)?;
+    let mut body = json!({
+        "input": request.input,
+        "encoding_format": "float",
+    });
+    // Azure's address names the deployment instead.
+    if target.kind == ProviderKind::OpenAi {
+        body["model"] = target.model.as_str().into();
     }
+    if let Some(n) = request.dimensions {
+        body["dimensions"] = n.into();
+    }
+    http.body = body.to_string().into_bytes();
+    Ok(http)
+}
+
+fn not_supported() -> TranslateError {
+    TranslateError::Unsupported(NOT_SUPPORTED.into())
+}
+
+fn check_input(request: &EmbeddingsRequest) -> Result<(), TranslateError> {
     if request.input.is_empty() {
         return Err(TranslateError::InvalidRequest(
             "input must not be empty".into(),
         ));
     }
-    let mut body = json!({
-        "model": target.model,
-        "input": request.input,
-        "encoding_format": "float",
-    });
-    if let Some(n) = request.dimensions {
-        body["dimensions"] = n.into();
-    }
-    let mut http = openai_endpoint(target);
-    http.url = format!("{}/embeddings", target.base_url.trim_end_matches('/'));
-    http.body = body.to_string().into_bytes();
-    Ok(http)
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -108,7 +151,29 @@ struct Row {
     embedding: Vec<f32>,
 }
 
-/// Reads the answer to `request`.
+/// Reads the answer of a `kind` provider to `request`, by the rules of [`parse_response`].
+///
+/// # Errors
+/// Those of [`parse_response`], and `Unsupported` when this build cannot ask the provider for embeddings.
+pub fn parse_response_from(
+    kind: ProviderKind,
+    status: u16,
+    body: &[u8],
+    request: &EmbeddingsRequest,
+) -> Result<EmbeddingsResponse, TranslateError> {
+    match kind {
+        ProviderKind::OpenAi => parse_response(status, body, request),
+        #[cfg(feature = "server")]
+        ProviderKind::Azure => parse_response(status, body, request),
+        #[cfg(feature = "server")]
+        ProviderKind::Gemini => gemini::parse(status, body, request),
+        #[cfg(not(feature = "server"))]
+        ProviderKind::Azure | ProviderKind::Gemini => Err(needs_server(kind)),
+        ProviderKind::Anthropic | ProviderKind::Responses => Err(not_supported()),
+    }
+}
+
+/// Reads an answer to `request` in OpenAI's format, which Azure also uses.
 ///
 /// The vectors are put in input order by their `index` (by position when a row has none). An answer that does not
 /// hold exactly one finite vector per input, all of one length, is refused, so a vector is never paired with the wrong
@@ -121,18 +186,32 @@ pub fn parse_response(
     body: &[u8],
     request: &EmbeddingsRequest,
 ) -> Result<EmbeddingsResponse, TranslateError> {
-    if status >= 400 {
-        return Err(provider_error(status, body));
-    }
-    if let Some(e) = error_envelope(body) {
-        return Err(e);
-    }
-    let malformed = |m: String| TranslateError::Malformed(m);
+    check_error(status, body)?;
     let answer: Answer = serde_json::from_slice(body).map_err(|e| malformed(e.to_string()))?;
     let rows = answer
         .data
         .ok_or_else(|| malformed("response has no data".into()))?;
-    let want = request.input.len();
+    Ok(EmbeddingsResponse {
+        model: answer.model.unwrap_or_else(|| request.model.clone()),
+        vectors: in_input_order(rows, request.input.len())?,
+        prompt_tokens: answer.usage["prompt_tokens"].as_u64().map(saturate),
+    })
+}
+
+fn malformed(message: String) -> TranslateError {
+    TranslateError::Malformed(message)
+}
+
+/// The provider's error, for an error status or an error object in a successful answer.
+fn check_error(status: u16, body: &[u8]) -> Result<(), TranslateError> {
+    if status >= 400 {
+        return Err(provider_error(status, body));
+    }
+    error_envelope(body).map_or(Ok(()), Err)
+}
+
+/// The vectors of `rows` by input: exactly `want`, finite and of one length.
+fn in_input_order(rows: Vec<Row>, want: usize) -> Result<Vec<Vec<f32>>, TranslateError> {
     if rows.len() != want {
         return Err(malformed(format!(
             "{} embeddings for {want} inputs",
@@ -168,12 +247,8 @@ pub fn parse_response(
             }
         }
     }
-    Ok(EmbeddingsResponse {
-        model: answer.model.unwrap_or_else(|| request.model.clone()),
-        // As many rows as slots and no slot used twice: every slot is full.
-        vectors: slots.into_iter().flatten().collect(),
-        prompt_tokens: answer.usage["prompt_tokens"].as_u64().map(saturate),
-    })
+    // As many rows as slots and no slot used twice: every slot is full.
+    Ok(slots.into_iter().flatten().collect())
 }
 
 #[cfg(test)]
@@ -181,12 +256,12 @@ mod tests {
     use super::*;
 
     fn target(kind: ProviderKind) -> Target {
-        Target {
+        Target::new(
             kind,
-            base_url: "https://example.test/v1/".into(),
-            api_key: Some("k".into()),
-            model: "upstream".into(),
-        }
+            "https://example.test/v1/",
+            Some("k".into()),
+            "upstream",
+        )
     }
 
     fn request(input: &[&str]) -> EmbeddingsRequest {
@@ -234,6 +309,26 @@ mod tests {
             build_request(&target(ProviderKind::OpenAi), &request(&[])),
             Err(TranslateError::InvalidRequest(_))
         ));
+    }
+
+    #[test]
+    fn who_embeds_in_this_build() {
+        let server = cfg!(feature = "server");
+        for (kind, embeds) in [
+            (ProviderKind::OpenAi, true),
+            (ProviderKind::Azure, server),
+            (ProviderKind::Gemini, server),
+            (ProviderKind::Anthropic, false),
+            (ProviderKind::Responses, false),
+        ] {
+            assert_eq!(kind.supports_embeddings(), embeds, "{kind:?}");
+            let target = target(kind).with_deployment("d", "v");
+            let built = build_request(&target, &request(&["a"]));
+            assert_eq!(built.is_ok(), embeds, "{kind:?}: {built:?}");
+            let read = parse_response_from(kind, 200, b"{}", &request(&["a"])).unwrap_err();
+            let refused = matches!(read, TranslateError::Unsupported(_));
+            assert_eq!(refused, !embeds, "{kind:?}: {read:?}");
+        }
     }
 
     #[test]
