@@ -146,10 +146,11 @@ impl Turn {
         }
     }
 
-    /// Sends the steer `op`, or keeps it until the turn is open; `false` when the turn has ended.
+    /// Sends the steer `op`, or keeps it until the turn is open; `false` when the turn has ended or was abandoned:
+    /// nobody would learn that the model did not see it.
     pub(crate) fn steer(&self, op: Op, send: impl FnOnce(Op)) -> bool {
         let mut state = self.lock();
-        if state.end.is_some() {
+        if state.end.is_some() || state.abandoned {
             return false;
         }
         if state.open {
@@ -271,6 +272,14 @@ mod tests {
         assert_eq!(turn.wait(Duration::ZERO), Next::Waiting);
         turn.push(delta(1, "d"));
         assert_eq!(turn.wait(Duration::ZERO), Next::Event(delta(1, "d")));
+    }
+
+    #[test]
+    fn an_abandoned_turn_takes_no_steer() {
+        let turn = Turn::default();
+        assert!(turn.steer(steer("a"), |_| {}));
+        turn.interrupt(true, || {});
+        assert!(!turn.steer(steer("b"), |_| {}));
     }
 
     #[test]

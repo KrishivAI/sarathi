@@ -219,7 +219,7 @@ impl Session {
     /// before it opens (its end is an error) is dropped.
     ///
     /// # Errors
-    /// [`NoTurn`] when none is running.
+    /// [`NoTurn`] when none is running, or its reader [abandoned](Self::abandon) it.
     pub fn steer(&self, text: &str) -> Result<(), NoTurn> {
         let op = Op::Steer {
             content: RawJson::string(text),

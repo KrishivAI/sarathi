@@ -5,6 +5,7 @@
 //! - [`Approver`]: who answers when a permission rule says to ask.
 //! - [`event_json`]: an event as the JSON object every binding hands out.
 //! - [`Model`]: a model by provider and name, or a script for tests.
+//! - [`rules`]: checks and texts that are the same in every binding.
 //! - [`schema`]: a tool's parameters, as JSON Schema and as a check of the arguments.
 //!
 //! A reader that goes away does not cut its turn, which would leave it open in the log as a crash does: the turn is
@@ -13,6 +14,7 @@
 mod approve;
 mod event;
 mod models;
+pub mod rules;
 pub mod schema;
 mod session;
 mod turn;

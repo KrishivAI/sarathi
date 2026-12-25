@@ -4,11 +4,12 @@
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use sarathi_binding::rules::cut;
 use sarathi_binding::schema::Kind;
 use serde_json::Value;
 
 use crate::errors::ToolError;
-use crate::tool::{cut, from_json};
+use crate::tool::from_json;
 
 /// How a value is made. Its JSON has passed the check of the [`Kind`] it was read with.
 pub(crate) enum Shape {

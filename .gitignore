@@ -8,3 +8,6 @@ __pycache__/
 /fuzz/coverage
 .venv*/
 *.so
+node_modules/
+/crates/sarathi-node/js/dist/
+*.node

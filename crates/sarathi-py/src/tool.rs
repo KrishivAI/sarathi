@@ -8,6 +8,7 @@ use pyo3::exceptions::{PyKeyboardInterrupt, PySystemExit, PyTypeError, PyValueEr
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyString, PyTuple};
 use sarathi::tools::{BoxFuture, CallContext, ToolSpec};
+use sarathi_binding::rules::{self, cut};
 use sarathi_binding::schema::Params;
 use serde_json::Value;
 
@@ -15,9 +16,6 @@ use crate::call::{self, Args, Callable, Job, Link, Release};
 use crate::errors::{SchemaError, ToolError};
 use crate::infer;
 use crate::shape::Shape;
-
-/// How much of an unexpected exception's text the model reads, in characters.
-const MAX_ERROR: usize = 2000;
 
 /// A Python function the model can call. Made by `sarathi.tool`; calling it calls the function.
 #[pyclass(frozen, module = "sarathi")]
@@ -182,12 +180,7 @@ impl Options {
         }
         let own = || function.getattr("__name__").and_then(|n| n.extract()).ok();
         let name: String = self.name.clone().or_else(own).unwrap_or_default();
-        let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
-            return Err(SchemaError::new_err(format!(
-                "`{name}` cannot be a tool's name: use 1 to 64 letters, digits, `_` or `-` (pass `name=`)"
-            )));
-        }
+        rules::tool_name(&name).map_err(|e| SchemaError::new_err(format!("{e} (pass `name=`)")))?;
         let is_async = infer::is_async(function)?.ok_or_else(|| {
             SchemaError::new_err(format!(
                 "tool `{name}`: generator functions are not supported"
@@ -343,15 +336,6 @@ impl Run {
             .map_or_else(|_| "Error".into(), |n| n.to_string());
         cut(format!("{class}: {}", error.value(py)))
     }
-}
-
-/// An unexpected exception's text, as much of it as the model reads.
-pub(crate) fn cut(mut text: String) -> String {
-    if let Some((end, _)) = text.char_indices().nth(MAX_ERROR) {
-        text.truncate(end);
-        text.push_str("...");
-    }
-    text
 }
 
 /// The value of a JSON text.
