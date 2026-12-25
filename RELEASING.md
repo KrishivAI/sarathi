@@ -53,11 +53,14 @@ six new ones. The script waits and goes on by itself. If it stops for another re
 command again from the same commit, even if `main` has moved on. It skips the crates that are already there, and stops
 if one of them was made from another commit.
 
-0.1.1 is uploaded by hand, and so is 0.1.2, because three of its crates are new. Later versions come from the workflow
-`.github/workflows/release.yml`, which a `v*` tag starts and which uses crates.io Trusted Publishing instead of a token.
-It uploads only `sarathi-protocol` and `sarathi-provider` so far; it must cover all eleven crates before the tag
-`v0.1.2`, because that tag starts it too, after the upload by hand. Trusted Publishing can't create a crate, so the
-first upload of each new crate is always by hand, with a token.
+0.1.1 is uploaded by hand. Later versions come from the workflow `.github/workflows/release.yml`, which a `v*` tag
+starts and which uses crates.io Trusted Publishing instead of a token. It uploads only `sarathi-protocol` and
+`sarathi-provider` so far; it must cover the eight library crates before the tag `v0.1.2`.
+
+Trusted Publishing can't create a crate, so the first upload of a new crate is always by hand, with a token. For 0.1.2
+that is the three language bindings: after the workflow has uploaded the other eight, run the command above with `0.1.2`
+from the tagged commit. It skips what is already there. Then add the three to the workflow and to the trusted publishers
+on crates.io.
 
 ### 4. After
 
@@ -65,7 +68,7 @@ In this order, because the tag starts the release workflow:
 
 - [ ] The GitHub environment `release` exists, with a required reviewer, and allows only `v*` tags. Without it, GitHub
       creates one with no reviewer.
-- [ ] On crates.io, all the released crates have this repository, the workflow `release.yml` and the environment
+- [ ] On crates.io, all the uploaded crates have this repository, the workflow `release.yml` and the environment
       `release` as a trusted publisher. The workflow logs in before it looks at what is uploaded, so it fails without
       this.
 - [ ] Tag exactly the uploaded commit, `<commit>`: `git tag -s v0.1.1 <commit> -m "Sarathi 0.1.1"`, then
