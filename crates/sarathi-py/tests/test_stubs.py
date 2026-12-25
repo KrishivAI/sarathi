@@ -6,6 +6,7 @@ import inspect
 from pathlib import Path
 
 import pytest
+from test_agent import agent, use
 
 import sarathi
 
@@ -71,3 +72,43 @@ def test_a_class_has_the_members_of_its_stub(name: str):
 @pytest.mark.parametrize("name", FUNCTIONS)
 def test_a_function_has_the_parameters_of_its_stub(name: str):
     assert parameters(FUNCTIONS[name], 0) == real_parameters(getattr(sarathi, name), 0)
+
+
+def event_keys() -> dict[str, tuple[set[str], set[str]]]:
+    """For each event's `type`: the keys it always has, and those it can leave out."""
+    classes = {n.name: n for n in STUB.body if isinstance(n, ast.ClassDef)}
+    [union] = [n.value for n in STUB.body if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "Event"]
+    found = {}
+    for name in ast.unparse(union).replace("(", "").replace(")", "").split(" | "):  # ty: ignore[invalid-argument-type]
+        fields = {
+            ast.unparse(f.target): ast.unparse(f.annotation) for f in classes[name].body if isinstance(f, ast.AnnAssign)
+        }
+        optional = {key for key, annotation in fields.items() if annotation.startswith("NotRequired[")}
+        found[ast.literal_eval(fields["type"].removeprefix("Literal[").removesuffix("]"))] = (
+            fields.keys() - optional,
+            optional,
+        )
+    return found
+
+
+def test_events_have_the_keys_of_the_stub():
+    @sarathi.tool(subject="path")
+    def write(path: str):
+        """Write a file."""
+
+    @sarathi.tool
+    def drop():
+        """Drop."""
+
+    model = [use("write", path="a"), use("drop"), "ok"]
+    session = agent(model, write, drop, mode="default", permissions=lambda tool, arguments: "allow").session()
+    # The second turn has no reply left, which is an error.
+    events = [*session.run("go"), *session.run("again")]
+    stub = event_keys()
+    for event in events:
+        required, optional = stub[event["type"]]
+        assert required <= event.keys() <= required | optional, event["type"]
+    asked = [event for event in events if event["type"] == "permission_asked"]
+    assert [event.get("subject") for event in asked] == ["a", None]
+    seen = {event["type"] for event in events}
+    assert {"turn_started", "assistant_message", "tool_started", "tool_finished", "error", "done"} <= seen

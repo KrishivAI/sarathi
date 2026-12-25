@@ -7,7 +7,7 @@ import them under `if TYPE_CHECKING:`.
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from os import PathLike
-from typing import Any, Literal, TypeAlias, TypedDict, final, overload, type_check_only
+from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, final, overload, type_check_only
 
 _Mode: TypeAlias = Literal["default", "accept_edits", "plan", "bypass"]
 _Decision: TypeAlias = Literal["allow", "always", "deny"]
@@ -298,6 +298,8 @@ class PermissionAsked(TypedDict):
     call: str
     tool: str
     input: Any
+    # What the call acts on; there only when the tool names one (`subject=`).
+    subject: NotRequired[str]
 
 @type_check_only
 class ToolStarted(TypedDict):
