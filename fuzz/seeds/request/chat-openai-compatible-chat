@@ -1,0 +1,1 @@
+0{"model":"llama-3","messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}],"max_tokens":8,"tags":{"team":"search"}}

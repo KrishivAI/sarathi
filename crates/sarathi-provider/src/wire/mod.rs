@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Provider format translation. No IO.
 
+#[cfg(feature = "server")]
+pub mod audio;
 pub mod classify;
 pub mod embeddings;
 /// The translation error type.
 pub mod error;
 #[cfg(feature = "server")]
 pub mod estimate;
+#[cfg(feature = "server")]
+pub mod images;
 #[cfg(feature = "server")]
 pub mod ingress;
 pub mod native;

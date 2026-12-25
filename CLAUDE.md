@@ -22,6 +22,7 @@ cargo hack check --each-feature --workspace --locked   # features stay additive
 python3 scripts/layering.py            # S0..S6 layer rule (scripts/layers.toml)
 scripts/spdx.sh; scripts/file-size.sh  # SPDX headers; no .rs file over 2,000 lines
 cargo +1.94 check --workspace --locked # MSRV (CI job `msrv`)
+cargo +nightly fuzz run <target>          # the provider's readers (fuzz/README.md; nightly in fuzz.yml)
 ```
 **Every commit needs a DCO sign-off: `git commit -s`.** Source files start with `SPDX-License-Identifier: Apache-2.0`.
 Lint exceptions are `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. Never push to `main`; a PR per task.

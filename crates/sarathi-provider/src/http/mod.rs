@@ -6,6 +6,8 @@ mod embeddings;
 mod error;
 #[cfg(feature = "server")]
 mod forward;
+#[cfg(feature = "server")]
+mod media;
 mod native;
 mod openai_chat;
 mod request;

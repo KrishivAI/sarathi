@@ -1,0 +1,1 @@
+42{"object":"list","model":"m","data":[{"object":"embedding","index":1,"embedding":[0.5,1]},{"object":"embedding","index":0,"embedding":[-1,2]}],"usage":{"prompt_tokens":2,"total_tokens":2}}

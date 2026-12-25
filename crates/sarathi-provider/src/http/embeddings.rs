@@ -50,8 +50,8 @@ impl From<embeddings::EmbeddingsRequest> for EmbeddingsRequest {
 }
 
 impl Client {
-    /// One embeddings call: a vector for each input text, in input order. An Anthropic target refuses it before
-    /// anything is sent.
+    /// One embeddings call: a vector for each input text, in input order. A target without embeddings
+    /// ([`Capabilities::embeddings`](crate::Capabilities::embeddings)) refuses it before anything is sent.
     ///
     /// # Errors
     /// Any transport, provider or translation failure, classified (see [`Error`]). An answer without exactly one
@@ -73,7 +73,7 @@ impl Client {
         let resp = self.send(http, tags, Some(self.timeout), false).await?;
         let (status, retry_after, body) = read(resp, self.max_response_bytes).await?;
         check_redirect(status)?;
-        embeddings::parse_response(status, &body, &request.inner)
+        embeddings::parse_response_from(target.kind, status, &body, &request.inner)
             .map_err(|e| Error::from_translate(e, retry_after))
     }
 }
