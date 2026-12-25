@@ -31,7 +31,8 @@ comes from one commit, so the first release of all eight crates is 0.1.1.
 ### 2. Once per machine
 
 - [ ] The crates.io account has a verified email address.
-- [ ] `cargo login`, with a token that may publish new crates and new versions. Revoke the token after the release.
+- [ ] `cargo login`, with a token that may publish new crates and new versions. Step 4 says when to
+      revoke it.
 
 ### 3. Upload
 
@@ -67,7 +68,8 @@ In this order, because the tag starts the release workflow:
       `git push origin v0.1.1`. For 0.1.1 the workflow uploads nothing: at that commit it still covers only
       `sarathi-protocol` and `sarathi-provider`, finds both there and skips them. It fails if they were made from
       another commit.
-- [ ] Revoke the token.
+- [ ] Revoke the token, unless the next version has new crates: their first upload needs it. After 0.1.1, keep it until
+      the language binding crates of 0.1.2 are uploaded by hand, which is after the workflow has uploaded the eight.
 
 Then check:
 
