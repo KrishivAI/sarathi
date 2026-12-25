@@ -93,14 +93,14 @@ impl Client {
         })
     }
 
-    /// For `chat`, the whole call; for `chat_stream`, the wait
+    /// For `chat` and `embed`, the whole call; for `chat_stream`, the wait
     /// for the answer and the longest silence between two chunks.
     pub fn with_timeout(mut self, timeout: Duration) -> Client {
         self.timeout = timeout;
         self
     }
 
-    /// The most a `chat` answer, or any error body, may hold
+    /// The most a `chat` or `embed` answer, or any error body, may hold
     /// (default 32 MiB). A larger one is a `Malformed` error. Streams are
     /// not capped in total; each event is.
     pub fn with_max_response_bytes(mut self, max: usize) -> Client {

@@ -36,7 +36,7 @@ serde_json = "1"
 ```
 
 ```rust
-use sarathi_tools::{BoxFuture, Mode, Policy, Tool, ToolSet, ToolSpec, Toolbox, Verdict};
+use sarathi_tools::{BoxFuture, CallContext, Mode, Policy, Tool, ToolSet, ToolSpec, Toolbox, Verdict};
 use serde_json::{Value, json};
 
 struct WordCount;
@@ -47,7 +47,7 @@ impl Tool for WordCount {
         ToolSpec::new("word_count", "Counts the words in a text.", schema).read_only()
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(&'a self, input: &'a Value, _: &'a CallContext) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let text = input["text"].as_str().ok_or("`text` is missing")?;
             Ok(text.split_whitespace().count().to_string())

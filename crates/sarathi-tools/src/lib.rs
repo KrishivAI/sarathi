@@ -14,6 +14,7 @@ mod hook;
 mod policy;
 mod rule;
 mod runner;
+mod stop;
 mod tool;
 
 pub use gate::{Access, AskRequest, Gate, PermissionHost};
@@ -21,7 +22,8 @@ pub use hook::{Hook, Hooks, PostAction, PostTool, PreAction, PreTool, StopAction
 pub use policy::{Mode, Policy, Scope, Verdict};
 pub use rule::{Effect, Rule, RuleError};
 pub use runner::{Disposition, Executed, Prepared, Ready, ToolRunner};
-pub use tool::{BoxFuture, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbox};
+pub use stop::StopSignal;
+pub use tool::{BoxFuture, CallContext, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbox};
 
 #[cfg(test)]
 mod testutil;

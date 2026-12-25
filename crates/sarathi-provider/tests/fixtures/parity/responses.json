@@ -140,6 +140,34 @@
           "retry_after": null
         }
       }
+    },
+    {
+      "name": "openai embeddings are ordered by index",
+      "op": "embed",
+      "target": {
+        "kind": "openai",
+        "base_url": "{base}"
+      },
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"te3\",\"data\":[{\"index\":1,\"embedding\":[0.25]},{\"index\":0,\"embedding\":[0.5]}],\"usage\":{\"prompt_tokens\":4}}",
+      "model": "te3",
+      "expect": {
+        "ok": {
+          "model": "te3",
+          "prompt_tokens": 4,
+          "vectors": [
+            [
+              0.5
+            ],
+            [
+              0.25
+            ]
+          ]
+        }
+      }
     }
   ]
 }

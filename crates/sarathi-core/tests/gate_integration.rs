@@ -14,7 +14,9 @@ use sarathi_core::driver::{Driver, DriverConfig};
 use sarathi_core::gate::EvidenceKinds;
 use sarathi_core::toolbox::{SharedGate, ToolboxTools};
 use sarathi_protocol::{Decision, Outcome};
-use sarathi_tools::{BoxFuture, Effect, Hooks, Mode, Policy, Rule, Scope, ToolSpec, Toolbox};
+use sarathi_tools::{
+    BoxFuture, CallContext, Effect, Hooks, Mode, Policy, Rule, Scope, ToolSpec, Toolbox,
+};
 use serde_json::{Value, json};
 
 /// A page: `look` shows it (evidence of kind `look`; it fails while `broken`), `edit` sets it.
@@ -34,7 +36,12 @@ impl Toolbox for Page {
         ]
     }
 
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         let out = match name {
             "look" if *self.broken.lock().unwrap() => Err("the render failed".to_owned()),
             "look" => Ok(format!("page: {}", self.text.lock().unwrap())),
@@ -203,7 +210,12 @@ async fn a_host_tool_named_plan_is_refused_by_the_gate() {
         fn tools(&self) -> Vec<ToolSpec> {
             vec![ToolSpec::new("plan", "the host's own", json!({"type":"object"})).read_only()]
         }
-        fn call<'a>(&'a mut self, _: &str, _: &Value) -> BoxFuture<'a, Result<String, String>> {
+        fn call<'a>(
+            &'a mut self,
+            _: &'a str,
+            _: &'a Value,
+            _: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
             Box::pin(std::future::ready(Ok(String::new())))
         }
     }

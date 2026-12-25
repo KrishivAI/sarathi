@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::gate::{Access, Gate};
 use crate::hook::Hooks;
-use crate::tool::{ToolSpec, Toolbox};
+use crate::tool::{CallContext, ToolSpec, Toolbox};
 
 /// What became of a call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +139,10 @@ impl<T: Toolbox> ToolRunner<T> {
     }
 
     /// The second half: runs the tool and the post-tool hooks. Call it after the start mark is on disk.
-    pub async fn execute(&mut self, call: &CallId, ready: Ready) -> Executed {
+    ///
+    /// `cx` carries the call's id and its stop signal: a host that wants to interrupt the call keeps a clone of
+    /// [`CallContext::stop`] and fires it, and goes on polling this future.
+    pub async fn execute(&mut self, cx: &CallContext, ready: Ready) -> Executed {
         let Ready {
             name,
             spec,
@@ -147,7 +150,8 @@ impl<T: Toolbox> ToolRunner<T> {
             asked,
             ..
         } = ready;
-        let (text, is_error) = match self.toolbox.call(&name, &input).await {
+        let call = &cx.call;
+        let (text, is_error) = match self.toolbox.call(&name, &input, cx).await {
             Ok(t) => (t, false),
             Err(t) => (t, true),
         };
@@ -168,10 +172,10 @@ impl<T: Toolbox> ToolRunner<T> {
     /// Both halves in one call, for a host that keeps no log between them. Never an error: every outcome is a result
     /// the model can read. A host with a log between the halves uses [`prepare`](Self::prepare) and
     /// [`execute`](Self::execute) instead.
-    pub async fn run(&mut self, call: &CallId, name: &str, input: Value) -> Executed {
-        match self.prepare(call, name, input).await {
+    pub async fn run(&mut self, cx: &CallContext, name: &str, input: Value) -> Executed {
+        match self.prepare(&cx.call, name, input).await {
             Prepared::Refused(done) => done,
-            Prepared::Ready(ready) => self.execute(call, ready).await,
+            Prepared::Ready(ready) => self.execute(cx, ready).await,
         }
     }
 }
@@ -223,7 +227,11 @@ mod tests {
         fn subject(&self, input: &Value) -> Option<String> {
             input.get("path")?.as_str().map(str::to_owned)
         }
-        fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        fn call<'a>(
+            &'a self,
+            input: &'a Value,
+            _: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
             *self.0.lock().unwrap() += 1;
             let fail = input.get("fail").is_some();
             Box::pin(async move {
@@ -249,6 +257,10 @@ mod tests {
         set.add(Counter(n.clone(), read_only)).unwrap();
         (ToolRunner::new(set, gate, hooks), n)
     }
+    fn cx() -> CallContext {
+        CallContext::new(id())
+    }
+
     fn id() -> CallId {
         "c".into()
     }
@@ -256,7 +268,7 @@ mod tests {
     #[test]
     fn a_permitted_call_runs_and_carries_its_evidence_kind() {
         let (mut r, n) = runner(true, Gate::new(Policy::default(), None), Hooks::new());
-        let out = block_on(r.run(&id(), "look", json!({"path":"a"})));
+        let out = block_on(r.run(&cx(), "look", json!({"path":"a"})));
         assert_eq!(out.disposition, Disposition::Ran);
         assert_eq!((out.text.as_str(), out.is_error), ("seen", false));
         assert_eq!(out.evidence.as_deref(), Some("look"));
@@ -267,7 +279,7 @@ mod tests {
     #[test]
     fn a_tool_failure_is_an_observation() {
         let (mut r, _) = runner(true, Gate::new(Policy::default(), None), Hooks::new());
-        let out = block_on(r.run(&id(), "look", json!({"fail":1})));
+        let out = block_on(r.run(&cx(), "look", json!({"fail":1})));
         assert_eq!(out.disposition, Disposition::Ran);
         assert!(out.is_error && out.text == "boom");
     }
@@ -276,7 +288,7 @@ mod tests {
     fn a_refused_call_never_reaches_the_tool() {
         // Not read-only, default mode, no host: the ask fails closed.
         let (mut r, n) = runner(false, Gate::new(Policy::default(), None), Hooks::new());
-        let out = block_on(r.run(&id(), "look", json!({})));
+        let out = block_on(r.run(&cx(), "look", json!({})));
         assert_eq!(out.disposition, Disposition::Denied);
         assert!(out.is_error && out.evidence.is_none());
         assert_eq!(*n.lock().unwrap(), 0);
@@ -289,11 +301,11 @@ mod tests {
         );
         let (mut r, n) = runner(true, Gate::new(p, None), Hooks::new());
         assert_eq!(
-            block_on(r.run(&id(), "look", json!({"path":"secret/key"}))).disposition,
+            block_on(r.run(&cx(), "look", json!({"path":"secret/key"}))).disposition,
             Disposition::Denied
         );
         assert_eq!(
-            block_on(r.run(&id(), "look", json!({"path":"public/a"}))).disposition,
+            block_on(r.run(&cx(), "look", json!({"path":"public/a"}))).disposition,
             Disposition::Ran
         );
         assert_eq!(*n.lock().unwrap(), 1);
@@ -304,11 +316,11 @@ mod tests {
         let gate = Gate::new(Policy::default(), Some(Arc::new(Yes)));
         let (mut r, n) = runner(false, gate, Hooks::new());
         assert_eq!(
-            block_on(r.run(&id(), "look", json!({}))).disposition,
+            block_on(r.run(&cx(), "look", json!({}))).disposition,
             Disposition::Ran
         );
         assert_eq!(*n.lock().unwrap(), 1);
-        let out = block_on(r.run(&id(), "lok", json!({})));
+        let out = block_on(r.run(&cx(), "lok", json!({})));
         assert_eq!(out.disposition, Disposition::Unknown);
         assert!(out.text.contains("the tools are: look"), "{}", out.text);
     }
@@ -322,7 +334,7 @@ mod tests {
         };
         assert_eq!(*n.lock().unwrap(), 0, "prepared, not run");
         assert_eq!(ready.asked, Some(Decision::AllowOnce));
-        let out = block_on(r.execute(&id(), ready));
+        let out = block_on(r.execute(&cx(), ready));
         assert_eq!((out.disposition, *n.lock().unwrap()), (Disposition::Ran, 1));
         assert_eq!(out.asked, Some(Decision::AllowOnce));
         let (mut r, n) = runner(false, Gate::new(Policy::default(), None), Hooks::new());
@@ -356,10 +368,10 @@ mod tests {
         let mut hooks = Hooks::new();
         hooks.add(Arc::new(Guard));
         let (mut r, n) = runner(true, Gate::new(Policy::default(), None), hooks);
-        let blocked = block_on(r.run(&id(), "look", json!({"path":".."})));
+        let blocked = block_on(r.run(&cx(), "look", json!({"path":".."})));
         assert_eq!(blocked.disposition, Disposition::Blocked);
         assert_eq!(*n.lock().unwrap(), 0);
-        let out = block_on(r.run(&id(), "look", json!({"path":"old"})));
+        let out = block_on(r.run(&cx(), "look", json!({"path":"old"})));
         assert_eq!(out.input, json!({"path":"new"}));
         assert_eq!(out.text, "[seen]");
     }
@@ -370,7 +382,7 @@ mod toolbox_tests {
     use super::*;
     use crate::policy::Policy;
     use crate::testutil::block_on;
-    use crate::tool::BoxFuture;
+    use crate::tool::{BoxFuture, Tool, ToolSet};
     use serde_json::json;
 
     /// The shape of a host's own toolbox: one object, mutable state shared by its tools.
@@ -384,8 +396,9 @@ mod toolbox_tests {
         }
         fn call<'a>(
             &'a mut self,
-            name: &str,
-            input: &Value,
+            name: &'a str,
+            input: &'a Value,
+            _: &'a CallContext,
         ) -> BoxFuture<'a, Result<String, String>> {
             let r = match name {
                 "edit" => {
@@ -405,8 +418,37 @@ mod toolbox_tests {
         let policy = Policy::new(crate::Mode::AcceptEdits);
         let mut r = ToolRunner::new(Draft(Vec::new()), Gate::new(policy, None), Hooks::new());
         let id: CallId = "c".into();
-        block_on(r.run(&id, "edit", json!({"line":"a"})));
-        block_on(r.run(&id, "edit", json!({"line":"b"})));
-        assert_eq!(block_on(r.run(&id, "look", json!({}))).text, "a\nb");
+        block_on(r.run(&CallContext::new(id.clone()), "edit", json!({"line":"a"})));
+        block_on(r.run(&CallContext::new(id.clone()), "edit", json!({"line":"b"})));
+        assert_eq!(
+            block_on(r.run(&CallContext::new(id.clone()), "look", json!({}))).text,
+            "a\nb"
+        );
+    }
+
+    /// A tool that answers with what its context holds.
+    struct Context;
+    impl Tool for Context {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec::new("context", "d", json!({})).read_only()
+        }
+        fn call<'a>(
+            &'a self,
+            _: &'a Value,
+            cx: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move { Ok(format!("{:?} {}", cx.call, cx.stop.is_stopped())) })
+        }
+    }
+
+    #[test]
+    fn a_runner_hands_the_tool_the_context_it_was_given() {
+        let mut tools = ToolSet::new();
+        tools.add(Context).unwrap();
+        let mut r = ToolRunner::new(tools, Gate::new(Policy::default(), None), Hooks::new());
+        let cx = CallContext::new("c".into());
+        cx.stop.fire();
+        let out = block_on(r.run(&cx, "context", json!({})));
+        assert_eq!(out.text, format!("{:?} true", cx.call));
     }
 }

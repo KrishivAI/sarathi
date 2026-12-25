@@ -1,17 +1,14 @@
 // Derived from Ultrafast Gateway @ c9c3eaf (MIT); see PROVENANCE.md
 // SPDX-License-Identifier: Apache-2.0
-//! Embeddings over HTTP: the address, the headers and the body that are really sent, and the vectors in the order of
-//! the texts.
+//! Embeddings over HTTP for the providers the `server` feature adds, beside the OpenAI-style ones: the address, the
+//! key and the vectors in the order of the texts. The OpenAI-style call has its own tests in `embed.rs`.
 #![cfg(feature = "server")]
 #![expect(clippy::unwrap_used, reason = "test code")]
 
 mod common;
 
-use std::collections::BTreeMap;
-
 use common::*;
-use sarathi_provider::wire::embeddings::EmbeddingsRequest;
-use sarathi_provider::{Client, Error, ErrorKind, ProviderKind, Target};
+use sarathi_provider::{Client, EmbeddingsRequest, Error, ErrorKind, ProviderKind, Target};
 
 const KEY: &str = "embed-key-1";
 
@@ -23,34 +20,12 @@ const OPENAI_EMB: &str = r#"{"model":"te3","data":[{"index":1,"embedding":[0.25]
 const GEMINI_EMB: &str = r#"{"embeddings":[{"values":[0.5]},{"values":[0.25]}]}"#;
 
 fn two() -> EmbeddingsRequest {
-    EmbeddingsRequest::new("te3", vec!["a".into(), "b".into()])
-}
-
-fn tags() -> BTreeMap<String, String> {
-    BTreeMap::from([("team".to_string(), "x".to_string())])
+    EmbeddingsRequest::new("te3", ["a", "b"]).tag("team", "x")
 }
 
 async fn refused(target: Target) -> Error {
     let client = Client::new(target).unwrap();
-    client.embed(&two(), &tags()).await.unwrap_err()
-}
-
-#[tokio::test]
-async fn a_gateway_gets_the_tags_and_the_answer_is_in_the_order_of_the_texts() {
-    let s = serve(Script::json(200, OPENAI_EMB)).await;
-    let client = Client::new(Target::gateway(&s.url, KEY)).unwrap();
-    let mut request = two();
-    request.dimensions = Some(1);
-    let answer = client.embed(&request, &tags()).await.unwrap();
-    assert_eq!(answer.vectors, [[0.5], [0.25]]);
-    assert_eq!(answer.prompt_tokens, Some(4));
-    assert_eq!(answer.model, "te3");
-
-    let r = s.only();
-    assert!(r.starts_with("post /v1/embeddings "), "{r}");
-    assert!(r.contains(&format!("authorization: bearer {KEY}")), "{r}");
-    assert!(r.contains(r#"x-krishiv-tags: {"team":"x"}"#), "{r}");
-    assert!(r.contains(r#""dimensions":1"#), "{r}");
+    client.embed(two()).await.unwrap_err()
 }
 
 #[tokio::test]
@@ -81,7 +56,7 @@ async fn a_provider_gets_its_own_address_and_no_tags() {
     for (target, body, path, key) in cases {
         let s = serve(Script::json(200, body)).await;
         let client = Client::new(target(&s.url)).unwrap();
-        let answer = client.embed(&two(), &tags()).await.unwrap();
+        let answer = client.embed(two()).await.unwrap();
         assert_eq!(answer.vectors, [[0.5], [0.25]], "{path}");
 
         let r = s.only();
@@ -99,7 +74,6 @@ async fn a_provider_without_embeddings_is_refused_before_anything_is_sent() {
         let s = serve(Script::json(200, OPENAI_EMB)).await;
         let e = refused(Target::provider(kind, &s.url, KEY)).await;
         assert_eq!(e.kind, ErrorKind::InvalidRequest, "{e:?}");
-        assert!(e.message.contains(kind.as_str()), "{e:?}");
         assert!(s.requests().is_empty());
     }
 }
@@ -126,12 +100,4 @@ async fn a_redirect_is_not_followed() {
     let e = refused(Target::gateway(&s.url, KEY)).await;
     assert_eq!(e.status, Some(302));
     assert!(other.requests().is_empty());
-}
-
-#[tokio::test]
-async fn an_answer_over_the_limit_is_refused() {
-    let s = serve(Script::json(200, OPENAI_EMB)).await;
-    let client = Client::new(Target::gateway(&s.url, KEY)).unwrap();
-    let client = client.with_max_response_bytes(16);
-    client.embed(&two(), &tags()).await.unwrap_err();
 }

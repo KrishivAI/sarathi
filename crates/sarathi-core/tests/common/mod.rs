@@ -16,15 +16,15 @@ use std::time::Duration;
 
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
-    BoxFuture, CallFailure, Driver, DriverConfig, Handle, ModelCaller, PermissionHost, Received,
-    StopSignal, Tools,
+    AskContext, BoxFuture, CallFailure, DeltaSink, Driver, DriverConfig, Handle, ModelCaller,
+    PermissionHost, Received, SendContext, StopSignal, Tools,
 };
 use sarathi_core::{Effect, Limits, ModelProfile, ToolDef, Verdict};
 use sarathi_log::{
     Body, Entry, ForkPoint, LogError, LogHeader, LogStore, MemoryStore, RequestParts,
 };
 use sarathi_log::{Durability, Loaded, Log, SessionId};
-use sarathi_protocol::{CallId, ErrorKind, Event, Op, RawJson, Seq, ToolOutput};
+use sarathi_protocol::{CallId, DeltaKind, ErrorKind, Event, Op, RawJson, Seq, ToolOutput};
 use sarathi_provider::{Endpoint, MessagesRequest};
 
 pub fn raw(s: &str) -> RawJson {
@@ -42,6 +42,10 @@ pub enum Reply {
     Slow(Duration, String),
     /// A Messages answer body that cost this many micro-dollars.
     Priced(u64, String),
+    /// These pieces of text are pushed, then the body answers.
+    Streamed(Vec<&'static str>, String),
+    /// This piece is pushed, and the body answers once the gate is opened.
+    Gated(&'static str, Arc<tokio::sync::Notify>, String),
 }
 
 impl Reply {
@@ -87,6 +91,10 @@ pub fn message(content: &str, stop: &str) -> String {
 pub struct Script {
     replies: Mutex<VecDeque<Reply>>,
     pub bodies: Mutex<Vec<Vec<u8>>>,
+    /// The sink of every send, kept past the call.
+    pub sinks: Mutex<Vec<DeltaSink>>,
+    /// Sent while the first answer is polled.
+    pub sends: OnceLock<(Handle, Op)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -96,7 +104,7 @@ impl Scripted {
     pub fn new(replies: Vec<Reply>) -> Self {
         Scripted(Arc::new(Script {
             replies: Mutex::new(replies.into()),
-            bodies: Mutex::new(Vec::new()),
+            ..Script::default()
         }))
     }
 
@@ -133,14 +141,29 @@ impl ModelCaller for Scripted {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, body: Vec<u8>, cx: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         self.0.bodies.lock().unwrap().push(body);
         let reply = self.0.replies.lock().unwrap().pop_front();
+        self.0.sinks.lock().unwrap().push(cx.deltas.clone());
         Box::pin(async move {
             match reply {
                 None => Err(CallFailure::new(ErrorKind::Upstream, "script exhausted")),
                 Some(Reply::Fail(kind)) => Err(CallFailure::new(kind, "scripted failure")),
                 Some(Reply::Body(b)) => anthropic::answer(&raw(&b)),
+                Some(Reply::Streamed(pieces, b)) => {
+                    for p in pieces {
+                        cx.deltas.push(0, DeltaKind::Text, p);
+                    }
+                    if let Some((handle, op)) = self.0.sends.get() {
+                        handle.send(op.clone());
+                    }
+                    anthropic::answer(&raw(&b))
+                }
+                Some(Reply::Gated(piece, gate, b)) => {
+                    cx.deltas.push(0, DeltaKind::Text, piece);
+                    gate.notified().await;
+                    anthropic::answer(&raw(&b))
+                }
                 Some(Reply::Priced(micros, b)) => {
                     anthropic::answer(&raw(&b)).map(|r| r.with_cost(micros))
                 }
@@ -275,13 +298,7 @@ impl Tools for TestTools {
 pub struct Host(pub Option<sarathi_protocol::Decision>);
 
 impl PermissionHost for Host {
-    fn ask(
-        &self,
-        _: &CallId,
-        _: &str,
-        _: &RawJson,
-        _: Option<&str>,
-    ) -> sarathi_core::driver::AskReply {
+    fn ask(&self, _: &AskContext<'_>) -> sarathi_core::driver::AskReply {
         match &self.0 {
             Some(d) => sarathi_core::driver::AskReply::Decided(d.clone()),
             None => sarathi_core::driver::AskReply::Pending,

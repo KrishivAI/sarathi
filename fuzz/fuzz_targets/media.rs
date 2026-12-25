@@ -44,11 +44,11 @@ fn assert_json(body: &[u8], what: &str) {
 }
 
 fn embeddings_request(_: u8, body: &[u8]) {
-    let Ok(request) = embeddings::parse_request(body) else {
+    let Ok(parsed) = embeddings::parse_request(body) else {
         return;
     };
     for kind in common::KINDS {
-        if let Ok(built) = embeddings::build_request(&common::target(kind), &request) {
+        if let Ok(built) = embeddings::build_request(&common::target(kind), &parsed.request) {
             assert_json(&built.body, "an embeddings request");
         }
     }
@@ -143,8 +143,7 @@ fn embeddings_answer(variant: u8, body: &[u8]) {
     let inputs = vec!["input".to_owned(); usize::from(variant.wrapping_sub(b'0')) % 8];
     let request = embeddings::EmbeddingsRequest::new("model", inputs);
     for kind in common::KINDS {
-        let target = common::target(kind);
-        let Ok(answer) = embeddings::parse_response(&target, &request, 200, body) else {
+        let Ok(answer) = embeddings::parse_response_from(kind, 200, body, &request) else {
             continue;
         };
         for encoding in [embeddings::Encoding::Float, embeddings::Encoding::Base64] {

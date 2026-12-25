@@ -5,12 +5,11 @@ use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use sarathi_context::{ContextError, SpillLimits, SpillStore};
 use sarathi_log::{RequestParts, SessionId};
-use sarathi_protocol::{CallId, Decision, ErrorKind, RawJson, ResponseView, ToolOutput};
-use tokio::sync::Notify;
+use sarathi_protocol::{CallId, Decision, DeltaKind, ErrorKind, RawJson, ResponseView, ToolOutput};
+use sarathi_tools::StopSignal;
 
 use crate::core::{Answer, Verdict};
 use crate::profile::ToolDef;
@@ -107,6 +106,67 @@ impl CallFailure {
     }
 }
 
+/// One piece of a streamed answer, as a [`DeltaSink`] receives it.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy)]
+pub struct Delta<'a> {
+    /// The content block of the answer the piece belongs to.
+    pub block: u32,
+    /// What the piece is.
+    pub kind: DeltaKind,
+    /// The piece itself.
+    pub text: &'a str,
+}
+
+/// Where [`ModelCaller::send`] puts the pieces of a streamed answer. Cloneable, so a caller can move it into the
+/// task that reads the stream. The default drops them.
+#[derive(Clone, Default)]
+pub struct DeltaSink(Option<Arc<DeltaFn>>);
+
+type DeltaFn = dyn Fn(Delta<'_>) + Send + Sync;
+
+impl DeltaSink {
+    /// A sink that hands each piece to `f`.
+    pub fn new(f: impl Fn(Delta<'_>) + Send + Sync + 'static) -> Self {
+        DeltaSink(Some(Arc::new(f)))
+    }
+
+    /// Pushes one piece of the content block `block` of the answer. The pieces are for display: a caller that sends
+    /// a request again after a failure may push some twice, and the answer it returns is the one that counts.
+    ///
+    /// The driver drops what is pushed after [`ModelCaller::send`] has returned or after the call was cancelled. It
+    /// holds at most 4,096 pieces that it has not reported yet and drops what is pushed while it holds that many.
+    pub fn push(&self, block: u32, kind: DeltaKind, text: &str) {
+        if let Some(f) = &self.0 {
+            f(Delta { block, kind, text });
+        }
+    }
+}
+
+impl std::fmt::Debug for DeltaSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeltaSink").finish_non_exhaustive()
+    }
+}
+
+/// What [`ModelCaller::send`] is given besides the request.
+///
+/// A host's own caller pushes to `deltas` to stream. The callers in this crate ([`crate::anthropic`] and
+/// [`crate::openai`]) push nothing in 0.1, so a run through them has no `Event::Delta`.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default)]
+pub struct SendContext {
+    /// Where to push the pieces of a streamed answer.
+    pub deltas: DeltaSink,
+}
+
+impl SendContext {
+    /// A context that sends pieces to `deltas`.
+    pub fn new(deltas: DeltaSink) -> Self {
+        SendContext { deltas }
+    }
+}
+
 /// How the driver reaches a model: one provider protocol for the whole session.
 ///
 /// The caller renders what goes into the session prefix and the tool results, builds a request body from the log's
@@ -137,8 +197,15 @@ pub trait ModelCaller: Send + Sync {
     /// The parts cannot make a request of this protocol.
     fn prepare(&self, parts: &RequestParts<'_>) -> Result<(Vec<u8>, Self::Prepared), CallFailure>;
 
-    /// Makes the call.
-    fn send(&self, request: Self::Prepared) -> BoxFuture<'_, Result<Received, CallFailure>>;
+    /// Makes the call. A caller that streams hands each piece of the answer to [`SendContext::deltas`] as it
+    /// arrives; the driver reports it as [`sarathi_protocol::Event::Delta`]. Streaming is optional: the built-in
+    /// callers push nothing in 0.1, and the returned [`Received`] alone is what the driver logs. A caller that wraps
+    /// another one passes `cx` on.
+    fn send(
+        &self,
+        request: Self::Prepared,
+        cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>>;
 
     /// Reads an answer stored in the log back (`body` and its `content` range), for a resumed turn.
     ///
@@ -307,12 +374,43 @@ pub enum AskReply {
     Pending,
 }
 
+/// What a [`PermissionHost`] is asked.
+#[non_exhaustive]
+#[derive(Debug, Clone)]
+pub struct AskContext<'a> {
+    /// The call that needs a decision.
+    pub call: &'a CallId,
+    /// The tool's name.
+    pub tool: &'a str,
+    /// The call's input, as the model wrote it.
+    pub input: &'a RawJson,
+    /// What the call acts on, such as a path or a command: an "always allow" answer covers later calls of `tool`
+    /// on the same subject, or, without one, only calls with the same input. Show it to the person who decides.
+    pub subject: Option<&'a str>,
+}
+
+impl<'a> AskContext<'a> {
+    /// A question about `call`, for a host that tests its own answers.
+    pub fn new(
+        call: &'a CallId,
+        tool: &'a str,
+        input: &'a RawJson,
+        subject: Option<&'a str>,
+    ) -> Self {
+        AskContext {
+            call,
+            tool,
+            input,
+            subject,
+        }
+    }
+}
+
 /// Who answers when a permission rule says to ask.
 pub trait PermissionHost: Send + Sync {
-    /// Asked once per call that needs a decision. `subject` is what the call acts on, such as a path or a command:
-    /// [`Decision::AllowAlways`] covers later calls of `tool` on the same subject, or, without one, only calls with the
-    /// same input. Show it to the person who decides.
-    fn ask(&self, call: &CallId, tool: &str, input: &RawJson, subject: Option<&str>) -> AskReply;
+    /// Asked once per call that needs a decision. It does not wait: a host that must ask a person returns
+    /// [`AskReply::Pending`] and sends the answer later as [`sarathi_protocol::Op::ToolDecision`].
+    fn ask(&self, cx: &AskContext<'_>) -> AskReply;
 }
 
 /// A host with no one to ask: every question is answered with a denial.
@@ -320,7 +418,7 @@ pub trait PermissionHost: Send + Sync {
 pub struct DenyAsks;
 
 impl PermissionHost for DenyAsks {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
+    fn ask(&self, _: &AskContext<'_>) -> AskReply {
         AskReply::Decided(Decision::Deny {
             reason: "no one is available to allow this call".into(),
         })
@@ -332,55 +430,8 @@ impl PermissionHost for DenyAsks {
 pub struct AskByOp;
 
 impl PermissionHost for AskByOp {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
+    fn ask(&self, _: &AskContext<'_>) -> AskReply {
         AskReply::Pending
-    }
-}
-
-/// Fires once, when an interrupt asks a running tool to stop.
-#[derive(Debug, Clone, Default)]
-pub struct StopSignal(Arc<StopInner>);
-
-#[derive(Debug, Default)]
-struct StopInner {
-    fired: AtomicBool,
-    notify: Notify,
-}
-
-impl StopSignal {
-    /// A signal that has not fired.
-    pub fn new() -> Self {
-        StopSignal::default()
-    }
-
-    /// A signal that has already fired: for a host testing how its tool stops.
-    pub fn fired() -> Self {
-        let s = StopSignal::default();
-        s.fire();
-        s
-    }
-
-    /// Whether it fired.
-    pub fn is_stopped(&self) -> bool {
-        self.0.fired.load(Ordering::Acquire)
-    }
-
-    /// Waits until it fires.
-    pub async fn stopped(&self) {
-        loop {
-            // Registered before the check, so a fire between the check and the wait is not missed.
-            let mut notified = std::pin::pin!(self.0.notify.notified());
-            notified.as_mut().enable();
-            if self.is_stopped() {
-                return;
-            }
-            notified.await;
-        }
-    }
-
-    pub(crate) fn fire(&self) {
-        self.0.fired.store(true, Ordering::Release);
-        self.0.notify.notify_waiters();
     }
 }
 

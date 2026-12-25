@@ -19,7 +19,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sarathi_core::ToolDef;
-use sarathi_core::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use sarathi_core::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use sarathi_log::RequestParts;
 use sarathi_protocol::{CallId, ErrorKind, RawJson};
 use sarathi_provider::wire::classify::kind_of_status;
@@ -94,9 +94,13 @@ impl<C: ModelCaller> ModelCaller for Recording<C> {
         Ok((body, Sent { request, inner }))
     }
 
-    fn send(&self, sent: Self::Prepared) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        sent: Self::Prepared,
+        cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let Sent { request, inner } = sent;
-        let call = self.inner.send(inner);
+        let call = self.inner.send(inner, cx);
         Box::pin(async move {
             let result = call.await;
             let response = match &result {
@@ -195,7 +199,11 @@ impl<C: ModelCaller> ModelCaller for Replaying<C> {
         Ok((body, Sent { request, inner }))
     }
 
-    fn send(&self, sent: Self::Prepared) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        sent: Self::Prepared,
+        _cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let next = lock(&self.queue).pop_front();
         let parse = self.parse;
         Box::pin(async move {
@@ -298,7 +306,11 @@ impl<C: ModelCaller> ModelCaller for Scripted<C> {
         Ok((body, Sent { request, inner }))
     }
 
-    fn send(&self, sent: Self::Prepared) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        sent: Self::Prepared,
+        _cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         lock(&self.sent).push(sent.request);
         let next = lock(&self.replies).pop_front();
         Box::pin(async move {
@@ -320,7 +332,9 @@ impl<C: ModelCaller> ModelCaller for Scripted<C> {
 mod tests {
     use super::*;
     use sarathi_core::anthropic::{AnthropicCaller, answer};
+    use sarathi_core::driver::DeltaSink;
     use sarathi_log::Slice;
+    use sarathi_protocol::DeltaKind;
     use sarathi_protocol::Seq;
     use sarathi_provider::{Chain, Client, Slot, Target};
 
@@ -347,7 +361,8 @@ mod tests {
         fn prepare(&self, _: &RequestParts<'_>) -> Result<(Vec<u8>, ()), CallFailure> {
             Err(CallFailure::new(ErrorKind::InvalidRequest, "unused"))
         }
-        fn send(&self, (): ()) -> BoxFuture<'_, Result<Received, CallFailure>> {
+        fn send(&self, (): (), cx: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
+            cx.deltas.push(0, DeltaKind::Text, "piece");
             let r = lock(&self.0).pop_front();
             Box::pin(async move {
                 r.unwrap_or_else(|| Err(CallFailure::new(ErrorKind::Upstream, "empty")))
@@ -413,7 +428,7 @@ mod tests {
         let script = Scripted::new(real(), [ok()]);
         let (scripted, held) = script.prepare(&parts).unwrap();
         assert_eq!(scripted, body);
-        script.send(held).await.unwrap();
+        script.send(held, SendContext::default()).await.unwrap();
         assert_eq!(script.requests(), [text]);
     }
 
@@ -422,19 +437,39 @@ mod tests {
         let rec = Recording::new(Live(Mutex::new(
             vec![ok(), failure(Some(503)), failure(None)].into(),
         )));
-        let first = rec.send(sent(r#"{"a":1}"#)).await.unwrap();
-        assert!(rec.send(sent(r#"{"a":2}"#)).await.is_err());
-        assert!(rec.send(sent(r#"{"a":3}"#)).await.is_err());
+        let first = rec
+            .send(sent(r#"{"a":1}"#), SendContext::default())
+            .await
+            .unwrap();
+        assert!(
+            rec.send(sent(r#"{"a":2}"#), SendContext::default())
+                .await
+                .is_err()
+        );
+        assert!(
+            rec.send(sent(r#"{"a":3}"#), SendContext::default())
+                .await
+                .is_err()
+        );
         let cassette = rec.cassette("m", "2026-11-26");
         assert_eq!(cassette.entries.len(), 3);
 
         let rep = Replaying::new(Live(Mutex::new(VecDeque::new())), cassette, answer);
-        let again = rep.send(sent(r#"{"a":1}"#)).await.unwrap();
+        let again = rep
+            .send(sent(r#"{"a":1}"#), SendContext::default())
+            .await
+            .unwrap();
         assert_eq!(again.body, first.body);
         assert_eq!(again.content, first.content);
-        let f = rep.send(sent(r#"{"a":2}"#)).await.unwrap_err();
+        let f = rep
+            .send(sent(r#"{"a":2}"#), SendContext::default())
+            .await
+            .unwrap_err();
         assert_eq!((f.kind, f.status), (ErrorKind::Upstream, Some(503)));
-        let f = rep.send(sent(r#"{"a":3}"#)).await.unwrap_err();
+        let f = rep
+            .send(sent(r#"{"a":3}"#), SendContext::default())
+            .await
+            .unwrap_err();
         assert_eq!(f.kind, ErrorKind::Network);
         assert_eq!(rep.remaining(), 0);
     }
@@ -442,27 +477,53 @@ mod tests {
     #[tokio::test]
     async fn a_changed_request_names_its_field_and_a_longer_run_is_refused() {
         let rec = Recording::new(Live(Mutex::new(vec![ok()].into())));
-        rec.send(sent(r#"{"system":"a","n":1}"#)).await.unwrap();
+        rec.send(sent(r#"{"system":"a","n":1}"#), SendContext::default())
+            .await
+            .unwrap();
         let rep = Replaying::new(
             Live(Mutex::new(VecDeque::new())),
             rec.cassette("m", "2026-11-26"),
             answer,
         );
-        let f = rep.send(sent(r#"{"system":"b","n":1}"#)).await.unwrap_err();
+        let f = rep
+            .send(sent(r#"{"system":"b","n":1}"#), SendContext::default())
+            .await
+            .unwrap_err();
         assert_eq!(f.kind, ErrorKind::InvalidRequest);
         assert!(f.detail.contains("system"), "{}", f.detail);
-        let f = rep.send(sent("{}")).await.unwrap_err();
+        let f = rep
+            .send(sent("{}"), SendContext::default())
+            .await
+            .unwrap_err();
         assert!(f.detail.contains("no more calls"), "{}", f.detail);
     }
 
     #[tokio::test]
     async fn a_recording_round_trips_through_the_cassette_file_format() {
         let rec = Recording::new(Live(Mutex::new(vec![ok()].into())));
-        rec.send(sent(r#"{"n":1}"#)).await.unwrap();
+        rec.send(sent(r#"{"n":1}"#), SendContext::default())
+            .await
+            .unwrap();
         let text = crate::cassette::write(&rec.cassette("m", "2026-11-26")).unwrap();
         let parsed = crate::cassette::parse(&text).unwrap();
         let rep = Replaying::new(Live(Mutex::new(VecDeque::new())), parsed, answer);
-        assert!(rep.send(sent(r#"{"n":1}"#)).await.is_ok());
+        assert!(
+            rep.send(sent(r#"{"n":1}"#), SendContext::default())
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recording_hands_the_inner_caller_its_context() {
+        let rec = Recording::new(Live(Mutex::new(vec![ok()].into())));
+        let pieces = Arc::new(Mutex::new(Vec::new()));
+        let seen = pieces.clone();
+        let sink = DeltaSink::new(move |d| lock(&seen).push(d.text.to_owned()));
+        rec.send(sent(r#"{"n":1}"#), SendContext::new(sink))
+            .await
+            .unwrap();
+        assert_eq!(*lock(&pieces), ["piece"]);
     }
 
     #[tokio::test]
@@ -471,11 +532,21 @@ mod tests {
             Live(Mutex::new(VecDeque::new())),
             [ok(), failure(Some(529))],
         );
-        assert!(s.send(sent(r#"{"n":1}"#)).await.is_ok());
-        let f = s.send(sent(r#"{"n":2}"#)).await.unwrap_err();
+        assert!(
+            s.send(sent(r#"{"n":1}"#), SendContext::default())
+                .await
+                .is_ok()
+        );
+        let f = s
+            .send(sent(r#"{"n":2}"#), SendContext::default())
+            .await
+            .unwrap_err();
         assert_eq!((f.kind, f.status), (ErrorKind::Upstream, Some(529)));
         assert_eq!(s.remaining(), 0);
-        let f = s.send(sent(r#"{"n":3}"#)).await.unwrap_err();
+        let f = s
+            .send(sent(r#"{"n":3}"#), SendContext::default())
+            .await
+            .unwrap_err();
         assert!(f.detail.contains("no more replies"), "{}", f.detail);
         assert_eq!(s.requests(), [r#"{"n":1}"#, r#"{"n":2}"#, r#"{"n":3}"#]);
     }

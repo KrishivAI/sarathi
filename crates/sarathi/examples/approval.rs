@@ -14,12 +14,12 @@ use std::sync::{Mutex, PoisonError};
 use sarathi::AgentBuilder;
 use sarathi::agent::ToolDef;
 use sarathi::agent::anthropic;
-use sarathi::agent::driver::{AskReply, PermissionHost};
-use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use sarathi::agent::driver::{AskContext, AskReply, PermissionHost};
+use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use sarathi::protocol::{CallId, Decision, ErrorKind, Op, RawJson};
 use sarathi::provider::Endpoint;
 use sarathi::session_log::RequestParts;
-use sarathi::tools::{BoxFuture as ToolFuture, Tool, ToolSpec};
+use sarathi::tools::{BoxFuture as ToolFuture, CallContext, Tool, ToolSpec};
 use serde_json::{Value, json};
 
 /// A tool with side effects, so the default mode asks before each call.
@@ -34,7 +34,11 @@ impl Tool for SendNote {
         )
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> ToolFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> ToolFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let text = input["text"].as_str().ok_or("`text` is missing")?;
             println!("  (sent: {text})");
@@ -47,7 +51,7 @@ impl Tool for SendNote {
 struct Answers(Mutex<VecDeque<Decision>>);
 
 impl PermissionHost for Answers {
-    fn ask(&self, _call: &CallId, tool: &str, input: &RawJson, _subject: Option<&str>) -> AskReply {
+    fn ask(&self, cx: &AskContext<'_>) -> AskReply {
         let decision = self
             .0
             .lock()
@@ -56,7 +60,7 @@ impl PermissionHost for Answers {
             .unwrap_or_else(|| Decision::Deny {
                 reason: "no answer".into(),
             });
-        println!("ask: {tool} {} -> {decision:?}", input.as_str());
+        println!("ask: {} {} -> {decision:?}", cx.tool, cx.input.as_str());
         AskReply::Decided(decision)
     }
 }
@@ -115,7 +119,7 @@ impl ModelCaller for Scripted {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, _body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, _body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let next = self
             .0
             .lock()

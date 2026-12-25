@@ -317,13 +317,21 @@ async fn a_redirect_is_refused_and_never_followed() {
         (e.kind, e.retryable, e.status),
         (ErrorKind::InvalidRequest, false, Some(302))
     );
+    let e = c
+        .embed(sarathi_provider::EmbeddingsRequest::new("m", ["a"]))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.kind, e.retryable, e.status),
+        (ErrorKind::InvalidRequest, false, Some(302))
+    );
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
         other.requests().is_empty(),
         "the second server was contacted"
     );
-    // chat and chat_stream (the copy has no embed call).
-    assert_eq!(first.requests().len(), 2);
+    // chat, chat_stream and embed.
+    assert_eq!(first.requests().len(), 3);
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sarathi::agent::driver::{DenyAsks, Handle, ModelCaller, PermissionHost};
 use sarathi::protocol::{Event, Op, RawJson, SessionId};
 use sarathi::session_log::{JsonlStore, LogStore};
-use sarathi::tools::{Mode, Tool, ToolSet, Toolbox};
+use sarathi::tools::{CallContext, Mode, Tool, ToolSet, Toolbox};
 use sarathi::{Agent, AgentBuilder, BuildError, Limits};
 use tokio::sync::mpsc;
 
@@ -244,7 +244,8 @@ impl Tool for Boxed {
     fn call<'a>(
         &'a self,
         input: &'a serde_json::Value,
+        cx: &'a CallContext,
     ) -> sarathi::tools::BoxFuture<'a, Result<String, String>> {
-        self.0.call(input)
+        self.0.call(input, cx)
     }
 }

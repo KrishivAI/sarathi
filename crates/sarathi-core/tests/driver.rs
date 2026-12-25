@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use sarathi_core::driver::{AskReply, Driver, PermissionHost};
+use sarathi_core::driver::{AskContext, AskReply, Driver, PermissionHost};
 use sarathi_core::{CUT_SHORT, ModelProfile, Verdict};
 use sarathi_log::{Body, LogStore};
-use sarathi_protocol::{CallId, Decision, ErrorKind, Event, Op, Outcome, RawJson};
+use sarathi_protocol::{Decision, DeltaKind, ErrorKind, Event, Op, Outcome, RawJson};
 
 /// One step of a scripted model under `profile`: call `tool` with `input`.
 fn call(profile: &ModelProfile, n: u32, tool: &str, input: &str) -> Reply {
@@ -853,8 +853,8 @@ async fn allow_always_keeps_to_its_subject_after_a_resume() {
 struct Subjects(Arc<Mutex<Vec<Option<String>>>>);
 
 impl PermissionHost for Subjects {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson, subject: Option<&str>) -> AskReply {
-        self.0.lock().unwrap().push(subject.map(Into::into));
+    fn ask(&self, cx: &AskContext<'_>) -> AskReply {
+        self.0.lock().unwrap().push(cx.subject.map(Into::into));
         AskReply::Decided(Decision::AllowOnce)
     }
 }
@@ -1086,4 +1086,221 @@ async fn a_turn_whose_first_write_fails_was_reported_started_before_it_ends() {
         .position(|e| matches!(e, Event::Done { .. }))
         .unwrap();
     assert!(started < done, "{events:#?}");
+}
+
+#[tokio::test]
+async fn the_pieces_a_caller_pushes_are_delta_events_before_the_answer() {
+    let p = ModelProfile::native();
+    let Reply::Body(body) = text("Hello.") else {
+        panic!("a text reply is a body")
+    };
+    let model = Scripted::new(vec![Reply::Streamed(vec!["Hel", "lo."], body)]);
+    let config = sarathi_core::driver::DriverConfig::new(p, defs(), "You are a test.");
+    let (mut d, _) = Driver::new(
+        config,
+        Shared::default(),
+        model,
+        TestTools::default(),
+        Host(None),
+    )
+    .await
+    .unwrap();
+    let mut seen = Vec::new();
+    d.run_turn(user("Hi."), &mut |e| match e {
+        Event::Delta { text, .. } => seen.push(text.to_string()),
+        Event::AssistantMessage { .. } => seen.push("answer".into()),
+        _ => {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(seen, ["Hel", "lo.", "answer"]);
+}
+
+fn body_of(reply: Reply) -> String {
+    let Reply::Body(body) = reply else {
+        panic!("a scripted step is a body")
+    };
+    body
+}
+
+/// The deltas' text and the answers, in the order the host saw them.
+fn streamed(seen: &mut Vec<String>) -> impl FnMut(Event) + Send + '_ {
+    |e| match e {
+        Event::Delta { text, .. } => seen.push(text.to_string()),
+        Event::AssistantMessage { .. } => seen.push("answer".into()),
+        _ => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_calls_late_pieces_are_not_reported() {
+    let p = ModelProfile::native();
+    let replies = vec![
+        Reply::Slow(Duration::from_secs(60), body_of(done(&p, "never"))),
+        done(&p, "Two."),
+    ];
+    let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
+    let handle = d.handle();
+    let mut seen = Vec::new();
+    // A task of the caller's that outlived the call still holds its sink, and pushes during the rest of the turn.
+    let late = |model: &Scripted| {
+        let kept = model.0.sinks.lock().unwrap().clone();
+        for sink in &kept {
+            sink.push(0, DeltaKind::Text, "late");
+        }
+        kept.len()
+    };
+    let end = d
+        .run_turn(user("Go."), &mut |e| {
+            if let Event::TurnStarted { .. } = e {
+                handle.send(Op::Interrupt);
+            }
+            late(&model);
+            streamed(&mut seen)(e);
+        })
+        .await
+        .unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert_eq!(late(&model), 1, "the interrupted turn called the model");
+    assert_eq!(seen, Vec::<String>::new());
+    d.run_turn(user("Two?"), &mut streamed(&mut seen))
+        .await
+        .unwrap();
+    assert_eq!(seen, ["answer"]);
+}
+
+#[tokio::test]
+async fn the_pieces_of_an_unusable_answer_are_reported_before_the_retry() {
+    let p = ModelProfile::json_object(true);
+    let replies = vec![
+        Reply::Streamed(vec!["first"], body_of(text("not json at all"))),
+        Reply::Streamed(vec!["second"], body_of(done(&p, "Recovered."))),
+    ];
+    let (mut d, _, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    d.run_turn(user("Go."), &mut streamed(&mut seen))
+        .await
+        .unwrap();
+    seen.retain(|s| s != "answer");
+    assert_eq!(seen, ["first", "second"]);
+}
+
+#[tokio::test]
+async fn pieces_come_before_the_answer_when_an_op_arrives_with_it() {
+    let p = ModelProfile::native();
+    let replies = vec![
+        Reply::Streamed(vec!["On", "e."], body_of(done(&p, "One."))),
+        done(&p, "Two."),
+    ];
+    let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
+    let steer = Op::Steer {
+        content: RawJson::string("And two."),
+    };
+    model.0.sends.set((d.handle(), steer)).unwrap();
+    let mut seen = Vec::new();
+    d.run_turn(user("Go."), &mut streamed(&mut seen))
+        .await
+        .unwrap();
+    assert_eq!(seen[..3], ["On", "e.", "answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_piece_is_reported_while_the_call_is_still_pending() {
+    let p = ModelProfile::native();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let replies = vec![Reply::Gated(
+        "early",
+        gate.clone(),
+        body_of(done(&p, "Late.")),
+    )];
+    let (mut d, _, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    let mut record = streamed(&mut seen);
+    let mut on_event = |e: Event| {
+        if let Event::Delta { .. } = e {
+            gate.notify_one();
+        }
+        record(e);
+    };
+    // The answer waits for the piece: without its report during the call, the turn never ends.
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        d.run_turn(user("Go."), &mut on_event),
+    )
+    .await
+    .expect("the piece was not reported while the call was pending")
+    .unwrap();
+    drop(record);
+    assert_eq!(seen, ["early", "answer"]);
+}
+
+#[tokio::test]
+async fn a_piece_pushed_after_the_call_returned_is_not_reported() {
+    let p = ModelProfile::native();
+    let replies = vec![Reply::Streamed(vec!["one"], body_of(done(&p, "One.")))];
+    let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    let mut record = streamed(&mut seen);
+    // Once only: a sink that admitted it would then report it, and the test would not feed itself.
+    let mut late = false;
+    d.run_turn(user("Go."), &mut |e| {
+        if matches!(e, Event::Delta { .. }) && !std::mem::replace(&mut late, true) {
+            for sink in model.0.sinks.lock().unwrap().iter() {
+                sink.push(0, DeltaKind::Text, "late");
+            }
+        }
+        record(e);
+    })
+    .await
+    .unwrap();
+    drop(record);
+    assert_eq!(seen, ["one", "answer"]);
+}
+
+#[tokio::test]
+async fn pieces_over_the_pending_limit_are_dropped() {
+    let p = ModelProfile::native();
+    let replies = vec![Reply::Streamed(vec!["x"; 5000], body_of(done(&p, "X.")))];
+    let (mut d, _, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    d.run_turn(user("Go."), &mut streamed(&mut seen))
+        .await
+        .unwrap();
+    assert_eq!(seen.len(), 4097);
+    assert_eq!(seen.last().map(String::as_str), Some("answer"));
+}
+
+/// Keeps what it was asked about, and allows it.
+#[derive(Debug, Clone, Default)]
+struct Asked(Arc<Mutex<Vec<[String; 3]>>>);
+
+impl PermissionHost for Asked {
+    fn ask(&self, cx: &AskContext<'_>) -> AskReply {
+        self.0.lock().unwrap().push([
+            cx.call.to_string(),
+            cx.tool.to_string(),
+            cx.input.as_str().to_owned(),
+        ]);
+        AskReply::Decided(Decision::AllowOnce)
+    }
+}
+
+#[tokio::test]
+async fn the_host_is_told_the_call_the_tool_and_the_input_of_an_ask() {
+    let p = ModelProfile::native();
+    let mut tools = TestTools::default();
+    tools.verdicts.insert("edit".into(), Verdict::Ask);
+    let model = Scripted::new(vec![
+        call(&p, 1, "edit", r#"{"path":"a"}"#),
+        done(&p, "Edited."),
+    ]);
+    let host = Asked::default();
+    let (mut d, _) = Driver::new(config(p), Shared::default(), model, tools, host.clone())
+        .await
+        .unwrap();
+    d.run_turn(user("Edit."), &mut |_| {}).await.unwrap();
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        [["toolu_1", "edit", r#"{"path":"a"}"#].map(str::to_owned)]
+    );
 }

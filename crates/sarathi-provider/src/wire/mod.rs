@@ -4,7 +4,6 @@
 #[cfg(feature = "server")]
 pub mod audio;
 pub mod classify;
-#[cfg(feature = "server")]
 pub mod embeddings;
 /// The translation error type.
 pub mod error;

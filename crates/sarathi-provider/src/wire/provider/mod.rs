@@ -159,7 +159,7 @@ impl Target {
 
 /// The refusal of a format this build leaves out.
 #[cfg(not(feature = "server"))]
-fn needs_server(kind: ProviderKind) -> TranslateError {
+pub(crate) fn needs_server(kind: ProviderKind) -> TranslateError {
     TranslateError::Unsupported(format!(
         "calls to {} need the `server` feature",
         kind.as_str()

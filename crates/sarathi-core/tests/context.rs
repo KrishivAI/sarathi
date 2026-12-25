@@ -18,7 +18,7 @@ use sarathi_context::{
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
     BoxFuture, CallFailure, Compactor, ContextProfile, Driver, DriverConfig, DriverError,
-    ModelCaller, Received, Spill, SpillLimits,
+    ModelCaller, Received, SendContext, Spill, SpillLimits,
 };
 use sarathi_core::{ModelProfile, ToolDef};
 use sarathi_log::{Body, Log, LogStore, RequestParts, SegmentReason, SessionId, Strategy};
@@ -470,7 +470,7 @@ impl ModelCaller for Auto {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         let text = text_of(&body);
         self.bodies.lock().unwrap().push(body);
         let reply = if self.tool_loop {
@@ -983,4 +983,27 @@ async fn a_steer_sent_before_a_turn_dropped_during_its_compaction_reaches_the_ne
     assert_eq!(end.outcome, Outcome::Finished);
     assert_eq!(end.reply.as_deref(), Some("Red it is."));
     check_log(d.log());
+}
+
+#[tokio::test]
+async fn the_compaction_summary_call_reports_no_pieces() {
+    let replies = vec![
+        said("Hello.", 700),
+        Reply::Streamed(vec!["summary"], body_of(compacted())),
+        said("Second.", 50),
+    ];
+    let (mut d, _, _) =
+        driver_with(profile(Compactor::Server), replies, TestTools::default()).await;
+    d.run_turn(user("Say hello first."), &mut |_| {})
+        .await
+        .unwrap();
+    let mut events = Vec::new();
+    d.run_turn(user("Now the next thing."), &mut sink(&mut events))
+        .await
+        .unwrap();
+    assert_eq!(segment_starts(d.log()).len(), 1, "the call was made");
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Delta { .. })),
+        "{events:#?}"
+    );
 }
