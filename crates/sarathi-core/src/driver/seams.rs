@@ -11,7 +11,9 @@ use sarathi_log::{RequestParts, SessionId};
 use sarathi_protocol::{CallId, Decision, DeltaKind, ErrorKind, RawJson, ResponseView, ToolOutput};
 use sarathi_tools::StopSignal;
 
-use crate::core::{Answer, Verdict};
+use crate::core::{Answer, StopAction, Verdict};
+#[cfg(any(feature = "anthropic", feature = "openai"))]
+use crate::price::Price;
 use crate::profile::ToolDef;
 
 /// A boxed future that can move between threads.
@@ -62,6 +64,13 @@ impl Received {
     #[must_use]
     pub fn with_cost(mut self, cost_micros: u64) -> Self {
         self.cost_micros = Some(cost_micros);
+        self
+    }
+
+    /// The same answer with the cost of its usage at `price`, if there is one.
+    #[cfg(any(feature = "anthropic", feature = "openai"))]
+    pub(crate) fn priced(mut self, price: Option<Price>) -> Self {
+        self.cost_micros = price.map(|p| p.cost_micros(&self.view.usage));
         self
     }
 
@@ -362,6 +371,22 @@ pub trait Tools: Send + Sync {
         input: RawJson,
         stop: StopSignal,
     ) -> BoxFuture<'_, ToolOutput>;
+
+    /// Whether the session has hooks that [`Tools::check_stop`] asks. Read once, when the session starts or is
+    /// resumed. `false`, the default: a turn ends as soon as the model finishes.
+    fn has_stop_hooks(&self) -> bool {
+        false
+    }
+
+    /// Asks the session's stop hooks about a finish: the model wants to end the turn with `reply` (empty when it
+    /// gave none). Called only when [`Tools::has_stop_hooks`] is true; the default allows it.
+    ///
+    /// [`StopAction::Continue`] sends the model back to work with that message, at most
+    /// [`crate::MAX_COMPLETION_REFUSALS`] times in a turn (counted together with the completion gate's refusals);
+    /// after that the turn ends [`sarathi_protocol::Outcome::RanOut`]. An interrupt or a shutdown drops the future.
+    fn check_stop(&self, _reply: String) -> BoxFuture<'_, StopAction> {
+        Box::pin(std::future::ready(StopAction::Allow))
+    }
 }
 
 /// The host's answer to a permission question.

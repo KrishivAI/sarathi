@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
+use crate::price::Price;
 use crate::profile::{ToolDef, step_schema};
 
 /// The protocol's name in the session prefix.
@@ -40,6 +41,7 @@ pub const PROTOCOL: &str = "openai-chat";
 pub struct OpenAiCaller {
     chain: Chain,
     params: RawJson,
+    price: Option<Price>,
 }
 
 impl OpenAiCaller {
@@ -79,6 +81,7 @@ impl OpenAiCaller {
         Ok(OpenAiCaller {
             chain,
             params: params_value(&ChatParams::new(model, max_tokens, field), None),
+            price: None,
         })
     }
 
@@ -94,6 +97,15 @@ impl OpenAiCaller {
             .map_err(|e| invalid(e.to_string()))?;
         self.params = params_value(&p, Some(extra));
         Ok(self)
+    }
+
+    /// The same caller reporting what each answer costs at `price`. Without it no answer has a cost, and
+    /// [`crate::Limits::max_cost_micros`] never ends a turn. An answer read back from the log has none either: it was
+    /// paid for before the restart.
+    #[must_use]
+    pub fn with_price(mut self, price: Price) -> Self {
+        self.price = Some(price);
+        self
     }
 }
 
@@ -145,7 +157,7 @@ impl ModelCaller for OpenAiCaller {
                 .run(|slot, _| async move { slot.client.chat_spliced(request).await })
                 .await
             {
-                Ok(answered) => received(answered.value),
+                Ok(answered) => Ok(received(answered.value)?.priced(self.price)),
                 Err(failed) => {
                     let retries =
                         u32::try_from(failed.attempts.len().saturating_sub(1)).unwrap_or(u32::MAX);

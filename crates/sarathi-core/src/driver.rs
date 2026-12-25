@@ -29,7 +29,7 @@ pub use self::seams::{
     PermissionHost, Received, SendContext, Spill, Tools,
 };
 use crate::core::{
-    Action, Completion, Core, CoreConfig, Durability, Input, Limits, Running, TurnEnd,
+    Action, Completion, Core, CoreConfig, Durability, Input, Limits, Running, StopAction, TurnEnd,
 };
 use crate::profile::{ModelProfile, ToolDef};
 pub use sarathi_context::{Compactor, ContextProfile, SpillLimits};
@@ -223,6 +223,7 @@ where
         core_config.limits = config.limits.clone();
         core_config.next_seq = Seq(2);
         core_config.completion = config.completion.clone();
+        core_config.stop_check = tools.has_stop_hooks();
         let core = Core::new(core_config);
         Ok(Self::make(
             config,
@@ -765,6 +766,18 @@ where
                             deadline: None,
                         });
                     }
+                    Action::CheckStop { turn, reply } => {
+                        flight = Some(Flight::StopCheck {
+                            turn,
+                            fut: tools.check_stop(reply.into_string()),
+                        });
+                    }
+                    Action::Cancel(Running::StopCheck { turn }) => {
+                        if matches!(&flight, Some(Flight::StopCheck { turn: t, .. }) if *t == turn)
+                        {
+                            flight = None;
+                        }
+                    }
                     Action::Cancel(Running::Model { at }) => {
                         if matches!(&flight, Some(Flight::Model { at: a, .. }) if *a == at) {
                             flight = None;
@@ -906,6 +919,7 @@ where
                         }
                         Landed::Tool(call, output) => Input::ToolDone { call, output },
                         Landed::Abandoned(call) => Input::ToolAbandoned { call },
+                        Landed::StopCheck(turn, action) => Input::StopChecked { turn, action },
                     }
                 }
             };
@@ -1005,7 +1019,7 @@ impl<S: LogStore> Writer<'_, S> {
     }
 }
 
-/// Work in flight: at most one model call or one tool call.
+/// Work in flight: at most one model call, one tool call or one stop check.
 enum Flight<'a> {
     Model {
         at: Seq,
@@ -1018,6 +1032,10 @@ enum Flight<'a> {
         /// Set when an interrupt gave a side-effecting tool a grace period to stop.
         deadline: Option<Instant>,
     },
+    StopCheck {
+        turn: TurnId,
+        fut: BoxFuture<'a, StopAction>,
+    },
 }
 
 impl Flight<'_> {
@@ -1029,6 +1047,9 @@ impl Flight<'_> {
             }
             (Flight::Tool { fut, .. }, Landed::Tool(_, output)) => {
                 *fut = Box::pin(std::future::ready(output));
+            }
+            (Flight::StopCheck { fut, .. }, Landed::StopCheck(_, action)) => {
+                *fut = Box::pin(std::future::ready(action));
             }
             // An abandoned call's future has not returned, and its deadline stays past.
             _ => {}
@@ -1049,6 +1070,7 @@ enum Landed {
     Model(Seq, Result<Received, CallFailure>),
     Tool(CallId, ToolOutput),
     Abandoned(CallId),
+    StopCheck(TurnId, StopAction),
 }
 
 /// The most pieces of one answer that wait to be reported; what is pushed over it is dropped.
@@ -1083,6 +1105,7 @@ async fn land(flight: &mut Option<Flight<'_>>) -> Landed {
     match flight {
         None => std::future::pending().await,
         Some(Flight::Model { at, fut }) => Landed::Model(*at, fut.await),
+        Some(Flight::StopCheck { turn, fut }) => Landed::StopCheck(*turn, fut.await),
         Some(Flight::Tool {
             call,
             fut,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The driver on the Anthropic Messages API over HTTP: a context check close to the compaction point counts the
-//! request's tokens with `count_tokens` and goes on with the count, not the estimate.
+//! request's tokens with `count_tokens` and goes on with the count, not the estimate. With a price, the caller's
+//! answers reach the spend cap.
 
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
@@ -9,10 +10,10 @@ pub mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use sarathi_core::ModelProfile;
 use sarathi_core::anthropic::AnthropicCaller;
 use sarathi_core::driver::{Compactor, ContextProfile, Driver};
-use sarathi_protocol::Outcome;
+use sarathi_core::{ModelProfile, Price};
+use sarathi_protocol::{Event, Outcome};
 use sarathi_provider::{Chain, Client, Slot, Target};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -107,4 +108,56 @@ async fn a_check_near_the_compaction_point_counts_with_the_endpoint_and_goes_on_
         "counted, then sent without a compaction call"
     );
     check_log(d.log());
+}
+
+/// Runs a turn whose first answer calls a tool, with a cap of 1,000 micro-dollars; its outcome, the reported costs
+/// and the number of model calls.
+async fn capped_turn(price: Option<Price>) -> (Outcome, Vec<Option<u64>>, usize) {
+    let call = r#"{"id":"msg_01","type":"message","role":"assistant","model":"m-1","content":[{"type":"tool_use","id":"toolu_1","name":"look","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":10,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}}"#;
+    let (url, paths) = serve(0, vec![call.to_owned(), said("Done.", 1)]).await;
+    let client = Client::new(Target::anthropic("k").with_base_url(url)).unwrap();
+    let chain = Chain::new(vec![Slot::new("main", client, "m-1")]).unwrap();
+    let mut limits = limits(10);
+    limits.max_cost_micros = Some(1_000);
+    let mut caller = AnthropicCaller::new(chain, 256).unwrap();
+    if let Some(price) = price {
+        caller = caller.with_price(price);
+    }
+    let (mut d, _) = Driver::new(
+        config(ModelProfile::native()).with_limits(limits),
+        Shared::default(),
+        caller,
+        TestTools::default(),
+        Host(None),
+    )
+    .await
+    .unwrap();
+    let mut costs = Vec::new();
+    let end = d
+        .run_turn(user("Look."), &mut |e| {
+            if let Event::Usage { cost_micros, .. } = e {
+                costs.push(cost_micros);
+            }
+        })
+        .await
+        .unwrap();
+    check_log(d.log());
+    let calls = paths.lock().unwrap().len();
+    (end.outcome, costs, calls)
+}
+
+#[tokio::test]
+async fn a_priced_caller_reaches_the_spend_cap_and_an_unpriced_one_does_not() {
+    // 100 x 3 + 10 x 15 + 1,000 x 0.3 + 200 x 3.75 = 1,500 micro-dollars.
+    let price = Price::new(3_000_000, 15_000_000)
+        .with_cached_input(300_000)
+        .with_cache_write(3_750_000);
+    assert_eq!(
+        capped_turn(Some(price)).await,
+        (Outcome::RanOut, vec![Some(1_500)], 1)
+    );
+    assert_eq!(
+        capped_turn(None).await,
+        (Outcome::Finished, vec![None, None], 2)
+    );
 }

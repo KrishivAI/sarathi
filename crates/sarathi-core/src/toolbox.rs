@@ -16,11 +16,15 @@
 //! keeps the model's input; the rewritten input that ran is not recorded. An interrupt reaches the tool as the
 //! [`StopSignal`] of [`Toolbox::call`]; a tool that ignores it runs until the driver's grace period ends and is
 //! then dropped.
+//!
+//! When the model finishes, the stop hooks are asked ([`Tools::check_stop`]), after the host's
+//! [`crate::Completion`]; a turn resumed at its last answer asks them again. An interrupt drops a stop hook that is
+//! still running.
 
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 
 use sarathi_protocol::{CallId, RawJson, ToolOutput};
-use sarathi_tools::{CallContext, Hooks, Policy, ToolSpec, Toolbox, Verdict};
+use sarathi_tools::{CallContext, Hooks, Policy, StopAction, ToolSpec, Toolbox, Verdict};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -128,7 +132,7 @@ impl<T: Toolbox> ToolboxTools<T> {
     /// of that kind for every criterion asking for it, fresh when no edit follows. Pass the returned [`SharedGate`]
     /// to the driver ([`crate::driver::DriverConfig::with_completion`]): a model that stops without a plan or
     /// without fresh evidence is told what is missing and goes on, up to [`crate::MAX_COMPLETION_REFUSALS`] times a
-    /// turn. The gate is memory only: a resumed session starts with no plan and the model is asked for one.
+    /// turn, a limit it shares with the stop hooks. The gate is memory only: a resumed session starts with no plan and the model is asked for one.
     ///
     /// # Errors
     /// [`PlanNameTaken`] when the host's toolbox already has a tool named [`PLAN_TOOL`].
@@ -321,5 +325,14 @@ impl<T: Toolbox> Tools for ToolboxTools<T> {
                 is_error,
             }
         })
+    }
+
+    // A hook does not say which events it implements, so any hook counts.
+    fn has_stop_hooks(&self) -> bool {
+        !self.hooks.is_empty()
+    }
+
+    fn check_stop(&self, reply: String) -> BoxFuture<'_, StopAction> {
+        Box::pin(async move { self.hooks.run_stop(&reply).await })
     }
 }
