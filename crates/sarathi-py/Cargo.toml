@@ -1,6 +1,6 @@
 [package]
 name = "sarathi-py"
-description = "Sarathi for Python: an agent whose tools are Python functions."
+description = "Sarathi for Python: an agent whose tools are Python functions (experimental)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

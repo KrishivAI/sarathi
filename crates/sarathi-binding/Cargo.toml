@@ -1,6 +1,6 @@
 [package]
 name = "sarathi-binding"
-description = "What the language bindings share: sessions as actors, events as JSON, models by name"
+description = "What the language bindings share: sessions as actors, events as JSON, models by name (experimental)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

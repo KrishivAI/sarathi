@@ -1,6 +1,6 @@
 [package]
 name = "sarathi-node"
-description = "Sarathi for Node: an agent whose tools are TypeScript functions."
+description = "Sarathi for Node: an agent whose tools are TypeScript functions (experimental)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
