@@ -25,8 +25,9 @@ const LOCK_FILE: &str = "log.lock";
 /// [`LogStore::load`] and [`LogStore::append`] open a session for writing: the store takes the session's lock,
 /// repairs a torn tail (cuts it and records the loss in a `note`) and keeps the lock, the open file and the session
 /// in memory until [`JsonlStore::release`] or until the store is dropped. A second store (in this process or another)
-/// over the same session reads it but cannot append: [`LogError::Locked`]. A reader that must never take the lock or
-/// change the file (an audit, an eval report) uses [`JsonlStore::read`].
+/// over the same session reads it but cannot append: [`LogError::Locked`]. A caller that is going to append asks for
+/// that error first with [`JsonlStore::open`]. A reader that must never take the lock or change the file (an audit, an
+/// eval report) uses [`JsonlStore::read`].
 ///
 /// Opening a session holds the store's session table while the file is read, so the first use of a large session
 /// delays other sessions' first use and appends in the same store.
@@ -69,6 +70,15 @@ impl JsonlStore {
                 writers: Mutex::new(HashMap::new()),
             }),
         }
+    }
+
+    /// Opens a session for writing, as [`LogStore::load`] does, but never falls back to reading: on success this
+    /// store holds the session.
+    ///
+    /// # Errors
+    /// As [`LogStore::load`], and [`LogError::Locked`] when another store holds the session.
+    pub async fn open(&self, session: SessionId) -> Result<Loaded, LogError> {
+        self.blocking(move |inner| inner.open(session)).await
     }
 
     /// Reads a session without taking its lock or changing its file: a torn last line is left as it is and reported
@@ -281,18 +291,20 @@ impl Inner {
         }
     }
 
+    fn open(&self, session: SessionId) -> Result<Loaded, LogError> {
+        let (w, recovered) = self.writer(session)?;
+        let w = w.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(Loaded {
+            log: w.log.clone(),
+            recovered,
+        })
+    }
+
     fn load(&self, session: SessionId) -> Result<Loaded, LogError> {
-        match self.writer(session) {
-            Ok((w, recovered)) => {
-                let w = w.lock().unwrap_or_else(PoisonError::into_inner);
-                Ok(Loaded {
-                    log: w.log.clone(),
-                    recovered,
-                })
-            }
+        match self.open(session) {
             // Another writer holds it: read up to the last complete line, change nothing.
             Err(LogError::Locked(_)) => self.read(session),
-            Err(e) => Err(e),
+            loaded => loaded,
         }
     }
 

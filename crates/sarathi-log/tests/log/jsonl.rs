@@ -228,6 +228,26 @@ async fn a_released_session_can_be_written_by_another_store() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn opening_a_held_session_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let (id, s) = written(root.path()).await;
+    let first = JsonlStore::new(root.path());
+    assert_eq!(first.open(id).await.unwrap().log, s.log);
+    // The store that holds it may open it again.
+    assert_eq!(first.open(id).await.unwrap().log, s.log);
+    let second = JsonlStore::new(root.path());
+    assert!(matches!(second.open(id).await, Err(LogError::Locked(i)) if i == id));
+    drop(first);
+    assert_eq!(second.open(id).await.unwrap().log, s.log);
+    let third = JsonlStore::new(root.path());
+    assert!(matches!(third.open(id).await, Err(LogError::Locked(_))));
+    assert!(matches!(
+        third.open(sarathi_log::new_session_id()).await,
+        Err(LogError::NotFound(_))
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_fork_whose_copy_was_changed_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let (id, _) = written(root.path()).await;

@@ -12,7 +12,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use crate::call;
 use crate::errors::SarathiError;
 
-/// The async threads only pass messages and read sockets; tools run on the blocking pool.
+/// The async threads only pass messages and read sockets; Python tools run on threads of their own.
 const MAX_WORKERS: usize = 4;
 
 /// How long the exit waits for interrupted turns and the tools they ran.

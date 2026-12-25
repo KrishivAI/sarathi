@@ -157,8 +157,12 @@ jobs:
       - run: uvx ruff@0.17.1 format --check
       - run: uv venv --python ${{ matrix.python }}
       - run: uv pip install --group dev
+      - run: uvx ty@0.0.89 check --python .venv
       - run: uvx maturin@1.16.0 develop --uv
+      - run: cargo build -p sarathi-py --example host --locked
+        env: { PYO3_BUILD_EXTENSION_MODULE: "1", PYO3_PYTHON: "${{ github.workspace }}/crates/sarathi-py/.venv/bin/python" }
       - run: .venv/bin/python -m pytest
+        env: { SARATHI_HOST: "${{ github.workspace }}/target/debug/examples/libhost.so" }
 
   # Report only for now: a threshold is set once the crates have tests. llvm-cov exits 1 with
   # "no coverage data found" while no crate has a test, hence continue-on-error; remove it with the first tests.

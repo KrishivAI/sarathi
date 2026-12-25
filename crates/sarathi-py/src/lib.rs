@@ -2,19 +2,24 @@
 //! Sarathi for Python: an agent whose tools are Python functions.
 //!
 //! The classes here only convert values; sessions, events and models are in `sarathi-binding`. The extension is the
-//! module `sarathi`. A host extension embeds the same module with [`register`].
+//! module `sarathi`. A host extension embeds the same module with [`register`] and adds its own Rust tools as
+//! [`HostTool`]s (`examples/host.rs`).
 
 mod agent;
 mod async_turn;
 mod call;
 mod errors;
+mod host;
 mod infer;
 mod models;
 mod permit;
 mod runtime;
+mod shape;
 mod tool;
 
 use pyo3::prelude::*;
+
+pub use crate::host::HostTool;
 
 /// The `sarathi` extension module.
 #[pymodule(name = "sarathi", gil_used = false)]
@@ -39,6 +44,7 @@ fn fill(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<agent::Turn>()?;
     m.add_class::<async_turn::AsyncTurn>()?;
     m.add_class::<tool::Tool>()?;
+    m.add_class::<HostTool>()?;
     m.add_class::<models::Model>()?;
     m.add_class::<models::Anthropic>()?;
     m.add_class::<models::OpenAI>()?;
