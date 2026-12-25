@@ -96,16 +96,11 @@ impl ToolOptions {
                 "tool `{name}`: a tool is `readOnly` or it `edits`, not both"
             )));
         }
-        // A schema can name its fields in other ways too (`$ref`); then the subject is taken as it is.
-        if let (Some(subject), Some(Value::Object(fields))) =
-            (&self.subject, self.input.get("properties"))
-            && !fields.contains_key(subject)
-        {
-            return Err(Fault::new(format!(
-                "tool `{name}`: the subject `{subject}` is not one of its parameters"
-            )));
+        let input = Value::Object(self.input);
+        if let Some(subject) = &self.subject {
+            rules::subject(name, subject, &input).map_err(Fault::new)?;
         }
-        let mut spec = ToolSpec::new(self.name, self.description, Value::Object(self.input));
+        let mut spec = ToolSpec::new(self.name, self.description, input);
         if self.read_only {
             spec = spec.read_only();
         }

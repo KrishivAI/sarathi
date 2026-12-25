@@ -201,17 +201,13 @@ impl Options {
                 (Some(params), shape)
             }
         };
-        if let (Some(subject), Some(params)) = (&self.subject, &params)
-            && params.schema()["properties"].get(subject).is_none()
-        {
-            return Err(SchemaError::new_err(format!(
-                "tool `{name}`: the subject `{subject}` is not one of its parameters"
-            )));
-        }
         let schema = match (&self.schema, &params) {
             (Some(schema), _) => schema.clone(),
             (None, params) => params.as_ref().map(Params::schema).unwrap_or_default(),
         };
+        if let Some(subject) = &self.subject {
+            rules::subject(&name, subject, &schema).map_err(SchemaError::new_err)?;
+        }
         let mut spec = ToolSpec::new(name, description, schema);
         if self.read_only {
             spec = spec.read_only();

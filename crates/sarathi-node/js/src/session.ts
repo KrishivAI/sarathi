@@ -57,7 +57,7 @@ export class Session {
    * @throws TurnError if the turn does not finish; its `outcome` says how it ended
    */
   async ask(text: string, options: RunOptions = {}): Promise<string> {
-    options.signal?.throwIfAborted();
+    checkSignal(options.signal);
     const turn = native(() => this.#native.run(text));
     const detach = onAbort(turn, options.signal);
     try {
@@ -161,8 +161,17 @@ export class Turn implements AsyncIterableIterator<Event> {
   }
 }
 
+/** Throws before a turn starts if `signal` has aborted, or could not interrupt it. Another realm's signal is fine. */
+function checkSignal(signal: AbortSignal | undefined): void {
+  if (signal === undefined) return;
+  if (typeof signal?.throwIfAborted !== "function" || typeof signal.addEventListener !== "function") {
+    throw new TypeError("`signal` is not an AbortSignal");
+  }
+  signal.throwIfAborted();
+}
+
 function start({ signal }: RunOptions, begin: () => SarathiTurn): Turn {
-  signal?.throwIfAborted();
+  checkSignal(signal);
   const turn = native(begin);
   return new Turn(turn, onAbort(turn, signal));
 }

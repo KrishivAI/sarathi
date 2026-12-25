@@ -53,14 +53,14 @@ const tools = [
   tool({ name: "write", description: "Write.", input: none, run: () => "written" }),
 ];
 
-/** The value without the fields that differ by run. */
+/** The value without the fields that differ by run. A tool's input is the script's own: nothing in it differs. */
 function same(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(same);
   // The languages differ in the spaces.
   if (typeof value === "string" && value.startsWith("{")) return JSON.parse(value);
   if (typeof value !== "object" || value === null) return value;
   const fields = Object.entries(value).filter(([name]) => !parity.differ.includes(name));
-  return Object.fromEntries(fields.map(([name, field]) => [name, same(field)]));
+  return Object.fromEntries(fields.map(([name, field]) => [name, name === "input" ? field : same(field)]));
 }
 
 test("there are scripts", () => {
