@@ -2,10 +2,11 @@
 //! Calls of JavaScript functions from a turn's task.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use sarathi::tools::{BoxFuture, StopSignal};
 
-/// The function cannot answer: its event loop has ended, or its wrapper broke.
+/// The function cannot answer: its event loop has ended, or nothing can settle its promise any more.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Gone;
 
@@ -20,6 +21,10 @@ pub(crate) trait Callback: Send + Sync + 'static {
 
 /// Numbers the calls. One count for the process: the workers' event loops share this library.
 static CALLS: AtomicU32 = AtomicU32::new(0);
+
+/// How long a call without an answer waits for the turn to be stopped. The end of an event loop drops its calls and
+/// its sessions in any order, a moment apart. Without the wait a turn would ask the model again in between.
+const LAST: Duration = Duration::from_secs(5);
 
 /// Calls `callback` with `input` and waits for the answer. When `stop` fires the call is asked to stop and still
 /// waited for; when the future is dropped it is asked to stop and forgotten.
@@ -48,6 +53,10 @@ pub(crate) async fn ask(
         }
     };
     open.cancel = false;
+    if answer.is_err() {
+        // Stopped or not, there is no answer.
+        let _ = tokio::time::timeout(LAST, stop.stopped()).await;
+    }
     answer
 }
 
@@ -74,7 +83,7 @@ impl Drop for Open<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use tokio::time::Instant;
 
     use super::*;
     use crate::fake::Fake;
@@ -107,6 +116,34 @@ mod tests {
         let waited = tokio::time::timeout(Duration::from_millis(5), asked).await;
         assert!(waited.is_err());
         assert_eq!(fake.seen(), ["a", "cancel"]);
+    }
+
+    #[tokio::test]
+    async fn a_call_that_lost_its_function_ends_when_the_turn_is_stopped() {
+        let fake = Fake::new(|_| None);
+        let stop = StopSignal::new();
+        let mut asked = Box::pin(ask(&*fake, "a".into(), &stop));
+        let early = tokio::time::timeout(Duration::from_millis(5), &mut asked).await;
+        assert!(early.is_err());
+        fake.end();
+        let early = tokio::time::timeout(Duration::from_millis(50), &mut asked).await;
+        assert!(early.is_err(), "it did not wait for the stop");
+        stop.fire();
+        assert_eq!(asked.await, Err(Gone));
+        assert_eq!(fake.seen(), ["a"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_lost_its_function_ends_without_a_stop_too() {
+        let fake = Fake::new(|_| None);
+        let stop = StopSignal::new();
+        let start = Instant::now();
+        let (answer, ()) = tokio::join!(ask(&*fake, "a".into(), &stop), async {
+            tokio::task::yield_now().await;
+            fake.end();
+        });
+        assert_eq!(answer, Err(Gone));
+        assert!(start.elapsed() >= LAST);
     }
 
     #[tokio::test]

@@ -32,9 +32,23 @@ export class Session {
    * @throws the signal's reason if it has aborted already
    */
   run(text: string, options: RunOptions = {}): Turn {
-    options.signal?.throwIfAborted();
-    const turn = native(() => this.#native.run(text));
-    return new Turn(turn, onAbort(turn, options.signal));
+    return start(options, () => this.#native.run(text));
+  }
+
+  /** Whether the resumed session ended in the middle of a turn. `run` and `ask` are refused until `finish`. */
+  get unfinished(): boolean {
+    return native(() => this.#native.unfinished());
+  }
+
+  /**
+   * Goes on with the turn that was cut short, and gives its events like `run`.
+   *
+   * @throws SarathiError if no turn is unfinished
+   * @throws SessionBusyError while another turn runs
+   * @throws the signal's reason if it has aborted already
+   */
+  finish(options: RunOptions = {}): Turn {
+    return start(options, () => this.#native.finish());
   }
 
   /**
@@ -145,6 +159,12 @@ export class Turn implements AsyncIterableIterator<Event> {
     this.#closed = true;
     this.#detach();
   }
+}
+
+function start({ signal }: RunOptions, begin: () => SarathiTurn): Turn {
+  signal?.throwIfAborted();
+  const turn = native(begin);
+  return new Turn(turn, onAbort(turn, signal));
 }
 
 /** Detaches the turns that were collected before they ended from their signals. */

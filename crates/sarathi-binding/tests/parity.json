@@ -1,0 +1,241 @@
+{
+  "about": "Scripted turns that every language binding must answer with the same events. `replies` is the script of the whole session, `turns` its prompts. The runners define the tools `add` (a + b), `fail` (throws an `Error`, \"broken\"), `record` (an object with a text and a null) and `write` (the only one that is not read-only), and leave the fields in `differ` out, at every depth. A text that is a JSON object is compared as the object.",
+  "differ": ["turn", "call", "id", "seq", "range"],
+  "scripts": [
+    {
+      "name": "text, and a second turn",
+      "mode": "default",
+      "replies": ["Hello.", "Ü – 你好"],
+      "turns": [
+        {
+          "prompt": "hi",
+          "reply": "Hello.",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        },
+        {
+          "prompt": "again",
+          "reply": "Ü – 你好",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool, then text",
+      "mode": "default",
+      "replies": [{"type": "tool_use", "name": "add", "input": {"a": 2, "b": 3}}, "It is 5."],
+      "turns": [
+        {
+          "prompt": "2 + 3?",
+          "reply": "It is 5.",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "add", "input": {"start": 38, "end": 51}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_started", "tool": "add"},
+            {"type": "tool_finished", "is_error": false, "preview": "5"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "text and two calls in one reply",
+      "mode": "default",
+      "replies": [[{"type": "text", "text": "Both."}, {"type": "tool_use", "name": "add", "input": {"a": 1, "b": 1}}, {"type": "tool_use", "name": "record", "input": {}}], "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}, {"kind": {"type": "tool_use", "name": "add", "input": {"start": 69, "end": 82}}}, {"kind": {"type": "tool_use", "name": "record", "input": {"start": 141, "end": 143}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_started", "tool": "add"},
+            {"type": "tool_finished", "is_error": false, "preview": "2"},
+            {"type": "tool_started", "tool": "record"},
+            {"type": "tool_finished", "is_error": false, "preview": {"text": "ü", "none": null}},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool that throws",
+      "mode": "default",
+      "replies": [{"type": "tool_use", "name": "fail", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "fail", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_started", "tool": "fail"},
+            {"type": "tool_finished", "is_error": true, "preview": "Error: broken"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool that does not exist",
+      "mode": "default",
+      "replies": [{"type": "tool_use", "name": "nothing", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "nothing", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_finished", "is_error": true, "preview": "\"nothing\" is not a tool. The tools are: add, fail, record, write."},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a question that is allowed",
+      "mode": "default",
+      "permission": "allow",
+      "replies": [{"type": "tool_use", "name": "write", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "permission_asked", "tool": "write", "input": {}},
+            {"type": "tool_started", "tool": "write"},
+            {"type": "tool_finished", "is_error": false, "preview": "written"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a question that is denied",
+      "mode": "default",
+      "permission": "deny",
+      "replies": [{"type": "tool_use", "name": "write", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "permission_asked", "tool": "write", "input": {}},
+            {"type": "tool_finished", "is_error": true, "preview": "the user denied it"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a question with nobody to answer",
+      "mode": "default",
+      "replies": [{"type": "tool_use", "name": "write", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "permission_asked", "tool": "write", "input": {}},
+            {"type": "tool_finished", "is_error": true, "preview": "no one is available to allow this call"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no question in the mode bypass",
+      "mode": "bypass",
+      "replies": [{"type": "tool_use", "name": "write", "input": {}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "ok",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_started", "tool": "write"},
+            {"type": "tool_finished", "is_error": false, "preview": "written"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "done", "outcome": "finished"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "more steps than the turn may take",
+      "mode": "default",
+      "max_steps": 1,
+      "replies": [{"type": "tool_use", "name": "add", "input": {"a": 1, "b": 1}}, "ok"],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": "I ran out of steps before finishing cleanly (1 used). What is applied so far is what the steps show; ask again to continue.",
+          "events": [
+            {"type": "turn_started"},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "add", "input": {"start": 38, "end": 51}}}]}},
+            {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
+            {"type": "tool_started", "tool": "add"},
+            {"type": "tool_finished", "is_error": false, "preview": "2"},
+            {"type": "done", "outcome": "ran_out"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a model that fails",
+      "mode": "default",
+      "replies": [],
+      "turns": [
+        {
+          "prompt": "go",
+          "reply": null,
+          "events": [
+            {"type": "turn_started"},
+            {"type": "error", "kind": "upstream", "detail": "the scripted model has no more replies"},
+            {"type": "done", "outcome": "failed"}
+          ]
+        }
+      ]
+    }
+  ]
+}

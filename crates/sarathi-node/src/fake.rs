@@ -38,6 +38,11 @@ impl Fake {
         self.lock().seen.clone()
     }
 
+    /// Drops the open calls, as the end of an event loop does.
+    pub(crate) fn end(&self) {
+        self.lock().open.clear();
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

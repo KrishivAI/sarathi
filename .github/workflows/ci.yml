@@ -164,6 +164,35 @@ jobs:
       - run: .venv/bin/python -m pytest
         env: { SARATHI_HOST: "${{ github.workspace }}/target/debug/examples/libhost.so" }
 
+  # The Node binding: the addon of a debug build under the TypeScript package. No test uses a network or a key.
+  node:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    defaults:
+      run:
+        working-directory: crates/sarathi-node/js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with: { key: "${{ matrix.node }}" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ matrix.node }}" }
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: cargo build -p sarathi-node --locked
+      - run: cp "$GITHUB_WORKSPACE/target/debug/libsarathi_node.so" "$RUNNER_TEMP/sarathi.node"
+      - run: npm test
+        env: { SARATHI_ADDON: "${{ runner.temp }}/sarathi.node" }
+
   # Report only for now: a threshold is set once the crates have tests. llvm-cov exits 1 with
   # "no coverage data found" while no crate has a test, hence continue-on-error; remove it with the first tests.
   coverage:

@@ -27,6 +27,15 @@ export declare class Agent {
     constructor(options: AgentOptions);
     /** Starts a new session. */
     session(): Promise<Session>;
+    /**
+     * Goes on with a stored session. The agent must have the system prompt, tools, model and `store` the session was
+     * started with. If `unfinished` is true, call `finish` before the next turn.
+     *
+     * @throws SarathiError if the store has no such session, if it was started with another system prompt or other tools, or
+     * if it is still open
+     * @throws TypeError if `id` is not a string
+     */
+    resume(id: string): Promise<Session>;
 }
 // ---- errors.d.ts
 import type { Outcome } from "./events.js";
@@ -193,11 +202,14 @@ export interface SarathiTurn {
 export interface SarathiSession {
     id(): string;
     run(text: string): SarathiTurn;
+    unfinished(): boolean;
+    finish(): SarathiTurn;
     steer(text: string): void;
     interrupt(): void;
 }
 export interface SarathiAgent {
-    start(tools: NativeFunction[], permissions?: NativeFunction): Promise<SarathiSession>;
+    /** With `stored`, an id, goes on with that session. */
+    start(tools: NativeFunction[], permissions?: NativeFunction, stored?: string): Promise<SarathiSession>;
 }
 /** The part of a host's addon that belongs to Sarathi. */
 export interface Addon {
@@ -225,6 +237,16 @@ export declare class Session {
      * @throws the signal's reason if it has aborted already
      */
     run(text: string, options?: RunOptions): Turn;
+    /** Whether the resumed session ended in the middle of a turn. `run` and `ask` are refused until `finish`. */
+    get unfinished(): boolean;
+    /**
+     * Goes on with the turn that was cut short, and gives its events like `run`.
+     *
+     * @throws SarathiError if no turn is unfinished
+     * @throws SessionBusyError while another turn runs
+     * @throws the signal's reason if it has aborted already
+     */
+    finish(options?: RunOptions): Turn;
     /**
      * Runs a turn and gives the model's last text.
      *

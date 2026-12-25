@@ -32,12 +32,12 @@ export function finished(events: Event[]): { is_error: boolean; preview: string 
 }
 
 /** A tool that runs until it is stopped, and its two moments. */
-export function endless() {
+export function endless(name = "wait") {
   const started = Promise.withResolvers<void>();
   const stopped = Promise.withResolvers<void>();
   const wait = tool({
-    name: "wait",
-    description: "Waits.",
+    name,
+    description: "A tool.",
     input: { type: "object" },
     readOnly: true,
     run: (_input, { signal }) =>
