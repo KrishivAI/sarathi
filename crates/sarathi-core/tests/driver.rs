@@ -1241,9 +1241,11 @@ async fn a_piece_pushed_after_the_call_returned_is_not_reported() {
     let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
     let mut seen = Vec::new();
     let mut record = streamed(&mut seen);
+    // Once only: a sink that admitted it would then report it, and the test would not feed itself.
+    let mut late = false;
     d.run_turn(user("Go."), &mut |e| {
-        for sink in model.0.sinks.lock().unwrap().iter() {
-            if let Event::Delta { .. } = e {
+        if matches!(e, Event::Delta { .. }) && !std::mem::replace(&mut late, true) {
+            for sink in model.0.sinks.lock().unwrap().iter() {
                 sink.push(0, DeltaKind::Text, "late");
             }
         }

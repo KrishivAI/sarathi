@@ -5,7 +5,7 @@ This note records why the signatures look as they do, so that they can gain info
 breaking the host's code again.
 
 ## One context value per seam
-Each call a host implements takes one context value that the crate builds. The context types are `#[non_exhaustive]`,
+The calls below each take one context value that the crate builds. The context types are `#[non_exhaustive]`,
 so a later release can add a field without changing a signature.
 
 | Method | Context | Holds |
@@ -17,6 +17,9 @@ so a later release can add a field without changing a signature.
 `ToolRunner::run` and `ToolRunner::execute` take the `&CallContext` in place of the bare call id, so a host that runs
 tools itself keeps a clone of the signal and can interrupt the call. `CallContext::new` and `AskContext::new` are
 public so that a host can test its own tools and answers.
+
+`sarathi_core::Tools::run`, the core's own tool seam, is the exception: it takes the call id and the `StopSignal` as
+arguments.
 
 ## Stopping
 `StopSignal` fires once. A tool that writes should watch it and return soon with what it did; the core reads that
