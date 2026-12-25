@@ -96,7 +96,7 @@ impl<T: Toolbox> ToolRunner<T> {
         &mut self.gate
     }
 
-    /// The hooks, for the stop check.
+    /// The hooks, for a host that runs its own stop check: the driver of `sarathi-core` has none in 0.1.
     pub fn hooks(&self) -> &Hooks {
         &self.hooks
     }

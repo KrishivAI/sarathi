@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Hooks: code the host runs before a tool call, after it, and when the model tries to stop.
+//! Hooks: code the host runs before a tool call and after it. The stop hook is not called in 0.1: see [`Hook::stop`].
 
 use std::sync::Arc;
 
