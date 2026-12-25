@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+# Uploads sarathi-protocol, then sarathi-provider, to crates.io when a `v*` tag is pushed.
+#
+# No crates.io token is stored. The `release` job exchanges GitHub's identity token for a crates.io token that lasts 30
+# minutes (Trusted Publishing) and runs in the `release` environment, where a reviewer approves it first. crates.io
+# trusts this repository, this file name and that environment name: renaming any of them breaks the upload.
+#
+# On a pull request only the dry run runs: it packages and builds both crates and uploads nothing.
+# After a failure, use "Re-run failed jobs": a version already uploaded from the same commit is skipped.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+jobs:
+  dry-run:
+    name: release dry run
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      # In one command, so that sarathi-provider builds against the packaged sarathi-protocol of this commit, also when
+      # that version is not on crates.io yet.
+      - name: Package and build both crates
+        run: cargo publish --dry-run --locked -p sarathi-protocol -p sarathi-provider
+
+  verify:
+    name: release checks
+    if: github.event_name == 'push' && github.repository == 'KrishivAI/sarathi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      - name: The tag names the version of both crates
+        run: |
+          for crate in sarathi-protocol sarathi-provider; do
+            version=$(cargo metadata --no-deps --locked --format-version 1 |
+              jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::tag $GITHUB_REF_NAME, but $crate is at version $version"
+              exit 1
+            fi
+          done
+      - name: The commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the tagged commit is not on main"
+            exit 1
+          fi
+      # CI runs on pushes to main, not on tags, so its results are read from the tagged commit. A check that is missing
+      # (for example because a later push to main cancelled the run) counts as a failure.
+      - name: CI passed on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRED: |
+            fmt
+            clippy
+            test
+            msrv
+            doc
+            deny
+            machete
+            hack
+            layering
+            python (3.11)
+            python (3.14+gil)
+            python (3.14t)
+        run: |
+          sha=$(git rev-parse HEAD)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?filter=latest&per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .conclusion // .status] | @tsv' \
+            > checks.tsv
+          failed=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            results=$(awk -F '\t' -v name="$name" '$1 == name { print $2 }' checks.tsv | sort -u)
+            echo "$name: ${results:-missing}"
+            if [ "$results" != success ]; then
+              echo "::error::CI check '$name' on $sha: ${results:-missing}"
+              failed=1
+            fi
+          done <<< "$REQUIRED"
+          if [ "$failed" != 0 ]; then
+            echo "Get CI green on this commit (re-run it on main if it was cancelled), then re-run this job."
+            exit 1
+          fi
+
+  release:
+    name: upload to crates.io
+    needs: [dry-run, verify]
+    if: github.event_name == 'push' && github.repository == 'KrishivAI/sarathi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      # One token covers both crates, if both have this workflow as a trusted publisher.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # The dry run has built the packages of this commit. `--no-verify` skips a second build, so that no build script
+      # of a dependency runs while the token is in the environment.
+      - name: Upload sarathi-protocol, then sarathi-provider
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sha=$(git rev-parse HEAD)
+          for crate in sarathi-protocol sarathi-provider; do
+            package="$RUNNER_TEMP/$crate.crate"
+            status=$(curl -sS --retry 3 -o "$package" -w '%{http_code}' \
+              "https://static.crates.io/crates/$crate/$crate-$version.crate")
+            case "$status" in
+              200)
+                from=$(tar -xzOf "$package" "$crate-$version/.cargo_vcs_info.json" | jq -r .git.sha1)
+                if [ "$from" != "$sha" ]; then
+                  echo "::error::$crate $version is already on crates.io, from commit $from, not $sha"
+                  exit 1
+                fi
+                echo "$crate $version is already on crates.io from this commit: skipped"
+                ;;
+              403 | 404)
+                # Returns once the version is in the index, so sarathi-provider finds its dependency.
+                cargo publish --locked --no-verify -p "$crate"
+                ;;
+              *)
+                echo "::error::static.crates.io answered $status for $crate $version"
+                exit 1
+                ;;
+            esac
+          done
