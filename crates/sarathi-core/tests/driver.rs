@@ -1234,28 +1234,24 @@ async fn a_piece_is_reported_while_the_call_is_still_pending() {
     assert_eq!(seen, ["early", "answer"]);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_piece_pushed_after_the_call_returned_is_not_reported() {
     let p = ModelProfile::native();
     let replies = vec![Reply::Streamed(vec!["one"], body_of(done(&p, "One.")))];
     let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
     let mut seen = Vec::new();
     let mut record = streamed(&mut seen);
-    let mut push_late = |e: Event| {
-        for sink in model.0.sinks.lock().unwrap().iter() {
-            if let Event::Delta { .. } = e {
+    // Once only: a sink that admitted it would then report it, and the test would not feed itself.
+    let mut late = false;
+    d.run_turn(user("Go."), &mut |e| {
+        if matches!(e, Event::Delta { .. }) && !std::mem::replace(&mut late, true) {
+            for sink in model.0.sinks.lock().unwrap().iter() {
                 sink.push(0, DeltaKind::Text, "late");
             }
         }
         record(e);
-    };
-    // Admitting the late piece would keep the call draining for ever, so bound the wait.
-    tokio::time::timeout(
-        Duration::from_secs(60),
-        d.run_turn(user("Go."), &mut push_late),
-    )
+    })
     .await
-    .expect("the call drains only what was pushed before it returned")
     .unwrap();
     drop(record);
     assert_eq!(seen, ["one", "answer"]);
