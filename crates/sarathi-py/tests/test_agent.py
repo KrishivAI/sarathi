@@ -15,6 +15,7 @@ import time
 import weakref
 
 import pytest
+
 import sarathi
 
 
@@ -365,13 +366,95 @@ def test_the_log_is_written(tmp_path):
         json.loads(line)
 
 
+def resumed(session_id, replies, *tools, **options):
+    """The session, once the log's last owner has let go of it."""
+    for _ in range(200):
+        try:
+            return agent(replies, *tools, **options).resume(session_id)
+        except sarathi.SarathiError as error:
+            last = error
+            time.sleep(0.02)
+    raise last
+
+
+def test_a_stored_session_goes_on(tmp_path):
+    session = agent(["one"], store=tmp_path).session()
+    assert session.ask("go") == "one"
+    name = session.id
+    del session
+    gc.collect()
+    session = resumed(name, ["two"], store=tmp_path)
+    assert session.id == name
+    assert session.unfinished is False
+    with pytest.raises(sarathi.SarathiError, match="no unfinished turn"):
+        session.finish()
+    assert session.ask("again") == "two"
+
+
+CUT_SHORT = """
+import os, sys, sarathi
+
+@sarathi.tool(read_only=True)
+def die() -> str:
+    'Ends the process.'
+    os._exit(7)
+
+replies = [{"type": "tool_use", "name": "die", "input": {}}]
+model = sarathi.ScriptedModel(replies)
+session = sarathi.Agent(model=model, system="Test.", tools=[die], store=sys.argv[1], mode="bypass").session()
+print(session.id, flush=True)
+session.ask("go")
+"""
+
+
+def test_a_turn_cut_short_by_the_end_of_the_process(tmp_path):
+    @sarathi.tool(read_only=True)
+    def die() -> str:
+        """Ends the process."""
+        return "alive"
+
+    command = [sys.executable, "-c", CUT_SHORT, tmp_path]
+    done = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 7, done.stderr
+    session = resumed(done.stdout.strip(), ["done now", "next"], die, store=tmp_path)
+    assert session.unfinished is True
+    with pytest.raises(sarathi.SarathiError, match="finish it first"):
+        session.run("too soon")
+    turn = session.finish()
+    assert [e["type"] for e in turn][-1] == "done"
+    assert turn.reply == "done now"
+    assert session.unfinished is False
+    assert session.ask("again") == "next"
+
+
+def test_an_open_session_cannot_be_resumed(tmp_path):
+    session = agent(["one"], store=tmp_path).session()
+    name = session.id
+    with pytest.raises(sarathi.SarathiError, match="locked by another writer"):
+        agent([], store=tmp_path).resume(name)
+    assert session.ask("go") == "one"
+    del session
+    gc.collect()
+    assert resumed(name, ["two"], store=tmp_path).ask("go") == "two"
+
+
+def test_wrong_resumes(tmp_path):
+    with pytest.raises(ValueError):
+        agent([], store=tmp_path).resume("no id")
+    session = agent([]).session()
+    with pytest.raises(sarathi.SarathiError, match="store"):
+        agent([]).resume(session.id)
+    with pytest.raises(sarathi.SarathiError):
+        agent([], store=tmp_path).resume(session.id)
+
+
 def test_wrong_agents():
     with pytest.raises(ValueError, match="two tools are named `add`"):
         agent([], add, add)
     with pytest.raises(ValueError, match="'yolo'|\"yolo\""):
         agent([], mode="yolo")
     with pytest.raises(TypeError):
-        sarathi.Agent(model="claude", system="")
+        sarathi.Agent(model="claude", system="")  # ty: ignore[invalid-argument-type]
 
 
 def test_keys(monkeypatch):

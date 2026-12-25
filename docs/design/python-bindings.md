@@ -1,6 +1,6 @@
 # Python bindings
 
-Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: steps 1 and 2 of
+Design of `sarathi-py`, the crate that makes Sarathi usable from Python. Status: steps 1 to 3 of
 the [order of work](#order-of-work) are written. The TypeScript binding (`sarathi-node`) reuses the parts marked "shared".
 
 ## Goals
@@ -41,7 +41,11 @@ for event in session.run("How many orders do we have?"):
 - `mode` is `"default"`, `"accept_edits"`, `"plan"` or `"bypass"`, as in the permission engine. `"bypass"` runs every
   tool without asking.
 - `session.steer(text)` and `session.interrupt()` may be called from any thread. `agent.resume(session_id)` continues
-  a stored session.
+  a stored session; it needs the `store`, prompt, tools and model the session was started with, and fails while the
+  session is open elsewhere, in this process or another.
+- A resumed session whose last turn was cut short has `session.unfinished` true. `session.finish()` (or
+  `finish_async()`) runs that turn to its end and gives its events like `run`; until then `run` raises `SarathiError`.
+  Nothing is finished silently, because a continued turn calls the model and may run tools.
 - One turn at a time per session. A second `run`, or a `run` from inside a tool of the same session, raises
   `SessionBusy`.
 - An API key comes from the argument or the provider's environment variable. It is never in a `repr`, an event or an
@@ -83,7 +87,10 @@ for event in session.run("How many orders do we have?"):
 
 - **Threads.** The runtime's async threads never hold the GIL for user code. A plain function runs on a
   Python daemon thread of its own, with the caller's `contextvars` copied. An `async def` tool runs on the caller's
-  event loop under `run_async`, and on a loop of its own on such a thread under `run`.
+  event loop under `run_async`, and on a loop of its own on such a thread under `run`. Converting the
+  arguments runs the author's constructors and validators. For a plain function that is on a thread of the blocking
+  pool, before its own thread starts; for an `async def` tool it is on the loop's thread, so under `run_async` a slow
+  one blocks the caller's event loop.
 - **The waiting thread.** `run` waits with the GIL released and wakes regularly to check for signals. Ctrl-C interrupts
   the turn, waits for it to end in the log, then raises `KeyboardInterrupt`.
 - **Permissions.** `read_only=True`, `edits=True` and `evidence="..."` map to `ToolSpec`. `subject="path"` names the
@@ -91,14 +98,16 @@ for event in session.run("How many orders do we have?"):
   flag needs approval, so with no `permissions` callback it is refused. The documentation says so next to the first
   example.
 - **Host tools.** An opaque `HostTool` class wraps an `Arc<dyn Tool>`, so a host's Rust tools go in the same `tools=`
-  list as Python functions.
+  list as Python functions. The host makes it with `HostTool::new`; Python can read its name, description and schema,
+  not call it. It runs on the runtime's async threads, so one that blocks moves that work to a blocking thread.
+  `examples/host.rs` is a host with one such tool.
 - **Order.** Tools reach the model in the order given, so the prompt prefix stays the same between runs.
 
 ### Results and errors
 | The function | The model sees |
 |---|---|
 | returns a `str` | the text |
-| returns anything else | its JSON; a value that is not JSON is an error result naming the type |
+| returns anything else | its JSON, also for the types a parameter can have; a value that is not JSON is an error result naming the type |
 | returns text with a lone surrogate, as in some file names | U+FFFD in its place, also inside JSON |
 | raises `sarathi.ToolError("...")` | an error result with exactly that text |
 | raises another exception | an error result, `ValueError: ...`, cut to a fixed length |
@@ -109,11 +118,17 @@ Tracebacks go to the `sarathi` logger, not to the model: they can hold paths and
 send. A panic or a failed task in the binding also becomes an error result.
 
 ### Input schema
-The decorator reads the signature once, when the tool is defined. Step 1 has the types up to `Literal`, and `Annotated`.
+The decorator reads the signature once, when the tool is defined.
 
 - Supported: `str`, `int`, `float`, `bool`, `None`, `list[T]`, `dict[str, T]`, `Union` and `Optional`, `Literal`,
   `Enum`, `TypedDict`, dataclasses, `date`, `datetime`, and Pydantic models (by their own schema method, without
   importing Pydantic). `Annotated[T, "text"]` gives a parameter its description.
+- The function gets values of the types it names: an `Enum` member, a `date`, an instance of the dataclass or model.
+  Of a `Union` it gets the first type that can be made from the value. What a class refuses (`2026-02-31`, an error in
+  `__post_init__`, a Pydantic validation error) is an error result naming the argument, such as `points[1]`.
+- A model's `$defs` move to the root of the tool's schema, numbered, so that its references hold and two models with a
+  type of the same name stay apart.
+- A dataclass or `TypedDict` that contains itself is refused; a Pydantic model may.
 - The first paragraph of the docstring is the tool's description. A tool without one is refused.
 - A missing or unsupported hint, `*args`, `**kwargs` or a positional-only parameter raises `SchemaError` at the
   decorator, naming the parameter. `schema={...}` replaces inference.
@@ -155,6 +170,7 @@ no subject is covered only for the same input.
 ## Events (shared)
 - An event is a plain `dict` with the serde form of `Event` and its name under `"type"`. (`"kind"` is already a field
   of two events.) The stubs declare a union of `TypedDict`s, so type checkers narrow on `"type"`.
+  Those types are `@type_check_only`: the module does not have them, so they are imported under `if TYPE_CHECKING:`.
 - `Event` is non-exhaustive: a reader must ignore a `"type"` it does not know.
 - The TypeScript binding uses the same serializer. A shared fixture of a scripted session, with its expected events,
   is run by both.
@@ -184,7 +200,7 @@ host build, or it gets smaller first.
 ## Tests and gates
 - Rust unit tests for the parts without PyO3. The extension itself sets `test = false`.
 - `pytest` against the built `cdylib`, always with `ScriptedModel`: each row of the results table, schema inference,
-  both iterators, early close, Ctrl-C, interrupt during a read and a write tool, a busy session, resume, fork, exit
+  both iterators, a host extension with a Rust tool, early close, Ctrl-C, interrupt during a read and a write tool, a busy session, resume, fork, exit
   during a tool, and a threaded stress test. CI runs them on Python 3.11, the newest release and a free-threaded build.
 - `ruff`, `ty` over the tests and `sarathi.pyi`, and a check that the stubs name exactly what the module exports.
 - No test calls a live model.
