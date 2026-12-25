@@ -1,5 +1,5 @@
 {
-  "about": "Scripted turns that every language binding must answer with the same events. `replies` is the script of the whole session, `turns` its prompts. The runners define the tools `add` (a + b), `fail` (throws an `Error`, \"broken\"), `record` (an object with a text and a null) and `write` (the only one that is not read-only), and leave the fields in `differ` out, at every depth. A text that is a JSON object is compared as the object.",
+  "about": "Scripted turns that every language binding must answer with the same events. `replies` is the script of the whole session, `turns` its prompts. The runners define the tools `add` (a + b), `fail` (throws an `Error`, \"broken\"), `record` (an object with a text and a null) and `write` (the only one that is not read-only), and leave the fields in `differ` out, at every depth but not in a tool's `input`. A text that is a JSON object is compared as the object.",
   "differ": ["turn", "call", "id", "seq", "range"],
   "scripts": [
     {
@@ -141,16 +141,16 @@
       "name": "a question that is denied",
       "mode": "default",
       "permission": "deny",
-      "replies": [{"type": "tool_use", "name": "write", "input": {}}, "ok"],
+      "replies": [{"type": "tool_use", "name": "write", "input": {"id": 7}}, "ok"],
       "turns": [
         {
           "prompt": "go",
           "reply": "ok",
           "events": [
             {"type": "turn_started"},
-            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 40}}}]}},
+            {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "tool_use", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "tool_use", "name": "write", "input": {"start": 38, "end": 46}}}]}},
             {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},
-            {"type": "permission_asked", "tool": "write", "input": {}},
+            {"type": "permission_asked", "tool": "write", "input": {"id": 7}},
             {"type": "tool_finished", "is_error": true, "preview": "the user denied it"},
             {"type": "assistant_message", "view": {"model": "scripted", "stop_reason": "end_turn", "stop_details": null, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "blocks": [{"kind": {"type": "text"}}]}},
             {"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, "cost_micros": null},

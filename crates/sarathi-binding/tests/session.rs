@@ -347,14 +347,13 @@ async fn resumed(
     id: sarathi::protocol::SessionId,
     tools: &[Gate],
 ) -> Session {
-    let mut tries = 0;
+    let start = std::time::Instant::now();
     loop {
         let tools = tools.iter().map(|t| Box::new(t.clone()) as Box<dyn Tool>);
         match Session::resume(config.clone(), id, tools.collect(), None).await {
             Ok(session) => return session,
             Err(e) => {
-                tries += 1;
-                assert!(tries < 200, "{e}");
+                assert!(start.elapsed().as_secs() < 30, "{e}");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         }

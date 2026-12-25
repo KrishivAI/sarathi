@@ -3,6 +3,7 @@
 
 use sarathi::protocol::{Event, Outcome};
 use sarathi::tools::Mode;
+use serde_json::Value;
 
 /// An answer's token limit unless the caller gives one.
 pub const MAX_TOKENS: u32 = 8192;
@@ -40,6 +41,21 @@ pub fn tool_name(name: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Checks that the `subject` of the tool `name` is a field of its input.
+///
+/// A schema without `properties` can name its fields in other ways (`$ref`, `allOf`), so any subject passes there.
+///
+/// # Errors
+/// That it is not one.
+pub fn subject(name: &str, subject: &str, schema: &Value) -> Result<(), String> {
+    match schema.get("properties") {
+        Some(Value::Object(fields)) if !fields.contains_key(subject) => Err(format!(
+            "tool `{name}`: the subject `{subject}` is not one of its parameters"
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Checks that no two tools have the same name.
@@ -116,6 +132,7 @@ impl Reply {
 mod tests {
     use super::*;
     use sarathi::protocol::ErrorKind;
+    use serde_json::json;
 
     #[test]
     fn names_are_checked() {
@@ -130,6 +147,20 @@ mod tests {
             distinct(&["a", "b", "a"]).unwrap_err(),
             "two tools are named `a`"
         );
+    }
+
+    #[test]
+    fn a_subject_is_a_field_of_the_input() {
+        let schema = json!({"type": "object", "properties": {"path": {}}});
+        assert_eq!(subject("t", "path", &schema), Ok(()));
+        assert_eq!(
+            subject("t", "file", &schema).unwrap_err(),
+            "tool `t`: the subject `file` is not one of its parameters"
+        );
+        assert!(subject("t", "file", &json!({"properties": {}})).is_err());
+        for open in [json!({"$ref": "#/$defs/a"}), json!({"type": "object"})] {
+            assert_eq!(subject("t", "file", &open), Ok(()));
+        }
     }
 
     #[test]
