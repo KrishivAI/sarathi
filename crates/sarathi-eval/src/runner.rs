@@ -17,6 +17,7 @@ use crate::docs_sync::SyncScore;
 use crate::fact_check::FactCheckScore;
 use crate::feed::FeedItemScore;
 use crate::freshness::FreshnessScore;
+use crate::host::HostScore;
 use crate::insights::InsightsScore;
 pub use crate::metrics::Purpose;
 use crate::metrics::{Escalation, RUN_RECORD_VERSION, RunRecord, TokenUsage};
@@ -24,6 +25,7 @@ use crate::research::ResearchScore;
 use crate::social::SocialScore;
 use crate::summary::SummaryScore;
 use crate::translation::TranslationScore;
+use crate::triage::TriageScore;
 
 /// What a harness reports for one run of one brief.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -187,6 +189,18 @@ pub trait Acceptance {
     /// For threads to sum up, what the summary leaves out or says wrongly; `out` is `None` when the run failed.
     /// `None` for every other brief. A check that wraps another one passes it on.
     fn summary_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<SummaryScore> {
+        None
+    }
+
+    /// For a submission or a comment to sort, whether it went to the right queue; `out` is `None` when the run failed.
+    /// `None` for every other brief. A check that wraps another one passes it on.
+    fn triage_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<TriageScore> {
+        None
+    }
+
+    /// For a thread of the community host, which rules the post breaks; `out` is `None` when the run failed. `None` for
+    /// every other brief. A check that wraps another one passes it on.
+    fn host_score(&self, _brief: &Brief, _out: Option<&HarnessOutput>) -> Option<HostScore> {
         None
     }
 
@@ -405,6 +419,8 @@ pub fn run_one(
         fact_check: None,
         feed_item: None,
         thread_summary: None,
+        triage: None,
+        host: None,
         freshness: None,
         translation: None,
     };
@@ -426,6 +442,8 @@ pub fn run_one(
             rec.fact_check = acceptance.fact_check_score(brief, Some(&out));
             rec.feed_item = acceptance.feed_item_score(brief, Some(&out));
             rec.thread_summary = acceptance.summary_score(brief, Some(&out));
+            rec.triage = acceptance.triage_score(brief, Some(&out));
+            rec.host = acceptance.host_score(brief, Some(&out));
             rec.freshness = acceptance.freshness_score(brief, Some(&out));
             rec.translation = acceptance.translation_score(brief, Some(&out));
             rec.valid_ops = out.valid_ops;
@@ -447,6 +465,8 @@ pub fn run_one(
             rec.fact_check = acceptance.fact_check_score(brief, None);
             rec.feed_item = acceptance.feed_item_score(brief, None);
             rec.thread_summary = acceptance.summary_score(brief, None);
+            rec.triage = acceptance.triage_score(brief, None);
+            rec.host = acceptance.host_score(brief, None);
             rec.freshness = acceptance.freshness_score(brief, None);
             rec.translation = acceptance.translation_score(brief, None);
             rec.usage = e.partial.usage;
@@ -648,6 +668,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             import: None,
             freshness: None,
             admin: None,
@@ -865,6 +887,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             freshness: None,
             translation: None,
         };
@@ -918,6 +942,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             freshness: None,
             translation: None,
         };

@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sarathi::agent::anthropic;
-use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use sarathi::agent::{Completion, MAX_COMPLETION_REFUSALS, ToolDef};
 use sarathi::protocol::{CallId, ErrorKind, Op, Outcome, RawJson};
 use sarathi::provider::Endpoint;
 use sarathi::session_log::{JsonlStore, RequestParts};
-use sarathi::tools::{BoxFuture as ToolFuture, Effect, Mode, Rule, Scope, Tool, ToolSpec};
+use sarathi::tools::{
+    BoxFuture as ToolFuture, CallContext, Effect, Mode, Rule, Scope, Tool, ToolSpec,
+};
 use sarathi::{AgentBuilder, BuildError};
 use serde_json::{Value, json};
 
@@ -78,7 +80,7 @@ impl ModelCaller for Scripted {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, body: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, body: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         self.bodies
             .lock()
             .unwrap()
@@ -115,7 +117,11 @@ impl Tool for Counted {
         self.spec.clone()
     }
 
-    fn call<'a>(&'a self, _input: &'a Value) -> ToolFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        _input: &'a Value,
+        _: &'a CallContext,
+    ) -> ToolFuture<'a, Result<String, String>> {
         self.ran.fetch_add(1, Ordering::SeqCst);
         Box::pin(std::future::ready(Ok(format!("{} ran", self.spec.name))))
     }

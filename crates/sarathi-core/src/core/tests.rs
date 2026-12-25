@@ -41,10 +41,7 @@ pub(super) fn native(text: Option<&str>, calls: &[(&str, &str, &str)], stop: &st
             r#"{{"type":"text","text":{}}}"#,
             serde_json::to_string(t).unwrap()
         ));
-        blocks.push(BlockView {
-            kind: BlockKind::Text,
-            range: start..pos(&body),
-        });
+        blocks.push(BlockView::new(BlockKind::Text, start..pos(&body)));
     }
     for (id, name, input) in calls {
         if body.ends_with('}') {
@@ -58,20 +55,21 @@ pub(super) fn native(text: Option<&str>, calls: &[(&str, &str, &str)], stop: &st
         body.push_str(input);
         let i1 = pos(&body);
         body.push('}');
-        blocks.push(BlockView {
-            kind: BlockKind::ToolUse {
+        blocks.push(BlockView::new(
+            BlockKind::ToolUse {
                 id: (*id).into(),
                 name: (*name).into(),
                 input: i0..i1,
             },
-            range: start..pos(&body),
-        });
+            start..pos(&body),
+        ));
     }
     body.push_str(&format!(r#"],"stop_reason":"{stop}"}}"#));
-    let view = ResponseView {
-        stop_reason: Some(stop.into()),
-        blocks,
-        ..ResponseView::default()
+    let view = {
+        let mut view = ResponseView::default();
+        view.stop_reason = Some(stop.into());
+        view.blocks = blocks;
+        view
     };
     Answer::new(raw(&body), view)
 }
@@ -1672,9 +1670,10 @@ fn a_refused_json_step_that_names_a_call_still_answers_it() {
     let mut h = Harness::json();
     h.send(user("look"));
     let step = r#"{"thought":"t","tool":"look","input":{},"reply":""}"#;
-    let view = ResponseView {
-        stop_reason: Some("refusal".into()),
-        ..ResponseView::default()
+    let view = {
+        let mut view = ResponseView::default();
+        view.stop_reason = Some("refusal".into());
+        view
     };
     let a = h.answer(Answer::new(RawJson::string(step), view).with_text(step));
     let calls = appended(&a)

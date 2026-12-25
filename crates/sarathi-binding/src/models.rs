@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 
 use sarathi::agent::ToolDef;
 use sarathi::agent::anthropic::{self, AnthropicCaller};
-use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use sarathi::agent::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use sarathi::agent::openai::OpenAiCaller;
 use sarathi::protocol::{CallId, ErrorKind, RawJson};
 use sarathi::provider::{Chain, Client, Endpoint, Slot, Target};
@@ -293,10 +293,14 @@ impl ModelCaller for Caller {
         Ok((body, Prepared(request)))
     }
 
-    fn send(&self, request: Prepared) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        request: Prepared,
+        cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         match (&self.0, request.0) {
-            (Inner::Anthropic(c), Request::Anthropic(request)) => c.send(request),
-            (Inner::OpenAi(c), Request::OpenAi(request)) => c.send(request),
+            (Inner::Anthropic(c), Request::Anthropic(request)) => c.send(request, cx),
+            (Inner::OpenAi(c), Request::OpenAi(request)) => c.send(request, cx),
             (Inner::Scripted(answers), Request::Scripted) => {
                 let next = answers
                     .lock()

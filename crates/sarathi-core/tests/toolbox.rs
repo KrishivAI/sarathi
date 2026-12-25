@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The tools crate's toolbox, policy and hooks through the driver: a read runs without an ask, a write is asked, a
 //! deny rule on the call's subject and plan mode refuse without running, hooks block, rewrite (checked again) and
-//! replace output, and a toolbox's `Err` is an observation.
+//! replace output, a toolbox's `Err` is an observation, and an interrupt reaches the tool that is running.
 
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
@@ -13,10 +13,10 @@ use common::*;
 use sarathi_core::driver::{Driver, DriverConfig};
 use sarathi_core::toolbox::ToolboxTools;
 use sarathi_core::{Effect, ModelProfile};
-use sarathi_protocol::{Decision, Outcome};
+use sarathi_protocol::{Decision, Event, Op, Outcome};
 use sarathi_tools::{
-    BoxFuture, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool, Rule, Scope,
-    ToolSpec, Toolbox,
+    BoxFuture, CallContext, Hook, Hooks, Mode, Policy, PostAction, PostTool, PreAction, PreTool,
+    Rule, Scope, ToolSpec, Toolbox,
 };
 use serde_json::{Value, json};
 
@@ -37,7 +37,12 @@ impl Toolbox for Page {
         ]
     }
 
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         let out = match name {
             "look" => Ok(format!("page: {}", self.text.lock().unwrap())),
             "edit" => match input.get("text").and_then(Value::as_str) {
@@ -99,6 +104,9 @@ async fn run(
     check_log(d.log());
     (d.log().clone(), model, end.outcome)
 }
+
+/// The result block of the call that the interrupt stopped.
+const STOPPED: &str = r#"{"type":"tool_result","tool_use_id":"toolu_1","content":"stopped, nothing was built","is_error":true}"#;
 
 fn result_texts(log: &sarathi_log::Log) -> Vec<(String, bool)> {
     results(log).into_iter().map(|(_, b, e)| (b, e)).collect()
@@ -322,4 +330,129 @@ fn asked_calls(log: &sarathi_log::Log) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// One write that runs until it is told to stop, and says so.
+#[derive(Debug, Clone, Default)]
+struct Endless {
+    stopped: Arc<Mutex<u32>>,
+}
+
+impl Toolbox for Endless {
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec::new("build", "builds", json!({"type":"object"})).edits()]
+    }
+
+    fn call<'a>(
+        &'a mut self,
+        _: &'a str,
+        _: &'a Value,
+        cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            cx.stop.stopped().await;
+            *self.stopped.lock().unwrap() += 1;
+            Err("stopped, nothing was built".to_owned())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_turn_reaches_the_tool_that_is_running() {
+    let tool = Endless::default();
+    let tools = ToolboxTools::new(tool.clone(), Policy::new(Mode::AcceptEdits), Hooks::new());
+    let config = DriverConfig::new(
+        ModelProfile::native(),
+        tools.defs().unwrap(),
+        "You are a test.",
+    )
+    .with_limits(limits(10));
+    let model = Scripted::new(vec![native(
+        None,
+        &[("toolu_1", "build", "{}")],
+        "tool_use",
+    )]);
+    let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
+        .await
+        .unwrap();
+    let handle = d.handle();
+    let started = tokio::time::Instant::now();
+    let end = d
+        .run_turn(user("Build."), &mut |e| {
+            if let Event::ToolStarted { .. } = e {
+                handle.send(Op::Interrupt);
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert_eq!(*tool.stopped.lock().unwrap(), 1, "the tool saw the stop");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the turn did not wait out the write's grace"
+    );
+    let results = result_texts(d.log());
+    assert_eq!(results, [(STOPPED.to_owned(), true)]);
+    check_log(d.log());
+}
+
+/// One read that interrupts its own turn once it is running, never returns, and says when its future is dropped.
+#[derive(Debug, Clone, Default)]
+struct Stuck {
+    dropped: Arc<Mutex<u32>>,
+    handle: Arc<std::sync::OnceLock<sarathi_core::driver::Handle>>,
+}
+
+struct OnDrop(Arc<Mutex<u32>>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+impl Toolbox for Stuck {
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec::new("wait", "waits", json!({"type":"object"})).read_only()]
+    }
+
+    fn call<'a>(
+        &'a mut self,
+        _: &'a str,
+        _: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let guard = OnDrop(self.dropped.clone());
+        let handle = self.handle.clone();
+        Box::pin(async move {
+            let _guard = guard;
+            if let Some(handle) = handle.get() {
+                handle.send(Op::Interrupt);
+            }
+            std::future::pending().await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_read_is_dropped_at_once() {
+    let tool = Stuck::default();
+    let tools = ToolboxTools::new(tool.clone(), Policy::new(Mode::AcceptEdits), Hooks::new());
+    let config = DriverConfig::new(
+        ModelProfile::native(),
+        tools.defs().unwrap(),
+        "You are a test.",
+    )
+    .with_limits(limits(10));
+    let model = Scripted::new(vec![native(None, &[("toolu_1", "wait", "{}")], "tool_use")]);
+    let (mut d, _) = Driver::new(config, Shared::default(), model, tools, Host(None))
+        .await
+        .unwrap();
+    tool.handle.set(d.handle()).unwrap();
+    let started = tokio::time::Instant::now();
+    let end = d.run_turn(user("Wait."), &mut |_| {}).await.unwrap();
+    assert_eq!(end.outcome, Outcome::Interrupted);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(*tool.dropped.lock().unwrap(), 1);
+    check_log(d.log());
 }

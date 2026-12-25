@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 
 use common::*;
+#[cfg(feature = "server")]
+use sarathi_provider::ProviderKind;
 use sarathi_provider::{ChatRequest, Client, Error, ErrorKind, Target};
 
 const KEY: &str = "sk-very-secret-key-123";
@@ -32,6 +34,14 @@ fn gateway(u: &str) -> Target {
 }
 fn openai(u: &str) -> Target {
     Target::openai_compatible(u, KEY)
+}
+#[cfg(feature = "server")]
+fn azure(u: &str) -> Target {
+    Target::azure(u, "d", "2024-10-21", KEY)
+}
+#[cfg(feature = "server")]
+fn responses(u: &str) -> Target {
+    Target::provider(ProviderKind::Responses, u, KEY)
 }
 
 #[tokio::test]
@@ -147,6 +157,11 @@ async fn the_key_is_in_no_error_no_debug_and_no_message() {
     for status in [400, 401, 403, 404, 429, 500] {
         errors.push(chat_error(Script::json(status, &echo), gateway).await);
         errors.push(chat_error(Script::json(status, &echo), openai).await);
+        #[cfg(feature = "server")]
+        {
+            errors.push(chat_error(Script::json(status, &echo), azure).await);
+            errors.push(chat_error(Script::json(status, &echo), responses).await);
+        }
     }
     errors.push(chat_error(Script::json(200, &format!("junk {KEY}")), openai).await);
     // Connection failures, with the key in the URL's userinfo-free form.
@@ -207,6 +222,10 @@ async fn the_key_is_in_no_error_no_debug_and_no_message() {
     ] {
         assert!(!format!("{t:?}").contains(KEY), "{t:?}");
     }
+    #[cfg(feature = "server")]
+    assert!(!format!("{:?}", azure("http://x")).contains(KEY));
+    #[cfg(feature = "server")]
+    assert!(!format!("{:?}", responses("http://x")).contains(KEY));
 }
 
 #[test]
@@ -298,13 +317,21 @@ async fn a_redirect_is_refused_and_never_followed() {
         (e.kind, e.retryable, e.status),
         (ErrorKind::InvalidRequest, false, Some(302))
     );
+    let e = c
+        .embed(sarathi_provider::EmbeddingsRequest::new("m", ["a"]))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.kind, e.retryable, e.status),
+        (ErrorKind::InvalidRequest, false, Some(302))
+    );
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
         other.requests().is_empty(),
         "the second server was contacted"
     );
-    // chat and chat_stream (the copy has no embed call).
-    assert_eq!(first.requests().len(), 2);
+    // chat, chat_stream and embed.
+    assert_eq!(first.requests().len(), 3);
 }
 
 #[tokio::test]

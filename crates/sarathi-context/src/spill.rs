@@ -13,6 +13,7 @@ use sha2::Digest;
 use crate::error::ContextError;
 
 /// Sizes that decide when output spills and how much a preview and a read hold.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpillLimits {
     /// Output longer than this (bytes) spills. Default 32 KiB.
@@ -21,6 +22,29 @@ pub struct SpillLimits {
     pub preview_bytes: usize,
     /// The most one ranged read returns (bytes). Default 16 KiB.
     pub read_cap: usize,
+}
+
+impl SpillLimits {
+    /// Sets [`spill_bytes`](Self::spill_bytes).
+    #[must_use]
+    pub fn with_spill_bytes(mut self, spill_bytes: usize) -> Self {
+        self.spill_bytes = spill_bytes;
+        self
+    }
+
+    /// Sets [`preview_bytes`](Self::preview_bytes).
+    #[must_use]
+    pub fn with_preview_bytes(mut self, preview_bytes: usize) -> Self {
+        self.preview_bytes = preview_bytes;
+        self
+    }
+
+    /// Sets [`read_cap`](Self::read_cap).
+    #[must_use]
+    pub fn with_read_cap(mut self, read_cap: usize) -> Self {
+        self.read_cap = read_cap;
+        self
+    }
 }
 
 impl Default for SpillLimits {

@@ -14,6 +14,12 @@ exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
 publish = true
 
+[features]
+default = []
+# For a server that answers clients through this crate: reads their formats, forwards Anthropic calls unchanged,
+# estimates tokens. Adds no dependency.
+server = []
+
 [dependencies]
 async-stream.workspace = true
 bytes.workspace = true

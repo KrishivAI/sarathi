@@ -620,10 +620,7 @@ mod tests {
                 content,
                 sse: Some("event: x\ndata: {}\n\n".into()),
                 request_id: Some("req_1".into()),
-                usage: Usage {
-                    input_tokens: 4,
-                    ..Usage::default()
-                },
+                usage: Usage::default().with_input_tokens(4),
             },
             Body::ModelFailure {
                 error: "overloaded".into(),

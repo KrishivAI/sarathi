@@ -5,12 +5,16 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use sarathi_protocol::CallId;
 use serde_json::Value;
+
+use crate::stop::StopSignal;
 
 /// A boxed, sendable future, the shape every async method here returns (no macro, no extra dependency).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One tool as the model sees it, plus what the permission layer needs to know about it.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolSpec {
     /// The name the model calls.
@@ -66,27 +70,30 @@ impl ToolSpec {
     }
 }
 
-/// The result of a tool call: text for the model, and whether it is a failure the model should see as one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolResult {
-    /// What the model reads.
-    pub content: String,
-    /// The call failed (the model recovers; the run goes on).
-    pub is_error: bool,
+/// What a call is given besides its name and input.
+#[non_exhaustive]
+#[derive(Debug, Clone)]
+pub struct CallContext {
+    /// The call, as the log and the events name it.
+    pub call: CallId,
+    /// Fires when whoever runs the call asks it to stop.
+    pub stop: StopSignal,
 }
 
-impl From<Result<String, String>> for ToolResult {
-    fn from(r: Result<String, String>) -> Self {
-        match r {
-            Ok(content) => ToolResult {
-                content,
-                is_error: false,
-            },
-            Err(content) => ToolResult {
-                content,
-                is_error: true,
-            },
+impl CallContext {
+    /// A context for `call` with a signal that has not fired.
+    pub fn new(call: CallId) -> Self {
+        CallContext {
+            call,
+            stop: StopSignal::new(),
         }
+    }
+
+    /// The same context with `stop` as its signal.
+    #[must_use]
+    pub fn with_stop(mut self, stop: StopSignal) -> Self {
+        self.stop = stop;
+        self
     }
 }
 
@@ -99,8 +106,19 @@ pub trait Toolbox: Send {
     /// The tools on offer. Called once per session: the list is part of the session's fixed prefix.
     fn tools(&self) -> Vec<ToolSpec>;
 
-    /// Runs one tool. `Err` is an observation, not a run failure.
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>>;
+    /// Runs one tool. `Err` is an observation, not a run failure. The core runs every call through this.
+    ///
+    /// [`CallContext::stop`] fires when the one who runs the call interrupts it: the core on an interrupted turn, or a
+    /// host that uses [`ToolRunner`](crate::ToolRunner) with a signal it kept. Under the core, the result of a call
+    /// that writes is still read for a short time after that, so it should return soon and say what it did. A
+    /// read-only call is dropped without being polled again: clean up in `Drop`, not on the signal. A toolbox that
+    /// wraps another one passes `cx` on.
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>>;
 
     /// What a rule pattern is matched against for this call: the command, path or URL. `None` when the call has no
     /// such thing (then only a pattern-less rule matches it).
@@ -121,11 +139,17 @@ pub trait Tool: Send + Sync {
         None
     }
 
-    /// Runs the tool. `Err` is an observation.
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>>;
+    /// Runs the tool. `Err` is an observation. A tool that writes and can take long watches [`CallContext::stop`]
+    /// (see [`Toolbox::call`]).
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>>;
 }
 
 /// Two tools share a name.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ToolError {
     /// A name is used twice.
@@ -166,18 +190,26 @@ impl ToolSet {
     }
 }
 
+fn unknown<'a>(name: &str) -> BoxFuture<'a, Result<String, String>> {
+    let msg = format!("unknown tool `{name}`");
+    Box::pin(std::future::ready(Err(msg)))
+}
+
 impl Toolbox for ToolSet {
     fn tools(&self) -> Vec<ToolSpec> {
         self.tools.iter().map(|t| t.spec()).collect()
     }
 
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
-        let Some(tool) = self.find(name) else {
-            let msg = format!("unknown tool `{name}`");
-            return Box::pin(std::future::ready(Err(msg)));
-        };
-        let input = input.clone();
-        Box::pin(async move { tool.call(&input).await })
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        match self.find(name) {
+            Some(tool) => tool.call(input, cx),
+            None => unknown(name),
+        }
     }
 
     fn subject(&self, name: &str, input: &Value) -> Option<String> {
@@ -188,6 +220,7 @@ impl Toolbox for ToolSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stop::StopSignal;
     use crate::testutil::block_on;
     use serde_json::json;
 
@@ -199,7 +232,11 @@ mod tests {
         fn subject(&self, input: &Value) -> Option<String> {
             input.get("text")?.as_str().map(str::to_owned)
         }
-        fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+        fn call<'a>(
+            &'a self,
+            input: &'a Value,
+            _: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
             Box::pin(async move {
                 input
                     .get("text")
@@ -210,6 +247,10 @@ mod tests {
         }
     }
 
+    fn cx() -> CallContext {
+        CallContext::new("toolu_1".into())
+    }
+
     #[test]
     fn a_set_dispatches_and_reports_unknown_tools_as_observations() {
         let mut set = ToolSet::new();
@@ -217,15 +258,15 @@ mod tests {
         assert!(matches!(set.add(Echo), Err(ToolError::Duplicate(n)) if &*n == "echo"));
         assert_eq!(set.tools().len(), 1);
         assert_eq!(
-            block_on(set.call("echo", &json!({"text":"hi"}))),
+            block_on(set.call("echo", &json!({"text":"hi"}), &cx())),
             Ok("hi".into())
         );
         assert_eq!(
-            block_on(set.call("echo", &json!({}))),
+            block_on(set.call("echo", &json!({}), &cx())),
             Err("give `text`".into())
         );
         assert_eq!(
-            block_on(set.call("nope", &json!({}))),
+            block_on(set.call("nope", &json!({}), &cx())),
             Err("unknown tool `nope`".into())
         );
         assert_eq!(
@@ -235,15 +276,42 @@ mod tests {
         assert_eq!(set.subject("nope", &json!({})), None);
     }
 
+    /// Waits to be told to stop, then names the call it was told about.
+    struct Stoppable;
+    impl Tool for Stoppable {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec::new("wait", "waits", json!({"type":"object"}))
+        }
+        fn call<'a>(
+            &'a self,
+            _: &'a Value,
+            cx: &'a CallContext,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                cx.stop.stopped().await;
+                Ok(format!("{} stopped", cx.call.as_str()))
+            })
+        }
+    }
+
     #[test]
-    fn spec_builders_and_result_conversion() {
+    fn a_set_hands_the_call_id_and_the_stop_signal_to_the_tool() {
+        let mut set = ToolSet::new();
+        set.add(Echo).unwrap().add(Stoppable).unwrap();
+        let cx = cx().with_stop(StopSignal::fired());
+        assert_eq!(
+            block_on(set.call("wait", &json!({}), &cx)),
+            Ok("toolu_1 stopped".into())
+        );
+    }
+
+    #[test]
+    fn spec_builders() {
         let s = ToolSpec::new("look", "d", json!({}))
             .read_only()
             .evidence("look");
         assert!(s.read_only && !s.edits);
         assert_eq!(s.evidence.as_deref(), Some("look"));
         assert!(ToolSpec::new("e", "d", json!({})).edits().edits);
-        assert!(!ToolResult::from(Ok("x".to_owned())).is_error);
-        assert!(ToolResult::from(Err("x".to_owned())).is_error);
     }
 }

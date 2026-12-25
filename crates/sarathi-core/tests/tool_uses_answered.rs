@@ -237,21 +237,22 @@ impl World {
             body.push_str(input);
             let i1 = u32::try_from(body.len()).unwrap() - u32::from(dice.roll(10) == 0);
             body.push('}');
-            blocks.push(BlockView {
-                kind: BlockKind::ToolUse {
+            blocks.push(BlockView::new(
+                BlockKind::ToolUse {
                     id: id.as_str().into(),
                     name: name.into(),
                     input: i0..i1,
                 },
-                range: start..u32::try_from(body.len()).unwrap(),
-            });
+                start..u32::try_from(body.len()).unwrap(),
+            ));
             self.calls.insert(id.into(), 0);
         }
         body.push_str("]}");
-        let view = ResponseView {
-            stop_reason: Some(stop.into()),
-            blocks,
-            ..ResponseView::default()
+        let view = {
+            let mut view = ResponseView::default();
+            view.stop_reason = Some(stop.into());
+            view.blocks = blocks;
+            view
         };
         Input::ModelAnswered {
             at,

@@ -12,6 +12,7 @@ pub use crate::wire::classify::ErrorKind;
 
 /// Holds no credential: messages come from the server's answer (scrubbed of
 /// the key before they get here) or from this crate.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Error {
     /// What went wrong, for the caller's retry and fallback decisions.

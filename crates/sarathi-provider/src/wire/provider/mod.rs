@@ -3,7 +3,13 @@
 //! Outbound side: turning a common request into a provider call and back.
 
 mod anthropic;
+#[cfg(feature = "server")]
+mod azure;
+#[cfg(feature = "server")]
+mod gemini;
 mod openai;
+#[cfg(feature = "server")]
+mod responses;
 
 use std::fmt;
 
@@ -54,14 +60,24 @@ pub enum ProviderKind {
     OpenAi,
     /// Anthropic's Messages API.
     Anthropic,
+    /// Azure OpenAI: OpenAI's chat format under a deployment's address. Calls need the `server` feature; without it
+    /// they are refused as unsupported.
+    Azure,
+    /// Google Gemini's `generateContent` API. Calls need the `server` feature, as Azure's do.
+    Gemini,
+    /// OpenAI's Responses API, without stored state. Calls need the `server` feature, as Azure's do.
+    Responses,
 }
 
 impl ProviderKind {
-    /// The kind named `s` (`openai`, `anthropic`), or `None`.
+    /// The kind named `s` (`openai`, `anthropic`, `azure`, `gemini`, `responses`), or `None`.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "openai" => Some(ProviderKind::OpenAi),
             "anthropic" => Some(ProviderKind::Anthropic),
+            "azure" => Some(ProviderKind::Azure),
+            "gemini" => Some(ProviderKind::Gemini),
+            "responses" => Some(ProviderKind::Responses),
             _ => None,
         }
     }
@@ -71,6 +87,9 @@ impl ProviderKind {
         match self {
             ProviderKind::OpenAi => "openai",
             ProviderKind::Anthropic => "anthropic",
+            ProviderKind::Azure => "azure",
+            ProviderKind::Gemini => "gemini",
+            ProviderKind::Responses => "responses",
         }
     }
 }
@@ -100,8 +119,12 @@ pub struct Target {
     pub base_url: String,
     /// The API key, if the target needs one.
     pub api_key: Option<String>,
-    /// The model the call names.
+    /// The model the call names. Azure's address names a deployment instead, so its requests leave the model out.
     pub model: String,
+    /// Azure only: the deployment that answers.
+    pub deployment: Option<String>,
+    /// Azure only: the API version, such as `2024-10-21`.
+    pub api_version: Option<String>,
 }
 
 impl Target {
@@ -117,8 +140,30 @@ impl Target {
             base_url: base_url.into(),
             api_key,
             model: model.into(),
+            deployment: None,
+            api_version: None,
         }
     }
+
+    /// This target with the deployment and API version that Azure's address needs.
+    pub fn with_deployment(
+        mut self,
+        deployment: impl Into<String>,
+        api_version: impl Into<String>,
+    ) -> Self {
+        self.deployment = Some(deployment.into());
+        self.api_version = Some(api_version.into());
+        self
+    }
+}
+
+/// The refusal of a format this build leaves out.
+#[cfg(not(feature = "server"))]
+pub(crate) fn needs_server(kind: ProviderKind) -> TranslateError {
+    TranslateError::Unsupported(format!(
+        "calls to {} need the `server` feature",
+        kind.as_str()
+    ))
 }
 
 /// Never prints the API key.
@@ -129,6 +174,8 @@ impl fmt::Debug for Target {
             .field("base_url", &self.base_url)
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .field("model", &self.model)
+            .field("deployment", &self.deployment)
+            .field("api_version", &self.api_version)
             .finish()
     }
 }
@@ -176,6 +223,16 @@ pub fn build_request(target: &Target, req: &ChatRequest) -> Result<HttpRequest, 
     match target.kind {
         ProviderKind::OpenAi => openai::build(target, req),
         ProviderKind::Anthropic => anthropic::build(target, req),
+        #[cfg(feature = "server")]
+        ProviderKind::Azure => azure::build(target, req),
+        #[cfg(feature = "server")]
+        ProviderKind::Gemini => gemini::build(target, req),
+        #[cfg(feature = "server")]
+        ProviderKind::Responses => responses::build(target, req),
+        #[cfg(not(feature = "server"))]
+        ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+            Err(needs_server(target.kind))
+        }
     }
 }
 
@@ -204,6 +261,16 @@ pub fn parse_response(
     match kind {
         ProviderKind::OpenAi => openai::parse(body),
         ProviderKind::Anthropic => anthropic::parse(body),
+        #[cfg(feature = "server")]
+        ProviderKind::Azure => openai::parse(body),
+        #[cfg(feature = "server")]
+        ProviderKind::Gemini => gemini::parse(body),
+        #[cfg(feature = "server")]
+        ProviderKind::Responses => responses::parse(body),
+        #[cfg(not(feature = "server"))]
+        ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+            Err(needs_server(kind))
+        }
     }
 }
 
@@ -244,6 +311,14 @@ pub(crate) struct StreamState {
     pub tool_blocks: Vec<(u64, u32)>,
     /// Anthropic: tool call indexes that have had argument text.
     pub tool_args_seen: Vec<u32>,
+    /// Gemini: the calls started so far.
+    #[cfg(feature = "server")]
+    pub tool_calls_started: u32,
+    /// Gemini: what the ids of this answer's calls start with.
+    #[cfg(feature = "server")]
+    pub call_prefix: Option<String>,
+    /// Gemini: the finish reason has come, and `Done` waits for the stream to close.
+    pub ended: bool,
 }
 
 impl StreamState {
@@ -303,6 +378,16 @@ impl StreamDecoder {
             let result = match self.kind {
                 ProviderKind::OpenAi => openai::decode(&mut self.state, &ev, &mut out),
                 ProviderKind::Anthropic => anthropic::decode(&mut self.state, &ev, &mut out),
+                #[cfg(feature = "server")]
+                ProviderKind::Azure => openai::decode(&mut self.state, &ev, &mut out),
+                #[cfg(feature = "server")]
+                ProviderKind::Gemini => gemini::decode(&mut self.state, &ev, &mut out),
+                #[cfg(feature = "server")]
+                ProviderKind::Responses => responses::decode(&mut self.state, &ev, &mut out),
+                #[cfg(not(feature = "server"))]
+                ProviderKind::Azure | ProviderKind::Gemini | ProviderKind::Responses => {
+                    Err(needs_server(self.kind))
+                }
             };
             if let Err(e) = result {
                 self.failed = true;
@@ -325,6 +410,21 @@ impl StreamDecoder {
         Ok(out)
     }
 
+    /// The events held back until the stream closed; call it once the body has ended without an error.
+    ///
+    /// Gemini marks no last event: a chunk of usage may follow the one with the finish reason, so its `Done` comes
+    /// from here. Every other format gives `Done` in [`Self::feed`], and nothing here. A stream that closed before its
+    /// finish reason gives nothing either: it was cut.
+    pub fn finish(&mut self) -> Vec<StreamEvent> {
+        if self.failed || !std::mem::take(&mut self.state.ended) {
+            return Vec::new();
+        }
+        vec![StreamEvent::Done {
+            finish_reason: self.state.finish,
+            usage: self.state.usage(),
+        }]
+    }
+
     /// The usage reported so far (the input side usually comes first), for a
     /// stream that ends before its last event.
     pub fn usage_so_far(&self) -> Option<Usage> {
@@ -336,6 +436,61 @@ impl StreamDecoder {
     pub fn take_error(&mut self) -> Option<TranslateError> {
         self.pending_error.take()
     }
+}
+
+/// A request to `path` of an API in OpenAI's format, OpenAI's own or Azure's, with an empty body. `None` for a target of
+/// another format.
+#[cfg(feature = "server")]
+pub(crate) fn openai_post(
+    target: &Target,
+    path: &str,
+) -> Option<Result<HttpRequest, TranslateError>> {
+    match target.kind {
+        ProviderKind::OpenAi => Some(Ok(openai::post(target, path))),
+        ProviderKind::Azure => Some(azure::post(target, path)),
+        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Responses => None,
+    }
+}
+
+/// A request to `method` of a Gemini target's model with an empty body, and the model's name.
+#[cfg(feature = "server")]
+pub(crate) fn gemini_post<'a>(
+    target: &'a Target,
+    method: &str,
+) -> Result<(HttpRequest, &'a str), TranslateError> {
+    Ok((gemini::post(target, method)?, gemini::model_name(target)))
+}
+
+/// `value` escaped as one path segment, so that it cannot reach another path. `.` and `..` are refused: URL parsers
+/// resolve them even when they are escaped.
+#[cfg(feature = "server")]
+pub(crate) fn path_segment(what: &str, value: Option<&str>) -> Result<String, TranslateError> {
+    match value {
+        None | Some("") => Err(TranslateError::InvalidRequest(format!(
+            "the target needs a {what}"
+        ))),
+        Some("." | "..") => Err(TranslateError::InvalidRequest(format!(
+            "the {what} must not be `.` or `..`"
+        ))),
+        Some(value) => Ok(percent_encoded(value)),
+    }
+}
+
+/// `value` with every byte but RFC 3986's unreserved characters escaped.
+#[cfg(feature = "server")]
+pub(crate) fn percent_encoded(value: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            // Writing to a `String` cannot fail.
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -393,7 +548,7 @@ mod tests {
 
     #[test]
     fn events_with_empty_data_are_skipped_for_every_provider() {
-        for kind in ALL_KINDS {
+        for &kind in ALL_KINDS {
             let mut d = StreamDecoder::new(kind);
             let got = d
                 .feed(b"event: keepalive\n\ndata:\n\ndata:   \n\nevent: ping\ndata: \n\n")
@@ -402,15 +557,32 @@ mod tests {
         }
     }
 
-    const ALL_KINDS: [ProviderKind; 2] = [ProviderKind::OpenAi, ProviderKind::Anthropic];
+    /// Every kind this build can call.
+    const ALL_KINDS: &[ProviderKind] = &[
+        ProviderKind::OpenAi,
+        ProviderKind::Anthropic,
+        #[cfg(feature = "server")]
+        ProviderKind::Azure,
+        #[cfg(feature = "server")]
+        ProviderKind::Gemini,
+        #[cfg(feature = "server")]
+        ProviderKind::Responses,
+    ];
 
     #[test]
     fn kinds_round_trip_through_their_names() {
-        for kind in ALL_KINDS {
-            assert_eq!(ProviderKind::parse(kind.as_str()), Some(kind));
+        for (kind, name) in [
+            (ProviderKind::OpenAi, "openai"),
+            (ProviderKind::Anthropic, "anthropic"),
+            (ProviderKind::Azure, "azure"),
+            (ProviderKind::Gemini, "gemini"),
+            (ProviderKind::Responses, "responses"),
+        ] {
+            assert_eq!(kind.as_str(), name);
+            assert_eq!(ProviderKind::parse(name), Some(kind));
         }
         assert_eq!(ProviderKind::parse("Anthropic"), None);
-        assert_eq!(ProviderKind::parse("gemini"), None);
+        assert_eq!(ProviderKind::parse("Gemini"), None);
         assert_eq!(ProviderKind::parse("palm"), None);
     }
 
@@ -431,7 +603,7 @@ mod tests {
     /// Two deltas, then an error event, then one more delta.
     fn stream_with_error(kind: ProviderKind) -> Vec<u8> {
         match kind {
-            ProviderKind::OpenAi => concat!(
+            ProviderKind::OpenAi | ProviderKind::Azure => concat!(
                 "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}\n\n",
                 "data: {\"choices\":[{\"delta\":{\"content\":\"b\"},\"finish_reason\":null}]}\n\n",
                 "data: {\"error\":{\"message\":\"overloaded\"}}\n\n",
@@ -443,6 +615,18 @@ mod tests {
                 "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\"}}\n\n",
                 "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"never\"}}\n\n",
             ),
+            ProviderKind::Gemini => concat!(
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}]}\n\n",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"b\"}]}}]}\n\n",
+                "data: {\"error\":{\"code\":503,\"message\":\"overloaded\"}}\n\n",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"never\"}]}}]}\n\n",
+            ),
+            ProviderKind::Responses => concat!(
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"a\"}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"b\"}\n\n",
+                "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"overloaded\"}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"never\"}\n\n",
+            ),
         }
         .as_bytes()
         .to_vec()
@@ -450,12 +634,40 @@ mod tests {
 
     fn valid_delta(kind: ProviderKind) -> &'static [u8] {
         match kind {
-            ProviderKind::OpenAi => {
+            ProviderKind::OpenAi | ProviderKind::Azure => {
                 b"data: {\"choices\":[{\"delta\":{\"content\":\"late\"},\"finish_reason\":null}]}\n\n"
             }
             ProviderKind::Anthropic => {
                 b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n"
             }
+            ProviderKind::Gemini => {
+                b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"late\"}]}}]}\n\n"
+            }
+            ProviderKind::Responses => {
+                b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"late\"}\n\n"
+            }
+        }
+    }
+
+    #[cfg(not(feature = "server"))]
+    #[test]
+    fn a_kind_that_needs_the_server_feature_is_refused_by_name() {
+        for kind in [
+            ProviderKind::Azure,
+            ProviderKind::Gemini,
+            ProviderKind::Responses,
+        ] {
+            let refused = |e: TranslateError| {
+                let expected = format!("calls to {} need the `server` feature", kind.as_str());
+                assert_eq!(e, TranslateError::Unsupported(expected));
+            };
+            let target = Target::new(kind, "https://r.example", None, "m")
+                .with_deployment("d", "2024-10-21");
+            refused(build_request(&target, &ChatRequest::new("m", vec![])).unwrap_err());
+            refused(parse_response(kind, 200, b"{}").unwrap_err());
+            let mut d = StreamDecoder::new(kind);
+            refused(d.feed(valid_delta(kind)).unwrap_err());
+            assert_eq!(d.feed(valid_delta(kind)).unwrap(), vec![]);
         }
     }
 
@@ -468,7 +680,7 @@ mod tests {
 
     #[test]
     fn events_before_an_error_in_the_same_chunk_are_kept() {
-        for kind in ALL_KINDS {
+        for &kind in ALL_KINDS {
             let mut d = StreamDecoder::new(kind);
             let got = d.feed(&stream_with_error(kind)).unwrap();
             assert_eq!(got, two_deltas(), "{kind:?}");
@@ -485,7 +697,7 @@ mod tests {
 
     #[test]
     fn events_before_an_error_are_kept_at_every_split_point() {
-        for kind in ALL_KINDS {
+        for &kind in ALL_KINDS {
             let input = stream_with_error(kind);
             for split in 0..=input.len() {
                 let mut d = StreamDecoder::new(kind);
@@ -519,7 +731,7 @@ mod tests {
 
     #[test]
     fn oversized_event_is_a_malformed_error() {
-        for kind in ALL_KINDS {
+        for &kind in ALL_KINDS {
             let mut d = StreamDecoder::new(kind);
             let e = d.feed(&oversized_event()).unwrap_err();
             assert!(is_size_limit_error(&e), "{kind:?}: {e:?}");
@@ -531,7 +743,7 @@ mod tests {
 
     #[test]
     fn events_before_an_oversized_event_are_kept() {
-        for kind in ALL_KINDS {
+        for &kind in ALL_KINDS {
             let mut input = valid_delta(kind).to_vec();
             input.extend(oversized_event());
             let mut d = StreamDecoder::new(kind);

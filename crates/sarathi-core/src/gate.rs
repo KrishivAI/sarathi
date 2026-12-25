@@ -45,6 +45,7 @@ impl EvidenceKinds {
 
 /// One thing the model says must hold before it finishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Criterion {
     /// A short id the model uses when it later cites evidence.
     pub id: Box<str>,
@@ -52,6 +53,21 @@ pub struct Criterion {
     pub text: Box<str>,
     /// The kind of evidence that can show it.
     pub kind: Box<str>,
+}
+
+impl Criterion {
+    /// A criterion named `id`: `text` must hold, shown by evidence of `kind`.
+    pub fn new(
+        id: impl Into<Box<str>>,
+        text: impl Into<Box<str>>,
+        kind: impl Into<Box<str>>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            kind: kind.into(),
+        }
+    }
 }
 
 /// Why a plan was not accepted.
@@ -112,6 +128,7 @@ pub enum Gap {
 
 /// A criterion that blocks completion.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Unmet {
     /// The criterion's id.
     pub id: Box<str>,

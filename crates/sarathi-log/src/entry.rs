@@ -62,6 +62,7 @@ pub fn rfc3339_utc(ms: u64) -> String {
 }
 
 /// One line of the log after the header.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Position in the session: dense, from 1 (0 is the header).
@@ -74,8 +75,16 @@ pub struct Entry {
     pub body: Body,
 }
 
+impl Entry {
+    /// An entry at `seq` in segment `seg`, written at `ts` (milliseconds since the Unix epoch).
+    pub fn new(seq: Seq, seg: SegmentId, ts: u64, body: Body) -> Self {
+        Entry { seq, seg, ts, body }
+    }
+}
+
 /// Whether a tool changes anything outside the conversation. Decides what resume does with a call that started but
 /// has no result.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Effect {
@@ -86,6 +95,7 @@ pub enum Effect {
 }
 
 /// How a compaction made its seed.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
@@ -98,6 +108,7 @@ pub enum Strategy {
 }
 
 /// A tool call an assistant message asked for.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CallRef {
     /// The provider's call id (`toolu_…`), or one the core made for a protocol without ids.
@@ -106,10 +117,21 @@ pub struct CallRef {
     pub name: Box<str>,
 }
 
+impl CallRef {
+    /// The call `id` of the tool `name`.
+    pub fn new(id: impl Into<Box<str>>, name: impl Into<Box<str>>) -> Self {
+        CallRef {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+}
+
 /// How a request body is rebuilt from the log: which prefix, which slices in order, and the per-call parameters.
 ///
 /// The body is a function of the recipe and the log, so the log stores the recipe and the SHA-256 of the body that
 /// went out instead of the body: storing every body would grow the log with the square of its turns.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipe {
     /// The `session.prefix` entry.
@@ -118,6 +140,17 @@ pub struct Recipe {
     pub messages: Vec<Seq>,
     /// The per-call parameters (model, `max_tokens`, …) as rendered once.
     pub params: RawJson,
+}
+
+impl Recipe {
+    /// The body made of the prefix entry `prefix`, the slices `messages` and `params`.
+    pub fn new(prefix: Seq, messages: Vec<Seq>, params: RawJson) -> Self {
+        Recipe {
+            prefix,
+            messages,
+            params,
+        }
+    }
 }
 
 /// What an entry records. The `kind` on the line is in each variant's doc.

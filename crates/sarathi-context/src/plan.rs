@@ -9,6 +9,7 @@ use crate::error::ContextError;
 use crate::fallback::{Seed, shrink_to_fit};
 
 /// How one model's context is managed.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextProfile {
     /// The context window, in tokens.
@@ -42,6 +43,44 @@ impl ContextProfile {
             max_kept_turns: 4,
             compactor: Compactor::Server,
         }
+    }
+
+    /// Sets [`compact_at_percent`](Self::compact_at_percent).
+    #[must_use]
+    pub fn with_compact_at_percent(mut self, compact_at_percent: u8) -> Self {
+        self.compact_at_percent = compact_at_percent;
+        self
+    }
+
+    /// Sets [`count_margin_percent`](Self::count_margin_percent).
+    #[must_use]
+    pub fn with_count_margin_percent(mut self, count_margin_percent: u8) -> Self {
+        self.count_margin_percent = count_margin_percent;
+        self
+    }
+
+    /// Sets [`count_before_overflow_percent`](Self::count_before_overflow_percent).
+    #[must_use]
+    pub fn with_count_before_overflow_percent(
+        mut self,
+        count_before_overflow_percent: u16,
+    ) -> Self {
+        self.count_before_overflow_percent = count_before_overflow_percent;
+        self
+    }
+
+    /// Sets [`max_kept_turns`](Self::max_kept_turns).
+    #[must_use]
+    pub fn with_max_kept_turns(mut self, max_kept_turns: usize) -> Self {
+        self.max_kept_turns = max_kept_turns;
+        self
+    }
+
+    /// Sets who summarizes.
+    #[must_use]
+    pub fn with_compactor(mut self, compactor: Compactor) -> Self {
+        self.compactor = compactor;
+        self
     }
 
     /// The most tokens a request may hold.

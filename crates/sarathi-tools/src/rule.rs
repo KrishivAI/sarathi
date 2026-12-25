@@ -13,6 +13,7 @@ pub enum Effect {
 }
 
 /// A rule did not parse.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuleError {
     /// The tool part is empty or holds a space or a parenthesis.

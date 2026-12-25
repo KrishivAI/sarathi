@@ -20,6 +20,7 @@ use crate::docs_sync::DocsSync;
 use crate::fact_check::FactCheck;
 use crate::feed::FeedItemTask;
 use crate::freshness::Freshness;
+use crate::host::HostTask;
 use crate::import::Import;
 use crate::insights::Insights;
 use crate::metrics::Escalation;
@@ -31,6 +32,7 @@ use crate::social::Social;
 use crate::structural::{NoChangeKind, Proposal, Structural};
 use crate::summary::SummaryTask;
 use crate::translation::Translation;
+use crate::triage::TriageTask;
 use crate::writing::{Rules, Writing};
 
 /// Decides whether a first rung's output is kept.
@@ -127,6 +129,8 @@ fn host_view(brief: &Brief, no_change_ok: bool) -> Brief {
             .thread_summary
             .clone()
             .map(|t| SummaryTask { key: None, ..t }),
+        triage: brief.triage.clone().map(|t| TriageTask { key: None, ..t }),
+        host: brief.host.clone().map(|t| HostTask { key: None, ..t }),
         import: brief.import.clone().map(|i| Import { key: None, ..i }),
         freshness: brief
             .freshness
@@ -308,6 +312,8 @@ mod tests {
             fact_check: None,
             feed_item: None,
             thread_summary: None,
+            triage: None,
+            host: None,
             import: None,
             freshness: None,
             admin: None,
@@ -826,10 +832,12 @@ mod tests {
     }
 
     #[test]
-    fn the_host_view_keeps_a_feed_item_and_its_threads_but_not_their_answer_keys() {
+    fn the_host_view_keeps_the_community_tasks_but_not_their_answer_keys() {
         let sets = [
             include_str!("../../../evals/vyasa/feed-items/briefs.jsonl"),
             include_str!("../../../evals/vyasa/summaries/briefs.jsonl"),
+            include_str!("../../../evals/vyasa/triage/briefs.jsonl"),
+            include_str!("../../../evals/vyasa/host/briefs.jsonl"),
         ];
         for b in sets
             .iter()
@@ -840,6 +848,14 @@ mod tests {
                 let f = f.clone();
                 assert!(f.key.is_some());
                 assert_eq!(seen.feed_item, Some(FeedItemTask { key: None, ..f }));
+            } else if let Some(t) = &b.triage {
+                let t = t.clone();
+                assert!(t.key.is_some());
+                assert_eq!(seen.triage, Some(TriageTask { key: None, ..t }));
+            } else if let Some(t) = &b.host {
+                let t = t.clone();
+                assert!(t.key.is_some());
+                assert_eq!(seen.host, Some(HostTask { key: None, ..t }));
             } else {
                 let t = b.thread_summary.clone().unwrap();
                 assert!(t.key.is_some());

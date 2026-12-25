@@ -114,15 +114,15 @@ async fn invariants_refuse_the_whole_batch<S: LogStore>(store: &S) {
         matches!(r, Err(LogError::Invalid { seq: Seq(2), .. })),
         "{r:?}"
     );
-    let dangling = sarathi_log::Entry {
-        seq: Seq(2),
-        seg: sarathi_log::SegmentId(0),
-        ts: 0,
-        body: Body::AssistantMessage {
+    let dangling = sarathi_log::Entry::new(
+        Seq(2),
+        sarathi_log::SegmentId(0),
+        0,
+        Body::AssistantMessage {
             from: Seq(1),
             calls: vec![],
         },
-    };
+    );
     let r = store
         .append(id, Seq(1), vec![p, dangling], Durability::Durable)
         .await;
@@ -260,10 +260,7 @@ async fn a_seed_batch_cut_short_leaves_the_old_segment_as_it_was<S: LogStore>(st
         role: sarathi_protocol::Role::Assistant,
         content: raw(r#"[{"type":"tool_use","id":"toolu_02","name":"edit","input":{"path":"a.css","z":1e5}}]"#),
         from: Some(Seq(15)),
-        calls: vec![sarathi_log::CallRef {
-            id: "toolu_02".into(),
-            name: "edit".into(),
-        }],
+        calls: vec![sarathi_log::CallRef::new("toolu_02", "edit")],
     });
     let seed = vec![
         Seq(2),
@@ -316,12 +313,7 @@ async fn refused<S: LogStore>(store: &S, s: &Script, body: Body) {
         Body::SegmentStart { .. } => sarathi_log::SegmentId(s.log.segment().0 + 1),
         _ => s.log.segment(),
     };
-    let e = sarathi_log::Entry {
-        seq: next,
-        seg,
-        ts: 0,
-        body,
-    };
+    let e = sarathi_log::Entry::new(next, seg, 0, body);
     let r = store
         .append(s.log.header().session, next, vec![e], Durability::Durable)
         .await;

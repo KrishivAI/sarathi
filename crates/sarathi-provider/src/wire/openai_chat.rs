@@ -201,6 +201,7 @@ impl ChatBody {
 }
 
 /// A chat-completions answer: the body as received, where its first choice's `message` is, and the view.
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChatAnswer {
     /// The body exactly as received.
@@ -213,6 +214,17 @@ pub struct ChatAnswer {
     pub view: ResponseView,
     /// The `x-request-id` header.
     pub request_id: Option<String>,
+}
+
+impl ChatAnswer {
+    /// Reads a buffered answer body; `request_id` is left unset.
+    ///
+    /// # Errors
+    ///
+    /// [`NativeError::Malformed`] when the body is not a chat-completions answer this reader accepts.
+    pub fn parse(raw: Bytes) -> Result<Self, NativeError> {
+        parse(raw)
+    }
 }
 
 /// Never prints the body, which holds user content.
@@ -320,10 +332,9 @@ pub fn parse(raw: Bytes) -> Result<ChatAnswer, NativeError> {
         .map_err(|e| malformed(format!("the message cannot be read: {e}")))?;
     let mut blocks = Vec::new();
     match message.content {
-        Some(c) if c.get().starts_with('"') => blocks.push(BlockView {
-            kind: BlockKind::Text,
-            range: range(text, c.get())?,
-        }),
+        Some(c) if c.get().starts_with('"') => {
+            blocks.push(BlockView::new(BlockKind::Text, range(text, c.get())?))
+        }
         Some(c) if c.get().starts_with('[') => {
             let parts: Vec<&RawValue> = serde_json::from_str(c.get())
                 .map_err(|e| malformed(format!("`content` cannot be read: {e}")))?;
@@ -337,10 +348,7 @@ pub fn parse(raw: Bytes) -> Result<ChatAnswer, NativeError> {
                         block_type: head.kind.as_ref().into(),
                     }
                 };
-                blocks.push(BlockView {
-                    kind,
-                    range: range(text, p.get())?,
-                });
+                blocks.push(BlockView::new(kind, range(text, p.get())?));
             }
         }
         Some(c) if c.get() != "null" => {
@@ -359,14 +367,14 @@ pub fn parse(raw: Bytes) -> Result<ChatAnswer, NativeError> {
             )));
         }
         let input = range(text, call.function.arguments.get())?;
-        blocks.push(BlockView {
-            kind: BlockKind::ToolUse {
+        blocks.push(BlockView::new(
+            BlockKind::ToolUse {
                 id: call.id.into(),
                 name: call.function.name.into(),
                 input: input.clone(),
             },
-            range: input,
-        });
+            input,
+        ));
     }
     let refused = message.refusal.as_deref().is_some_and(|r| !r.is_empty())
         || choice.finish_reason.as_deref() == Some("content_filter");
@@ -380,18 +388,19 @@ pub fn parse(raw: Bytes) -> Result<ChatAnswer, NativeError> {
         .prompt_tokens_details
         .and_then(|d| d.cached_tokens)
         .unwrap_or(0);
-    let view = ResponseView {
-        id: top.id.map(Into::into),
-        model: top.model.map(Into::into),
-        stop_reason,
-        stop_details: None,
-        usage: Usage {
-            input_tokens: usage.prompt_tokens.unwrap_or(0).saturating_sub(cached),
-            output_tokens: usage.completion_tokens.unwrap_or(0),
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: cached,
-        },
-        blocks,
+    let view = {
+        let mut view = ResponseView::default();
+        view.id = top.id.map(Into::into);
+        view.model = top.model.map(Into::into);
+        view.stop_reason = stop_reason;
+        view.stop_details = None;
+        view.usage = Usage::default()
+            .with_input_tokens(usage.prompt_tokens.unwrap_or(0).saturating_sub(cached))
+            .with_output_tokens(usage.completion_tokens.unwrap_or(0))
+            .with_cache_creation_input_tokens(0)
+            .with_cache_read_input_tokens(cached);
+        view.blocks = blocks;
+        view
     };
     Ok(ChatAnswer {
         message: range(text, choice.message.get())?,
@@ -546,12 +555,11 @@ mod tests {
         assert_eq!(a.view.stop_reason.as_deref(), Some("tool_calls"));
         assert_eq!(
             a.view.usage,
-            Usage {
-                input_tokens: 4,
-                output_tokens: 4,
-                cache_creation_input_tokens: 0,
-                cache_read_input_tokens: 6,
-            }
+            Usage::default()
+                .with_input_tokens(4)
+                .with_output_tokens(4)
+                .with_cache_creation_input_tokens(0)
+                .with_cache_read_input_tokens(6)
         );
         assert_eq!(a.view.blocks.len(), 2);
         assert_eq!(a.view.blocks[0].kind, BlockKind::Text);

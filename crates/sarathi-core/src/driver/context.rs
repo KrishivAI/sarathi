@@ -22,7 +22,7 @@ use sarathi_context::{
 use sarathi_log::{Body, Entry, LogStore, SessionId, sha256_hex};
 use sarathi_protocol::{ErrorKind, Event, RawJson, Seq};
 
-use super::seams::{CallFailure, Erased, ModelCaller, Spill};
+use super::seams::{CallFailure, Erased, ModelCaller, SendContext, Spill};
 use super::{Writer, now_ms};
 use crate::core::{Durability, Record};
 
@@ -194,12 +194,12 @@ async fn compact<S: LogStore, C: ModelCaller>(
     };
     let mut entries = req.entries.clone();
     let seq = Seq(at.0 + entries.len() as u64);
-    entries.push(Entry {
+    entries.push(Entry::new(
         seq,
-        seg: w.log.segment(),
+        w.log.segment(),
         ts,
-        body: req.model_request(sha256_hex(&body)),
-    });
+        req.model_request(sha256_hex(&body)),
+    ));
     w.write_entries(at, entries, Durability::Buffered).await?;
     call(w, caller, request, on_event).await.map(Some)
 }
@@ -242,7 +242,8 @@ async fn call<S: LogStore, C: ModelCaller>(
     request: C::Prepared,
     on_event: &mut (dyn FnMut(Event) + Send),
 ) -> Result<u64, String> {
-    match caller.send(request).await {
+    // A summary is not the turn's answer: its pieces are not reported.
+    match caller.send(request, SendContext::default()).await {
         Ok(r) => {
             let at = w.log.next_seq();
             let usage = r.view.usage;

@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::tool::BoxFuture;
 
 /// What a pre-tool hook sees.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct PreTool<'a> {
     /// The call.
@@ -19,7 +20,15 @@ pub struct PreTool<'a> {
     pub input: &'a Value,
 }
 
+impl<'a> PreTool<'a> {
+    /// The event for a call of `tool` with `input`, for a host testing its own hook.
+    pub fn new(call: &'a CallId, tool: &'a str, input: &'a Value) -> Self {
+        PreTool { call, tool, input }
+    }
+}
+
 /// What a pre-tool hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum PreAction {
     /// Go on.
@@ -31,6 +40,7 @@ pub enum PreAction {
 }
 
 /// What a post-tool hook sees.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct PostTool<'a> {
     /// The call.
@@ -45,7 +55,28 @@ pub struct PostTool<'a> {
     pub is_error: bool,
 }
 
+impl<'a> PostTool<'a> {
+    /// The event for a call that succeeded, for a host testing its own hook.
+    pub fn new(call: &'a CallId, tool: &'a str, input: &'a Value, output: &'a str) -> Self {
+        PostTool {
+            call,
+            tool,
+            input,
+            output,
+            is_error: false,
+        }
+    }
+
+    /// Sets whether the call failed.
+    #[must_use]
+    pub fn with_is_error(mut self, is_error: bool) -> Self {
+        self.is_error = is_error;
+        self
+    }
+}
+
 /// What a post-tool hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PostAction {
     /// Keep the output.
@@ -55,13 +86,22 @@ pub enum PostAction {
 }
 
 /// What a stop hook sees: the model wants to end the run.
+#[non_exhaustive]
 #[derive(Debug)]
 pub struct StopEvent<'a> {
     /// The model's closing reply.
     pub reply: &'a str,
 }
 
+impl<'a> StopEvent<'a> {
+    /// The event for a closing `reply`, for a host testing its own hook.
+    pub fn new(reply: &'a str) -> Self {
+        StopEvent { reply }
+    }
+}
+
 /// What a stop hook decides.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopAction {
     /// Let the run end.
@@ -84,7 +124,8 @@ pub trait Hook: Send + Sync {
         Box::pin(std::future::ready(PostAction::Keep))
     }
 
-    /// When the model tries to end the run.
+    /// When the model tries to end the run. The driver of `sarathi-core` does not call it in 0.1: a host checks an answer
+    /// there with a `Completion`.
     fn stop<'a>(&'a self, event: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
         let _ = event;
         Box::pin(std::future::ready(StopAction::Allow))

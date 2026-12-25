@@ -10,8 +10,8 @@ use crate::wire::provider::{ProviderKind, gateway_base};
 const REDACTED: &str = "[redacted]";
 
 /// What a target can do (capability flags, used where present and never required).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Capabilities {
     /// The Anthropic-native calls ([`Client::messages`](crate::Client::messages) and the rest) are available.
     pub native_messages: bool,
@@ -20,6 +20,9 @@ pub struct Capabilities {
     /// spellings may change, and an input guardrail may redact earlier turns. A caller comparing what
     /// was sent with what it stored compares JSON values, not bytes, when this is false.
     pub byte_exact_request: bool,
+    /// [`Client::embed`](crate::Client::embed) is available. A gateway takes the call for any model; whether the model
+    /// behind it embeds is known only from its answer.
+    pub embeddings: bool,
 }
 
 impl Target {
@@ -29,10 +32,12 @@ impl Target {
             Target::Gateway { .. } => Capabilities {
                 native_messages: true,
                 byte_exact_request: false,
+                embeddings: true,
             },
             Target::Provider { kind, .. } => Capabilities {
                 native_messages: *kind == ProviderKind::Anthropic,
                 byte_exact_request: true,
+                embeddings: kind.supports_embeddings(),
             },
         }
     }
@@ -59,6 +64,10 @@ pub enum Target {
         base_url: String,
         /// The provider API key.
         key: String,
+        /// Azure only: the deployment that answers.
+        deployment: Option<String>,
+        /// Azure only: the API version.
+        api_version: Option<String>,
     },
 }
 
@@ -88,7 +97,9 @@ impl Target {
     }
 
     /// A provider's API at `base_url`, in `kind`'s wire format. For OpenAI's
-    /// format `base_url` includes the version segment, for Anthropic's it does not.
+    /// two formats (chat completions and Responses) `base_url` includes the version segment, for Anthropic's it does
+    /// not. An Azure target also needs a deployment and an API version, so its calls are refused when it is built
+    /// here: use `Target::azure` (feature `server`).
     pub fn provider(
         kind: ProviderKind,
         base_url: impl Into<String>,
@@ -98,6 +109,27 @@ impl Target {
             kind,
             base_url: base_url.into(),
             key: key.into(),
+            deployment: None,
+            api_version: None,
+        }
+    }
+
+    /// An Azure OpenAI deployment. `base_url` is the resource's address, such as
+    /// `https://name.openai.azure.com`; `api_version` is a dated version, such as `2024-10-21`. The deployment
+    /// answers whatever model a call names.
+    #[cfg(feature = "server")]
+    pub fn azure(
+        base_url: impl Into<String>,
+        deployment: impl Into<String>,
+        api_version: impl Into<String>,
+        key: impl Into<String>,
+    ) -> Self {
+        Target::Provider {
+            kind: ProviderKind::Azure,
+            base_url: base_url.into(),
+            key: key.into(),
+            deployment: Some(deployment.into()),
+            api_version: Some(api_version.into()),
         }
     }
 
@@ -113,7 +145,7 @@ impl Target {
     }
 
     /// Refuses a base URL that is not `https`, or `http` to this machine; with `any_http`, `http` to any host passes.
-    /// Returns the parsed URL.
+    /// A user name or password in the URL is refused too. Returns the parsed URL.
     pub(crate) fn check_url(&self, any_http: bool) -> Result<reqwest::Url, Error> {
         let (Target::Gateway { base_url, .. } | Target::Provider { base_url, .. }) = self;
         let refused = |shown: &str| {
@@ -130,10 +162,16 @@ impl Target {
         };
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         match url.scheme() {
-            "https" => Ok(url),
-            "http" if any_http || local => Ok(url),
-            _ => refused(&origin(&url)),
+            "https" => {}
+            "http" if any_http || local => {}
+            _ => return refused(&origin(&url)),
         }
+        if !url.username().is_empty() || url.password().is_some() {
+            let shown = origin(&url);
+            let message = format!("the base URL `{shown}` must not have a user name or a password");
+            return Err(Error::new(ErrorKind::InvalidRequest, message));
+        }
+        Ok(url)
     }
 
     pub(crate) fn key(&self) -> &str {
@@ -156,16 +194,22 @@ impl Target {
                 base_url: gateway_base(base_url),
                 api_key: key(k),
                 model: model.to_string(),
+                deployment: None,
+                api_version: None,
             },
             Target::Provider {
                 kind,
                 base_url,
                 key: k,
+                deployment,
+                api_version,
             } => crate::wire::provider::Target {
                 kind: *kind,
                 base_url: base_url.clone(),
                 api_key: key(k),
                 model: model.to_string(),
+                deployment: deployment.clone(),
+                api_version: api_version.clone(),
             },
         }
     }
@@ -187,21 +231,40 @@ fn origin(url: &reqwest::Url) -> String {
     }
 }
 
-/// Never prints the key.
+/// A base URL without what can be secret in it: user name, password, query and fragment.
+fn shown(base_url: &str) -> String {
+    match reqwest::Url::parse(base_url) {
+        Ok(url) if url.has_host() => format!("{}{}", origin(&url), url.path()),
+        _ => "<not a URL>".to_owned(),
+    }
+}
+
+/// Never prints the key, nor a secret in the base URL.
 impl fmt::Debug for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Target::Gateway { base_url, .. } => f
                 .debug_struct("Gateway")
-                .field("base_url", base_url)
+                .field("base_url", &shown(base_url))
                 .field("key", &REDACTED)
                 .finish(),
-            Target::Provider { kind, base_url, .. } => f
-                .debug_struct("Provider")
-                .field("kind", kind)
-                .field("base_url", base_url)
-                .field("key", &REDACTED)
-                .finish(),
+            Target::Provider {
+                kind,
+                base_url,
+                deployment,
+                api_version,
+                ..
+            } => {
+                let mut out = f.debug_struct("Provider");
+                out.field("kind", kind)
+                    .field("base_url", &shown(base_url))
+                    .field("key", &REDACTED);
+                if *kind == ProviderKind::Azure {
+                    out.field("deployment", deployment)
+                        .field("api_version", api_version);
+                }
+                out.finish()
+            }
         }
     }
 }
@@ -220,7 +283,8 @@ mod tests {
             ("http://[::1]:9", true, true),
             ("http://gw:3900", false, true),
             ("http://localhost.example.com", false, true),
-            ("http://localhost@example.com", false, true),
+            ("http://localhost@example.com", false, false),
+            ("https://user:pw@gw.example", false, false),
             ("ftp://localhost", false, false),
             ("localhost:3900", false, false),
             ("not a url", false, false),
@@ -253,6 +317,40 @@ mod tests {
             assert!(!e.retryable);
             let expected = format!("the base URL `{shown}` must be https, or http to this machine");
             assert_eq!(e.message, expected, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_or_password_is_refused_and_never_shown() {
+        for url in ["https://user:pw@gw.example/v1", "https://pw@gw.example/v1"] {
+            let target = Target::gateway(url, "k");
+            for any_http in [false, true] {
+                let e = target.check_url(any_http).unwrap_err();
+                let expected =
+                    "the base URL `https://gw.example` must not have a user name or a password";
+                assert_eq!(e.kind, ErrorKind::InvalidRequest);
+                assert_eq!(e.message, expected);
+            }
+        }
+        for (url, expected) in [
+            (
+                "https://user:pw@gw.example:8/v1?key=pw#pw",
+                "https://gw.example:8/v1",
+            ),
+            ("user:pw", "<not a URL>"),
+            ("//user:pw@host", "<not a URL>"),
+        ] {
+            for target in [
+                Target::gateway(url, "pw"),
+                Target::openai_compatible(url, "pw"),
+            ] {
+                let debug = format!("{target:?}");
+                assert!(
+                    debug.contains(&format!("base_url: {expected:?}")),
+                    "{debug}"
+                );
+                assert!(!debug.contains("pw"), "{debug}");
+            }
         }
     }
 }

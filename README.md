@@ -21,8 +21,8 @@ It is not a workflow framework and not a model gateway.
 - **Crash-safe tools.** A side-effecting tool starts only after the model reply that asked for it is on disk; after a
   crash a started call is reported as cut short and is not re-run.
 - **Completion checks.** A run may finish only when its stated criteria have evidence gathered after the last edit.
-- **Evals built in.** A scripted provider and recorded cassettes make runs reproducible offline. Tests never spend
-  money on a live model.
+- **Evals built in.** A scripted provider (`sarathi_eval::caller::Scripted`, not in the facade) and recorded cassettes
+  make runs reproducible offline. Tests never spend money on a live model.
 - **Versioned on-disk formats.** A release reads the format of the one before it.
 
 ## Crates

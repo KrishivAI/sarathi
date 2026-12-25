@@ -54,31 +54,31 @@ fn compaction_call(s: &mut Script) -> (Seq, Seq) {
 }
 
 fn seed_at(log: &Log, from: Seq) -> Entry {
-    Entry {
-        seq: log.next_seq(),
-        seg: log.segment(),
-        ts: 1,
-        body: Body::SegmentSeed {
+    Entry::new(
+        log.next_seq(),
+        log.segment(),
+        1,
+        Body::SegmentSeed {
             role: Role::Assistant,
             content: raw(BLOCK),
             from: Some(from),
             calls: Vec::new(),
         },
-    }
+    )
 }
 
 fn start_at(log: &Log, seed: Vec<Seq>) -> Entry {
-    Entry {
-        seq: log.next_seq(),
-        seg: SegmentId(log.segment().0 + 1),
-        ts: 1,
-        body: Body::SegmentStart {
+    Entry::new(
+        log.next_seq(),
+        SegmentId(log.segment().0 + 1),
+        1,
+        Body::SegmentStart {
             reason: SegmentReason::Compaction,
             strategy: Some(Strategy::Server),
             seed,
             replaces: Some(Seq(1)..log.next_seq()),
         },
-    }
+    )
 }
 
 #[test]
@@ -117,15 +117,15 @@ fn a_compaction_answer_is_never_an_assistant_message() {
     let mut s = session();
     let (_, resp) = compaction_call(&mut s);
     let mut log = s.log.clone();
-    let e = Entry {
-        seq: log.next_seq(),
-        seg: log.segment(),
-        ts: 1,
-        body: Body::AssistantMessage {
+    let e = Entry::new(
+        log.next_seq(),
+        log.segment(),
+        1,
+        Body::AssistantMessage {
             from: resp,
             calls: Vec::new(),
         },
-    };
+    );
     assert!(matches!(
         log.append(log.next_seq(), vec![e]),
         Err(LogError::Invalid { detail, .. }) if detail.contains("compaction call")
@@ -153,15 +153,15 @@ fn a_deterministic_compaction_call_is_refused() {
     let s = session();
     let mut log = s.log.clone();
     let recipe = log.next_recipe(raw("{}")).unwrap();
-    let e = Entry {
-        seq: log.next_seq(),
-        seg: log.segment(),
-        ts: 1,
-        body: Body::ModelRequest {
+    let e = Entry::new(
+        log.next_seq(),
+        log.segment(),
+        1,
+        Body::ModelRequest {
             recipe,
             sha256: "0".repeat(64),
             compaction: Some(Strategy::Deterministic),
         },
-    };
+    );
     assert!(log.append(log.next_seq(), vec![e]).is_err());
 }

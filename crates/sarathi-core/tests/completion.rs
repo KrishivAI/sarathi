@@ -15,7 +15,7 @@ use sarathi_core::gate::EvidenceKinds;
 use sarathi_core::toolbox::{SharedGate, ToolboxTools};
 use sarathi_core::{MAX_COMPLETION_REFUSALS, ModelProfile};
 use sarathi_protocol::{Decision, Outcome};
-use sarathi_tools::{BoxFuture, Hooks, Mode, Policy, ToolSpec, Toolbox};
+use sarathi_tools::{BoxFuture, CallContext, Hooks, Mode, Policy, ToolSpec, Toolbox};
 use serde_json::{Value, json};
 
 /// A page: `look` shows it (evidence of kind `look`; it fails while `broken`), `edit` sets it.
@@ -35,7 +35,12 @@ impl Toolbox for Page {
         ]
     }
 
-    fn call<'a>(&'a mut self, name: &str, input: &Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         let out = match name {
             "look" if *self.broken.lock().unwrap() => Err("the render failed".to_owned()),
             "look" => Ok(format!("page: {}", self.text.lock().unwrap())),

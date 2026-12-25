@@ -14,11 +14,13 @@ publish = false
 # Dependencies: one table (the in-workspace crates with features too, so a dependent names the ones it
 # needs), `default-features = false`. Exact versions live in Cargo.lock, not in `=` pins: a host that shares
 # reqwest with us (it is in our public API) must be able to take a patch release.
+# The one exception is sarathi-provider, pinned `=` so a later 0.1.x of it cannot break an installed core.
 [workspace.dependencies]
 sarathi-protocol = { version = "0.1.0", path = "crates/sarathi-protocol" }
-sarathi-provider = { version = "0.1.0", path = "crates/sarathi-provider" }
+sarathi-provider = { version = "=0.1.0", path = "crates/sarathi-provider" }
 sarathi-tools = { version = "0.1.0", path = "crates/sarathi-tools" }
 sarathi = { version = "0.1.0", path = "crates/sarathi", default-features = false }
+sarathi-binding = { version = "0.1.0", path = "crates/sarathi-binding" }
 async-stream = { version = "0.3.6", default-features = false }
 bytes = { version = "1.12", default-features = false, features = ["std"] }
 # Opens that cannot leave a directory, for the skills loader.
@@ -26,6 +28,7 @@ cap-std = { version = "4.0", default-features = false }
 # Constants only: `O_NONBLOCK` for the skills loader.
 libc = { version = "0.2", default-features = false }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
+pyo3 = { version = "0.30.1", default-features = false, features = ["macros"] }
 # HTTP: rustls only (no OpenSSL), redirects not followed (the client sets the policy).
 reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"] }
 # reqwest's TLS: `prefer-post-quantum` puts X25519MLKEM768 first in the aws-lc-rs provider reqwest uses.

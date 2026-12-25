@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use sarathi_mcp::{McpServer, McpService, ServeError, ServeOptions, ServerOptions};
 use sarathi_tools::{
-    BoxFuture, Effect, Gate, Hooks, Policy, Rule, Scope, Tool, ToolRunner, ToolSet, ToolSpec,
-    Toolbox,
+    BoxFuture, CallContext, Effect, Gate, Hooks, Policy, Rule, Scope, Tool, ToolRunner, ToolSet,
+    ToolSpec, Toolbox,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -33,7 +33,11 @@ impl Tool for Probe {
         }
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             self.runs.fetch_add(1, Ordering::SeqCst);
             match self.name {
@@ -128,7 +132,8 @@ async fn raw_call(service: McpService<ToolSet>, name: &str) -> Value {
 async fn call(server: &McpServer, name: &str) -> Result<String, String> {
     let name = format!("mcp__s__{name}");
     let tool = server.tools().iter().find(|t| t.spec().name == name);
-    tool.unwrap().call(&json!({"q": 1})).await
+    let cx = CallContext::new("toolu_1".into());
+    tool.unwrap().call(&json!({"q": 1}), &cx).await
 }
 
 fn listed(server: &McpServer) -> Vec<String> {
@@ -186,7 +191,9 @@ async fn a_writing_tool_needs_the_opt_in_and_still_passes_the_gate() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+// The clock is paused: it moves only when every task is idle, so the limit cannot pass before the
+// second call is answered.
+#[tokio::test(start_paused = true)]
 async fn a_slow_call_ends_at_the_limit_and_calls_beyond_the_queue_are_refused() {
     let slow_runs = Arc::new(Notify::new());
     let (runner, _) = runner_signalling(&[], &slow_runs);
@@ -223,7 +230,12 @@ impl Toolbox for Odd {
     fn tools(&self) -> Vec<ToolSpec> {
         vec![ToolSpec::new(self.0, "d", self.1.clone()).read_only()]
     }
-    fn call<'a>(&'a mut self, _: &str, _: &Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a mut self,
+        _: &str,
+        _: &Value,
+        _: &CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(std::future::ready(Ok(String::new())))
     }
 }

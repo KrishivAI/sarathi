@@ -106,6 +106,7 @@ async fn a_started_write_is_never_run_again_after_a_crash() {
                     answers.push(s.result(&c.call.id, "ran"));
                 }
                 CallStatus::Done => {}
+                status => panic!("unknown call status {status:?}"),
             }
         }
         if started {

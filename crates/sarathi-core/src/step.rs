@@ -253,22 +253,20 @@ mod tests {
         let t0 = u32::try_from(s.find(r#"{"type":"text""#).unwrap()).unwrap();
         let t1 = u32::try_from(s.find(r#"},{"type":"tool_use""#).unwrap() + 1).unwrap();
         let i0 = u32::try_from(s.find(r#"{"a" :1}"#).unwrap()).unwrap();
-        let view = ResponseView {
-            blocks: vec![
-                BlockView {
-                    kind: BlockKind::Text,
-                    range: t0..t1,
-                },
-                BlockView {
-                    kind: BlockKind::ToolUse {
+        let view = {
+            let mut view = ResponseView::default();
+            view.blocks = vec![
+                BlockView::new(BlockKind::Text, t0..t1),
+                BlockView::new(
+                    BlockKind::ToolUse {
                         id: "toolu_1".into(),
                         name: "look".into(),
                         input: i0..i0 + 8,
                     },
-                    range: t1 + 1..u32::try_from(s.len()).unwrap() - 2,
-                },
-            ],
-            ..ResponseView::default()
+                    t1 + 1..u32::try_from(s.len()).unwrap() - 2,
+                ),
+            ];
+            view
         };
         assert_eq!(native_text(&body, &view).unwrap(), "Hi é");
         assert_eq!(
@@ -286,12 +284,13 @@ mod tests {
             let s = u32::try_from(text.find(needle).unwrap()).unwrap();
             s..s + u32::try_from(needle.len()).unwrap()
         };
-        let view = ResponseView {
-            blocks: vec![sarathi_protocol::BlockView {
-                kind: sarathi_protocol::BlockKind::Text,
-                range: at(r#""Hi \u00e9""#),
-            }],
-            ..ResponseView::default()
+        let view = {
+            let mut view = ResponseView::default();
+            view.blocks = vec![sarathi_protocol::BlockView::new(
+                sarathi_protocol::BlockKind::Text,
+                at(r#""Hi \u00e9""#),
+            )];
+            view
         };
         assert_eq!(native_text(&body, &view).as_deref(), Some("Hi é"));
         assert_eq!(

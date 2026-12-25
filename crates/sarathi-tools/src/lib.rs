@@ -2,7 +2,7 @@
 //! Tools, permissions and hooks (layer S2).
 //!
 //! Three of the four host seams live here: the tools a host offers ([`Toolbox`]), the permission callback
-//! ([`PermissionHost`]) and the hooks that run around a call ([`Hook`]). A call goes through [`ToolRunner`]:
+//! ([`GateHost`]) and the hooks that run around a call ([`Hook`]). A call goes through [`ToolRunner`]:
 //! pre-tool hooks, then the permission check (rules, mode, host), then the tool, then post-tool hooks. A tool's own
 //! failure is an observation the model reads, never an error of the run.
 //!
@@ -14,14 +14,16 @@ mod hook;
 mod policy;
 mod rule;
 mod runner;
+mod stop;
 mod tool;
 
-pub use gate::{Access, AskRequest, Gate, PermissionHost};
+pub use gate::{Access, AskRequest, Gate, GateHost};
 pub use hook::{Hook, Hooks, PostAction, PostTool, PreAction, PreTool, StopAction, StopEvent};
 pub use policy::{Mode, Policy, Scope, Verdict};
 pub use rule::{Effect, Rule, RuleError};
 pub use runner::{Disposition, Executed, Prepared, Ready, ToolRunner};
-pub use tool::{BoxFuture, Tool, ToolError, ToolResult, ToolSet, ToolSpec, Toolbox};
+pub use stop::StopSignal;
+pub use tool::{BoxFuture, CallContext, Tool, ToolError, ToolSet, ToolSpec, Toolbox};
 
 #[cfg(test)]
 mod testutil;
