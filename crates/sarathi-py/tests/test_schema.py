@@ -101,16 +101,17 @@ def test_a_tool_needs_a_description():
     assert sarathi.tool(f, description="Does it.").description == "Does it."
 
 
-def test_async_functions_and_generators_are_refused():
-    async def f():
-        """F."""
-
+def test_generators_are_refused():
     def g():
         """G."""
         yield 1
 
-    for function in (f, g):
-        with pytest.raises(sarathi.SchemaError, match="not supported yet"):
+    async def h():
+        """H."""
+        yield 1
+
+    for function in (g, h):
+        with pytest.raises(sarathi.SchemaError, match="generator functions are not supported"):
             sarathi.tool(function)
 
 

@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use sarathi::agent::TurnEnd;
-use sarathi::protocol::{Event, Outcome, RawJson};
-use sarathi::tools::{BoxFuture, CallContext, Mode, Tool, ToolSpec};
-use sarathi_binding::{Busy, Model, Next, NoTurn, Session, SessionConfig, Turn, TurnError};
+use sarathi::protocol::{Decision, Event, Outcome, RawJson};
+use sarathi::tools::{BoxFuture, CallContext, Mode, StopSignal, Tool, ToolSpec};
+use sarathi_binding::{
+    Approver, Busy, Model, Next, NoTurn, Session, SessionConfig, Turn, TurnError,
+};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
@@ -87,7 +89,7 @@ async fn a_session_runs_turn_after_turn() {
     let gate = Gate::new();
     gate.open.add_permits(1);
     let replies = vec![call_gate(), json!("one"), json!("two")];
-    let session = Session::start(config(replies), vec![Box::new(gate.clone())])
+    let session = Session::start(config(replies), vec![Box::new(gate.clone())], None)
         .await
         .unwrap();
     let (events, end) = drain(&session.run("go").unwrap()).await;
@@ -107,6 +109,7 @@ async fn a_second_turn_waits_for_the_first() {
     let session = Session::start(
         config(vec![call_gate(), json!("one")]),
         vec![Box::new(gate.clone())],
+        None,
     )
     .await
     .unwrap();
@@ -126,6 +129,7 @@ async fn an_interrupt_stops_its_turn_and_no_other() {
     let session = Session::start(
         config(vec![call_gate(), json!("next")]),
         vec![Box::new(gate.clone())],
+        None,
     )
     .await
     .unwrap();
@@ -147,6 +151,7 @@ async fn an_interrupt_right_after_the_start_is_not_lost() {
         let session = Session::start(
             config(vec![call_gate(), json!("no")]),
             vec![Box::new(gate.clone())],
+            None,
         )
         .await
         .unwrap();
@@ -163,6 +168,7 @@ async fn an_abandoned_turn_makes_room() {
     let session = Session::start(
         config(vec![call_gate(), json!("next")]),
         vec![Box::new(gate.clone())],
+        None,
     )
     .await
     .unwrap();
@@ -182,7 +188,7 @@ async fn a_steer_reaches_the_new_turn_and_not_the_abandoned_one() {
     let gate = Gate::new();
     let mut config = config(vec![call_gate(), json!("next"), json!("steered")]);
     config.store = Some(dir.path().to_owned());
-    let session = Session::start(config, vec![Box::new(gate.clone())])
+    let session = Session::start(config, vec![Box::new(gate.clone())], None)
         .await
         .unwrap();
     let first = session.run("go").unwrap();
@@ -229,9 +235,13 @@ fn records(dir: &std::path::Path) -> Vec<Value> {
 #[tokio::test]
 async fn a_dropped_session_ends_its_turn() {
     let gate = Gate::new();
-    let session = Session::start(config(vec![call_gate()]), vec![Box::new(gate.clone())])
-        .await
-        .unwrap();
+    let session = Session::start(
+        config(vec![call_gate()]),
+        vec![Box::new(gate.clone())],
+        None,
+    )
+    .await
+    .unwrap();
     let turn = session.run("go").unwrap();
     gate.entered().await;
     drop(session);
@@ -241,7 +251,7 @@ async fn a_dropped_session_ends_its_turn() {
 
 #[tokio::test]
 async fn a_script_that_ends_fails_the_turn() {
-    let session = Session::start(config(vec![]), vec![]).await.unwrap();
+    let session = Session::start(config(vec![]), vec![], None).await.unwrap();
     let (events, end) = drain(&session.run("go").unwrap()).await;
     assert_eq!(end.unwrap().outcome, Outcome::Failed);
     let said = events
@@ -255,7 +265,7 @@ async fn a_store_keeps_the_log_in_files() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(vec![json!("hi")]);
     config.store = Some(dir.path().to_owned());
-    let session = Session::start(config, vec![]).await.unwrap();
+    let session = Session::start(config, vec![], None).await.unwrap();
     drain(&session.run("go").unwrap()).await.1.unwrap();
     let log = records(dir.path());
     let entry = |kind: &str| {
@@ -278,8 +288,8 @@ async fn a_turn_of_another_session_is_not_abandoned() {
     let gate = Gate::new();
     let script = || config(vec![call_gate(), json!("one")]);
     let tool = || -> Vec<Box<dyn Tool>> { vec![Box::new(gate.clone())] };
-    let one = Session::start(script(), tool()).await.unwrap();
-    let other = Session::start(script(), tool()).await.unwrap();
+    let one = Session::start(script(), tool(), None).await.unwrap();
+    let other = Session::start(script(), tool(), None).await.unwrap();
     let turns = [one.run("go").unwrap(), other.run("go").unwrap()];
     gate.entered().await;
     gate.entered().await;
@@ -296,7 +306,7 @@ async fn a_turn_of_another_session_is_not_abandoned() {
 async fn an_earlier_turn_abandoned_again_leaves_the_running_one_alone() {
     let gate = Gate::new();
     let replies = vec![call_gate(), call_gate(), json!("two")];
-    let session = Session::start(config(replies), vec![Box::new(gate.clone())])
+    let session = Session::start(config(replies), vec![Box::new(gate.clone())], None)
         .await
         .unwrap();
     let first = session.run("go").unwrap();
@@ -323,6 +333,7 @@ fn a_runtime_that_goes_away_ends_the_turn() {
         .block_on(Session::start(
             config(vec![call_gate()]),
             vec![Box::new(gate.clone())],
+            None,
         ))
         .unwrap();
     let turn = session.run("go").unwrap();
@@ -334,4 +345,192 @@ fn a_runtime_that_goes_away_ends_the_turn() {
         after.wait(Duration::from_secs(20)),
         Next::End(Err(_))
     ));
+}
+
+/// A tool that writes, so it needs approval. It ends when it is asked to stop, or at once with `"now": true`.
+struct Write;
+
+impl Tool for Write {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new("write", "Writes.", json!({"type": "object"}))
+    }
+
+    fn subject(&self, input: &Value) -> Option<String> {
+        input.get("path")?.as_str().map(str::to_owned)
+    }
+
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            if input["now"] != json!(true) {
+                cx.stop.stopped().await;
+                return Ok("stopped early".to_owned());
+            }
+            Ok("written".to_owned())
+        })
+    }
+}
+
+fn call_write(now: bool) -> Value {
+    json!({"type": "tool_use", "name": "write", "input": {"now": now}})
+}
+
+/// Gives its answers in order; waits for ever when there are none left, and panics on `None`.
+struct Answers {
+    left: std::sync::Mutex<Vec<Option<Decision>>>,
+    asked: Arc<Semaphore>,
+}
+
+impl Answers {
+    fn new(mut answers: Vec<Option<Decision>>) -> (Arc<Self>, Arc<Semaphore>) {
+        answers.reverse();
+        let asked = Arc::new(Semaphore::new(0));
+        let left = answers.into();
+        let this = Self {
+            left,
+            asked: Arc::clone(&asked),
+        };
+        (Arc::new(this), asked)
+    }
+}
+
+impl Approver for Answers {
+    fn decide<'a>(
+        &'a self,
+        tool: &'a str,
+        input: &'a RawJson,
+        _stop: StopSignal,
+    ) -> BoxFuture<'a, Decision> {
+        Box::pin(async move {
+            assert_eq!(tool, "write");
+            assert!(input.as_str().contains("now"));
+            self.asked.add_permits(1);
+            let answer = self.left.lock().unwrap().pop();
+            match answer {
+                Some(decision) => decision.unwrap(),
+                None => std::future::pending().await,
+            }
+        })
+    }
+}
+
+fn results(events: &[Event]) -> Vec<(bool, &str)> {
+    let result = |event| match event {
+        &Event::ToolFinished {
+            is_error,
+            ref preview,
+            ..
+        } => Some((is_error, &**preview)),
+        _ => None,
+    };
+    events.iter().filter_map(result).collect()
+}
+
+fn errors(events: &[Event]) -> usize {
+    let error = |e: &&Event| matches!(e, Event::Error { .. });
+    events.iter().filter(error).count()
+}
+
+#[tokio::test]
+async fn the_approver_decides_each_call() {
+    let no = Decision::Deny {
+        reason: "not today".into(),
+    };
+    let (approver, asked) = Answers::new(vec![
+        Some(no),
+        Some(Decision::AllowOnce),
+        Some(Decision::AllowAlways),
+        Some(Decision::AllowOnce),
+    ]);
+    // The inputs differ: the core does not run a third identical call.
+    let call = |(n, path): (usize, &str)| json!({"type": "tool_use", "name": "write", "input": {"now": true, "path": path, "call": n}});
+    let paths = ["a", "a", "a", "a", "b"];
+    let mut replies: Vec<Value> = paths.into_iter().enumerate().map(call).collect();
+    replies.push(json!("done"));
+    let session = Session::start(config(replies), vec![Box::new(Write)], Some(approver))
+        .await
+        .unwrap();
+    let (events, end) = drain(&session.run("go").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    let results = results(&events);
+    assert_eq!(results.len(), 5, "{events:?}");
+    assert!(results[0].0 && results[0].1.contains("not today"));
+    assert_eq!(results[1..], [(false, "written"); 4]);
+    // The third answer allowed the fourth call, which has the same subject, but not the fifth.
+    assert_eq!(asked.available_permits(), 4);
+}
+
+#[tokio::test]
+async fn without_an_approver_a_call_that_asks_is_denied() {
+    let replies = vec![call_write(true), json!("done")];
+    let session = Session::start(config(replies), vec![Box::new(Write)], None)
+        .await
+        .unwrap();
+    let (events, end) = drain(&session.run("go").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    assert!(results(&events)[0].0);
+}
+
+#[tokio::test]
+async fn an_approver_that_panics_denies() {
+    let (approver, asked) = Answers::new(vec![None]);
+    let replies = vec![call_write(true), call_write(true), json!("done")];
+    let session = Session::start(config(replies), vec![Box::new(Write)], Some(approver))
+        .await
+        .unwrap();
+    let (events, end) = drain(&session.run("go").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    let results = results(&events);
+    assert_eq!(results.len(), 2);
+    assert!(
+        results
+            .iter()
+            .all(|r| r.0 && r.1.contains("did not answer"))
+    );
+    assert_eq!(asked.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn an_interrupt_ends_a_question() {
+    let (approver, asked) = Answers::new(vec![]);
+    let session = Session::start(
+        config(vec![call_write(true), json!("next")]),
+        vec![Box::new(Write)],
+        Some(approver),
+    )
+    .await
+    .unwrap();
+    let turn = session.run("go").unwrap();
+    asked.acquire().await.unwrap().forget();
+    session.interrupt();
+    let (events, end) = drain(&turn).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Interrupted);
+    assert_eq!(errors(&events), 0, "{events:?}");
+    let (events, end) = drain(&session.run("next").unwrap()).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Finished);
+    assert_eq!(errors(&events), 0, "{events:?}");
+}
+
+#[tokio::test]
+async fn an_interrupt_reaches_the_tool_that_runs() {
+    let mut config = config(vec![call_write(false)]);
+    config.mode = Mode::Bypass;
+    let session = Session::start(config, vec![Box::new(Write)], None)
+        .await
+        .unwrap();
+    let turn = session.run("go").unwrap();
+    let mut events = Vec::new();
+    while !matches!(events.last(), Some(Event::ToolStarted { .. })) {
+        match turn.next().await {
+            Next::Event(event) => events.push(event),
+            other => panic!("{other:?}"),
+        }
+    }
+    session.interrupt();
+    let (events, end) = drain(&turn).await;
+    assert_eq!(end.unwrap().outcome, Outcome::Interrupted);
+    assert_eq!(results(&events), [(false, "stopped early")]);
 }

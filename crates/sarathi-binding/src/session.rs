@@ -4,13 +4,14 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sarathi::agent::driver::{DenyAsks, Handle, ModelCaller, PermissionHost};
+use sarathi::agent::driver::{AskByOp, DenyAsks, Handle, ModelCaller, PermissionHost};
 use sarathi::protocol::{Event, Op, RawJson, SessionId};
 use sarathi::session_log::{JsonlStore, LogStore};
 use sarathi::tools::{CallContext, Mode, Tool, ToolSet, Toolbox};
 use sarathi::{Agent, AgentBuilder, BuildError, Limits};
 use tokio::sync::mpsc;
 
+use crate::approve::{Approver, Asks, Host};
 use crate::models::{Caller, Model, ModelError};
 use crate::turn::{Running, Turn, TurnError};
 
@@ -68,26 +69,34 @@ pub struct Session {
 impl Session {
     /// Starts a new session with `tools`, in the order given. Its task runs on the current tokio runtime.
     ///
+    /// `approver` answers when a permission rule says to ask; without one every such call is denied.
+    ///
     /// # Errors
     /// [`StartError`].
     pub async fn start(
         config: SessionConfig,
         tools: Vec<Box<dyn Tool>>,
+        approver: Option<Arc<dyn Approver>>,
     ) -> Result<Self, StartError> {
         let caller = config.model.caller()?;
         let mut limits = Limits::default();
         if let Some(steps) = config.max_steps {
             limits.max_steps = steps;
         }
+        let host = match approver {
+            Some(_) => Host::ByOp(AskByOp),
+            None => Host::Deny(DenyAsks),
+        };
         let mut builder = AgentBuilder::new(caller, config.system)
+            .permissions(host)
             .mode(config.mode)
             .limits(limits);
         for tool in tools {
             builder = builder.tool(Boxed(tool));
         }
         match config.store {
-            Some(root) => begin(builder.store(JsonlStore::new(root))).await,
-            None => begin(builder).await,
+            Some(root) => begin(builder.store(JsonlStore::new(root)), approver).await,
+            None => begin(builder, approver).await,
         }
     }
 
@@ -104,10 +113,7 @@ impl Session {
     /// [`Busy`] while another turn runs.
     pub fn run(&self, text: &str) -> Result<Arc<Turn>, Busy> {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if current
-            .as_ref()
-            .is_some_and(|t| !t.ended() && !t.abandoned())
-        {
+        if current.as_deref().is_some_and(runs) {
             return Err(Busy);
         }
         let turn = Arc::new(Turn::default());
@@ -183,7 +189,8 @@ impl Drop for Session {
 }
 
 async fn begin<S: LogStore + 'static>(
-    builder: AgentBuilder<Caller, ToolSet, S, DenyAsks>,
+    builder: AgentBuilder<Caller, ToolSet, S, Host>,
+    approver: Option<Arc<dyn Approver>>,
 ) -> Result<Session, StartError> {
     let (agent, handle) = builder.build().await?;
     let (commands, inbox) = mpsc::unbounded_channel();
@@ -193,7 +200,7 @@ async fn begin<S: LogStore + 'static>(
         handle: handle.clone(),
         current: Mutex::new(None),
     };
-    tokio::spawn(serve(agent, handle, inbox));
+    tokio::spawn(serve(agent, handle, inbox, approver));
     Ok(session)
 }
 
@@ -202,6 +209,7 @@ async fn serve<C, T, S, P>(
     mut agent: Agent<C, T, S, P>,
     handle: Handle,
     mut inbox: mpsc::UnboundedReceiver<Command>,
+    approver: Option<Arc<dyn Approver>>,
 ) where
     C: ModelCaller,
     T: Toolbox,
@@ -214,6 +222,9 @@ async fn serve<C, T, S, P>(
             continue;
         }
         let shared = Arc::clone(&turn.0);
+        let asks = approver
+            .as_ref()
+            .map(|a| Asks::start(Arc::clone(a), handle.clone(), Arc::clone(&shared)));
         let end = agent
             .run_turn(op, &mut |event| {
                 // The driver drops an interrupt that came before the turn, so it is sent again once the turn is open.
@@ -221,6 +232,15 @@ async fn serve<C, T, S, P>(
                     shared.open(|op| {
                         handle.send(op);
                     });
+                }
+                if let (
+                    Some(asks),
+                    Event::PermissionAsked {
+                        call, tool, input, ..
+                    },
+                ) = (&asks, &event)
+                {
+                    asks.ask(call.clone(), tool.clone(), input.clone());
                 }
                 shared.push(event);
             })
@@ -248,4 +268,8 @@ impl Tool for Boxed {
     ) -> sarathi::tools::BoxFuture<'a, Result<String, String>> {
         self.0.call(input, cx)
     }
+}
+
+fn runs(turn: &Turn) -> bool {
+    !turn.ended() && !turn.abandoned()
 }

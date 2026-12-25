@@ -5,9 +5,12 @@
 //! module `sarathi`. A host extension embeds the same module with [`register`].
 
 mod agent;
+mod async_turn;
+mod call;
 mod errors;
 mod infer;
 mod models;
+mod permit;
 mod runtime;
 mod tool;
 
@@ -34,12 +37,14 @@ fn fill(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<agent::Agent>()?;
     m.add_class::<agent::Session>()?;
     m.add_class::<agent::Turn>()?;
+    m.add_class::<async_turn::AsyncTurn>()?;
     m.add_class::<tool::Tool>()?;
     m.add_class::<models::Model>()?;
     m.add_class::<models::Anthropic>()?;
     m.add_class::<models::OpenAI>()?;
     m.add_class::<models::ScriptedModel>()?;
     m.add_function(wrap_pyfunction!(tool::tool, m)?)?;
+    m.add_function(wrap_pyfunction!(call::cancelled, m)?)?;
     m.add("SarathiError", py.get_type::<errors::SarathiError>())?;
     m.add("SessionBusy", py.get_type::<errors::SessionBusy>())?;
     m.add("SchemaError", py.get_type::<errors::SchemaError>())?;
