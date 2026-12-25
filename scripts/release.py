@@ -3,8 +3,8 @@
 """Check a release and, for the owner only, upload it to crates.io.
 
     python3 scripts/release.py                  # metadata and a packaged build, for any commit (CI runs this)
-    python3 scripts/release.py 0.1.0            # every check and a packaged build; uploads nothing
-    python3 scripts/release.py 0.1.0 --upload   # the same, then uploads after you type the version
+    python3 scripts/release.py 0.1.1            # every check and a packaged build; uploads nothing
+    python3 scripts/release.py 0.1.1 --upload   # the same, then uploads after you type the version
 
 The crates are those with `publish = true`; the order comes from their manifests, dependencies first. `--upload` can be
 run again after a failure: crates already on crates.io at this version are skipped, if they were made from the same

@@ -8,9 +8,10 @@ The other workspace crates are not part of a release.
 Before 1.0 a minor version (0.x) may change the public API; a patch version does not. The on-disk session log has its
 own format version: a release reads its own format and the one before it.
 
-## 0.1.0 (2026-12-28)
+## 0.1.1 (2026-12-28)
 
-The first version. The API is unstable.
+The first version of all eight crates. The API is unstable. `sarathi-protocol` and `sarathi-provider` have the same code
+as in 0.1.0; their manifests now name keywords, categories and docs.rs settings.
 
 Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: build them with their constructors and
 `with_*` methods.
@@ -103,3 +104,8 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
 - The brief sets themselves are in the repository, under `evals/`, and not in the package.
 - Cassettes: a model caller recorded once is replayed offline, and a request that differs from the recording is refused.
 - Not part of the facade; hosts that run evals add it themselves. Its API changes faster than the other crates'.
+
+## 0.1.0 (2026-12-25)
+
+Only `sarathi-protocol` and `sarathi-provider`, for hosts that need the provider clients alone. Their contents are
+listed under 0.1.1.
