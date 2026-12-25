@@ -124,8 +124,8 @@ pub trait Hook: Send + Sync {
         Box::pin(std::future::ready(PostAction::Keep))
     }
 
-    /// When the model tries to end the run. The driver of `sarathi-core` does not call it in 0.1: a host checks an answer
-    /// there with a `Completion`.
+    /// When the model tries to end the run. The driver of `sarathi-core` does not call it in 0.1: a host checks an
+    /// answer there with a `Completion`.
     fn stop<'a>(&'a self, event: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
         let _ = event;
         Box::pin(std::future::ready(StopAction::Allow))
