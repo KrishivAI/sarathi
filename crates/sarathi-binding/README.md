@@ -41,7 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = Session::start(config, Vec::new(), None).await?;
     let turn = session.run("Hi!")?;
     while let Next::Event(event) = turn.next().await {
-        println!("{}", event_json(&event));
+        println!("{}", event_json(&event)?);
     }
     Ok(())
 }

@@ -56,8 +56,8 @@ if one of them was made from another commit.
 0.1.1 is uploaded by hand, and so is 0.1.2, because three of its crates are new. Later versions come from the workflow
 `.github/workflows/release.yml`, which a `v*` tag starts and which uses crates.io Trusted Publishing instead of a token.
 It uploads only `sarathi-protocol` and `sarathi-provider` so far; it must cover all eleven crates before the tag
-`v0.1.2`. Trusted Publishing can't create a crate, so the first upload of each new crate is always by hand, with a
-token.
+`v0.1.2`, because that tag starts it too, after the upload by hand. Trusted Publishing can't create a crate, so the
+first upload of each new crate is always by hand, with a token.
 
 ### 4. After
 

@@ -20,10 +20,21 @@ crate-type = ["cdylib"]
 
 [dependencies]
 sarathi-node = "0.1"
+
+[build-dependencies]
+napi-build = "2"
 ```
 
 ```rust,ignore
 extern crate sarathi_node;
+```
+
+Your addon needs its own `build.rs`, as every napi-rs addon does: this crate can't set the link options of yours.
+
+```rust,ignore
+fn main() {
+    napi_build::setup();
+}
 ```
 
 In your package, with `js/src` copied to `src/sarathi`, say how the addon is loaded:
