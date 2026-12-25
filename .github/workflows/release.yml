@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+# Uploads sarathi-protocol, then sarathi-provider, to crates.io when a `v*` tag is pushed.
+#
+# No crates.io token is stored. The `release` job exchanges GitHub's identity token for a crates.io token that lasts 30
+# minutes (Trusted Publishing) and runs in the `release` environment, where a reviewer approves it first. crates.io
+# trusts this repository, this file name and that environment name: renaming any of them breaks the upload.
+#
+# The checks below guard against mistakes. The control is the environment: it must exist with a required reviewer and
+# allow only `v*` tags (GitHub creates a missing one without protection), and the reviewer reads this file at the tag.
+#
+# On a pull request only the dry run runs: it packages and builds both crates and uploads nothing.
+# After a failure, use "Re-run failed jobs": a version already uploaded from the same commit is skipped.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  # All tags share one group, so that two releases never upload at the same time.
+  group: release-${{ github.event.pull_request.number || 'upload' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+defaults:
+  run:
+    shell: bash # with pipefail
+jobs:
+  dry-run:
+    name: release dry run
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      # In one command, so that sarathi-provider builds against the packaged sarathi-protocol of this commit, also when
+      # that version is not on crates.io yet.
+      - name: Package and build both crates
+        run: cargo publish --dry-run --locked -p sarathi-protocol -p sarathi-provider
+
+  verify:
+    name: release checks
+    if: github.event_name == 'push' && github.repository == 'KrishivAI/sarathi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      - name: The tag names the version of both crates
+        run: |
+          for crate in sarathi-protocol sarathi-provider; do
+            version=$(cargo metadata --no-deps --locked --format-version 1 |
+              jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::tag $GITHUB_REF_NAME, but $crate is at version $version"
+              exit 1
+            fi
+          done
+      - name: The commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the tagged commit is not on main"
+            exit 1
+          fi
+      # CI runs on pushes to main, not on tags, so its results are read from the tagged commit. A check that is missing
+      # counts as a failure. One commit can have several runs of a check (main, pull request, merge queue): the newest one
+      # that was not cancelled decides, because a later push to main cancels the run of the commit before it.
+      - name: CI passed on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRED: |
+            fmt
+            clippy
+            test
+            msrv
+            doc
+            deny
+            machete
+            hack
+            layering
+            policy
+            python (3.11)
+            python (3.14+gil)
+            python (3.14t)
+        run: |
+          sha=$(git rev-parse HEAD)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?filter=latest&per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .started_at // "9999", .conclusion // .status] | @tsv' \
+            > "$RUNNER_TEMP/checks.tsv"
+          failed=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            result=$(awk -F '\t' -v name="$name" '$1 == name && $3 != "cancelled" { print $2 "\t" $3 }' \
+              "$RUNNER_TEMP/checks.tsv" | sort | tail -n 1 | cut -f 2)
+            echo "$name: ${result:-missing or cancelled}"
+            if [ "$result" != success ]; then
+              echo "::error::CI check '$name' on $sha: ${result:-missing or cancelled}"
+              failed=1
+            fi
+          done <<< "$REQUIRED"
+          if [ "$failed" != 0 ]; then
+            echo "Get CI green on this commit (re-run it on main if it was cancelled), then re-run this job."
+            exit 1
+          fi
+
+  release:
+    name: upload to crates.io
+    needs: [dry-run, verify]
+    if: github.event_name == 'push' && github.repository == 'KrishivAI/sarathi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: 1.99.1 }
+      # One token covers both crates, if both have this workflow as a trusted publisher.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # The dry run has built the packages of this commit. `--no-verify` skips a second build, so that no build script
+      # of a dependency runs while the token is in the environment.
+      - name: Upload sarathi-protocol, then sarathi-provider
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sha=$(git rev-parse HEAD)
+          for crate in sarathi-protocol sarathi-provider; do
+            package="$RUNNER_TEMP/$crate.crate"
+            status=$(curl -sS --retry 3 -o "$package" -w '%{http_code}' \
+              "https://static.crates.io/crates/$crate/$crate-$version.crate")
+            case "$status" in
+              200)
+                if ! from=$(tar -xzOf "$package" "$crate-$version/.cargo_vcs_info.json" |
+                  jq -er '.git | select(.dirty != true) | .sha1'); then
+                  echo "::error::$crate $version is already on crates.io, and its package does not name a clean commit"
+                  exit 1
+                fi
+                if [ "$from" != "$sha" ]; then
+                  echo "::error::$crate $version is already on crates.io, from commit $from, not $sha"
+                  exit 1
+                fi
+                echo "$crate $version is already on crates.io from this commit: skipped"
+                ;;
+              403 | 404)
+                cargo publish --locked --no-verify -p "$crate"
+                ;;
+              *)
+                echo "::error::static.crates.io answered $status for $crate $version"
+                exit 1
+                ;;
+            esac
+            # Cargo resolves sarathi-provider's dependencies from the index, also with `--no-verify`. It waits only 60
+            # seconds for a new version to get there and then just warns, so wait here for up to 5 more minutes.
+            tries=0
+            until curl -fsS --max-time 20 "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" |
+              jq -se --arg version "$version" 'any(.[]; .vers == $version)' >/dev/null; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 30 ]; then
+                echo "::error::$crate $version is uploaded but not in the index yet: re-run the failed job later"
+                exit 1
+              fi
+              sleep 10
+            done
+          done

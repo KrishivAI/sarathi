@@ -44,7 +44,7 @@ A new crate: add it to `scripts/layers.toml` and the workspace, and write its `C
 Four seams carry every host difference: tools, permission callback, store, event sink.
 
 ## Hard rules
-- `unsafe` is forbidden in every crate.
+- `unsafe` is forbidden in every crate; `sarathi-node` has `deny` in place of `forbid`, for the code `#[napi]` makes, and no exception.
 - No `unwrap`/`expect`/`panic` in library code; `thiserror` errors; no `anyhow`; no OpenSSL (`rustls` only); no `rig-core`.
 - Cargo features are additive only. All dependencies in `[workspace.dependencies]`, `default-features = false`;
   `Cargo.lock` holds the exact versions of `rmcp` and the HTTP crates and a bump is its own PR. The manifests do not

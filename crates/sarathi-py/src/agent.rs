@@ -2,24 +2,26 @@
 //! `Agent`, `Session` and `Turn`.
 
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use sarathi::agent::TurnEnd;
-use sarathi::protocol::{Event, Outcome};
-use sarathi::tools::Mode;
-use sarathi_binding::{Approver, Next, SessionConfig, event_json};
+use sarathi::protocol::{Event, SessionId};
+use sarathi_binding::rules::{self, Reply, outcome_name};
+use sarathi_binding::{Approver, Next, Refused, SessionConfig, event_json};
 
 use crate::async_turn::{AsyncTurn, running_loop};
 use crate::call::{Callable, Link, Origin, Release};
 use crate::errors::{SarathiError, SessionBusy, TurnError};
+use crate::host::AnyTool;
 use crate::models::Model;
 use crate::permit::{self, Permit};
 use crate::runtime;
-use crate::tool::{Tool, from_json};
+use crate::tool::{foreign, from_json, is_foreign};
 
 /// How long the waiting thread sleeps between two looks for a signal (Ctrl-C).
 const SIGNAL_CHECK: Duration = Duration::from_millis(100);
@@ -28,7 +30,7 @@ const SIGNAL_CHECK: Duration = Duration::from_millis(100);
 #[pyclass(frozen, module = "sarathi")]
 pub(crate) struct Agent {
     config: SessionConfig,
-    tools: Vec<Tool>,
+    tools: Vec<AnyTool>,
     permissions: Option<Arc<Callable>>,
 }
 
@@ -37,7 +39,7 @@ impl Agent {
     #[new]
     #[pyo3(signature = (*, model, system, tools = Vec::new(), store = None, mode = "default", max_steps = None, permissions = None))]
     fn new(
-        model: &Bound<'_, Model>,
+        model: &Bound<'_, PyAny>,
         system: String,
         tools: Vec<Bound<'_, PyAny>>,
         store: Option<PathBuf>,
@@ -45,26 +47,19 @@ impl Agent {
         max_steps: Option<u32>,
         permissions: Option<Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let mode = match mode {
-            "default" => Mode::Default,
-            "accept_edits" => Mode::AcceptEdits,
-            "plan" => Mode::Plan,
-            "bypass" => Mode::Bypass,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "mode {other:?} is not one of default, accept_edits, plan, bypass"
-                )));
+        let Ok(model) = model.cast::<Model>() else {
+            if is_foreign(model, &["Model", "Anthropic", "OpenAI", "ScriptedModel"])? {
+                return Err(foreign("model"));
             }
+            return Err(PyTypeError::new_err(format!(
+                "`model` must be a model such as `Anthropic`, not {}",
+                model.get_type().name()?
+            )));
         };
-        let tools = Tool::list(tools)?;
-        for (at, tool) in tools.iter().enumerate() {
-            if tools[..at].iter().any(|t| t.name_str() == tool.name_str()) {
-                return Err(PyValueError::new_err(format!(
-                    "two tools are named `{}`",
-                    tool.name_str()
-                )));
-            }
-        }
+        let mode = rules::mode(mode).map_err(PyValueError::new_err)?;
+        let tools = AnyTool::list(&tools)?;
+        let names: Vec<_> = tools.iter().map(AnyTool::name).collect();
+        rules::distinct(&names).map_err(PyValueError::new_err)?;
         let permissions = permissions.as_ref().map(permit::callable).transpose()?;
         Ok(Self {
             config: SessionConfig {
@@ -81,6 +76,20 @@ impl Agent {
 
     /// Starts a new session.
     fn session(&self, py: Python<'_>) -> PyResult<Session> {
+        self.open(py, None)
+    }
+
+    /// Goes on with a stored session. The agent must have the system prompt, tools, model and `store` the session was
+    /// started with. If `unfinished` is true, call `finish()` before the next turn.
+    fn resume(&self, py: Python<'_>, session_id: &str) -> PyResult<Session> {
+        let id =
+            SessionId::from_str(session_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.open(py, Some(id))
+    }
+}
+
+impl Agent {
+    fn open(&self, py: Python<'_>, stored: Option<SessionId>) -> PyResult<Session> {
         let runtime = runtime::get(py)?;
         let link = Arc::new(Link::default());
         let tools = self.tools.iter().map(|t| t.bind(&link)).collect();
@@ -91,9 +100,15 @@ impl Agent {
                 _release: Release,
             }) as Arc<dyn Approver>
         });
-        let start = sarathi_binding::Session::start(self.config.clone(), tools, approver);
+        let config = self.config.clone();
+        let open = async move {
+            match stored {
+                Some(id) => sarathi_binding::Session::resume(config, id, tools, approver).await,
+                None => sarathi_binding::Session::start(config, tools, approver).await,
+            }
+        };
         let session = py
-            .detach(|| runtime.block_on(start))
+            .detach(|| runtime.block_on(open))
             .map_err(|e| SarathiError::new_err(e.to_string()))?;
         let session = Arc::new(session);
         // The link is new, so this cannot be set already.
@@ -122,38 +137,53 @@ impl Session {
 
     /// Starts a turn and returns the iterator of its events. Closing or dropping the iterator interrupts the turn.
     fn run(&self, py: Python<'_>, text: &str) -> PyResult<Turn> {
-        Ok(Turn(self.start(py, text, None)?))
+        Ok(Turn(self.start(py, Some(text), None)?))
     }
 
     /// Starts a turn and returns the async iterator of its events. `async` tools run on the caller's event loop.
     /// Closing or dropping the iterator interrupts the turn.
     fn run_async(&self, py: Python<'_>, text: &str) -> PyResult<AsyncTurn> {
         let event_loop = running_loop(py)?;
-        let held = self.start(py, text, Some(&event_loop))?;
+        let held = self.start(py, Some(text), Some(&event_loop))?;
+        Ok(AsyncTurn::new(held, event_loop))
+    }
+
+    /// Whether a turn was cut short, by the end of the process that ran it, and `finish` has not taken it up.
+    #[getter]
+    fn unfinished(&self) -> bool {
+        self.session.unfinished()
+    }
+
+    /// Finishes the turn that was cut short and returns the iterator of its events, like `run`.
+    fn finish(&self, py: Python<'_>) -> PyResult<Turn> {
+        Ok(Turn(self.start(py, None, None)?))
+    }
+
+    /// Finishes the turn that was cut short and returns the async iterator of its events, like `run_async`.
+    fn finish_async(&self, py: Python<'_>) -> PyResult<AsyncTurn> {
+        let event_loop = running_loop(py)?;
+        let held = self.start(py, None, Some(&event_loop))?;
         Ok(AsyncTurn::new(held, event_loop))
     }
 
     /// Runs a turn and returns its reply. Raises `TurnError` if the turn does not finish.
     fn ask(&self, py: Python<'_>, text: &str) -> PyResult<String> {
         let turn = self.run(py, text)?;
-        let mut detail = None;
+        let mut reply = Reply::default();
         while let Some(event) = turn.next(py)? {
-            if let Event::Error { detail: said, .. } = event {
-                detail = Some(said);
-            }
+            reply.event(event);
         }
         let end = turn
             .0
             .end()?
             .ok_or_else(|| SarathiError::new_err("the turn has no end"))?;
-        if end.outcome == Outcome::Finished {
-            return Ok(end.reply.map(String::from).unwrap_or_default());
-        }
-        let outcome = name(end.outcome)?;
-        let detail = detail.map(|d| format!(": {d}")).unwrap_or_default();
-        let error = TurnError::new_err(format!("the turn ended as {outcome}{detail}"));
-        error.value(py).setattr("outcome", outcome)?;
-        Err(error)
+        reply.end(end.outcome, end.reply).map_err(|e| {
+            let error = TurnError::new_err(e.to_string());
+            match error.value(py).setattr("outcome", e.outcome) {
+                Ok(()) => error,
+                Err(failed) => failed,
+            }
+        })
     }
 
     /// Adds a message to the running turn.
@@ -176,14 +206,17 @@ impl Session {
     fn start(
         &self,
         py: Python<'_>,
-        text: &str,
+        text: Option<&str>,
         event_loop: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Held> {
         runtime::get(py)?;
         let (turn, origin) = self
             .link
-            .start(py, event_loop, || self.session.run(text))?
-            .map_err(|e| SessionBusy::new_err(e.to_string()))?;
+            .start(py, event_loop, || match text {
+                Some(text) => self.session.run(text),
+                None => self.session.finish(),
+            })?
+            .map_err(refused)?;
         let held = Held {
             turn,
             session: Arc::clone(&self.session),
@@ -192,6 +225,13 @@ impl Session {
         };
         runtime::watch(py, &held.session, &held.turn)?;
         Ok(held)
+    }
+}
+
+fn refused(why: Refused) -> PyErr {
+    match why {
+        Refused::Busy => SessionBusy::new_err(why.to_string()),
+        _ => SarathiError::new_err(why.to_string()),
     }
 }
 
@@ -212,7 +252,7 @@ impl Held {
     }
 
     pub(crate) fn outcome(&self) -> PyResult<Option<String>> {
-        self.end()?.map(|end| name(end.outcome)).transpose()
+        Ok(self.end()?.map(|end| outcome_name(end.outcome)))
     }
 
     pub(crate) fn reply(&self) -> PyResult<Option<String>> {
@@ -309,10 +349,4 @@ impl Turn {
         }
         raised.map_or(Ok(None), Err)
     }
-}
-
-/// The outcome's name, as events give it.
-fn name(outcome: Outcome) -> PyResult<String> {
-    let value = serde_json::to_value(outcome).map_err(|e| SarathiError::new_err(e.to_string()))?;
-    Ok(value.as_str().unwrap_or("unknown").to_owned())
 }

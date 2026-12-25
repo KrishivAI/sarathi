@@ -28,6 +28,10 @@ cap-std = { version = "4.0", default-features = false }
 # Constants only: `O_NONBLOCK` for the skills loader.
 libc = { version = "0.2", default-features = false }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
+# Node-API 8 (Node 22 and later). A host that links `sarathi-node` must use the same major.
+napi = { version = "3.16.3", default-features = false, features = ["napi8", "tokio_rt"] }
+napi-build = { version = "2.7.0", default-features = false }
+napi-derive = { version = "3.7.2", default-features = false }
 pyo3 = { version = "0.30.1", default-features = false, features = ["macros"] }
 # HTTP: rustls only (no OpenSSL), redirects not followed (the client sets the policy).
 reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"] }

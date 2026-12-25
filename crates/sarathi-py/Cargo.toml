@@ -15,6 +15,11 @@ crate-type = ["rlib", "cdylib"]
 test = false
 doctest = false
 
+# A host extension, loaded by `tests/test_host.py`.
+[[example]]
+name = "host"
+crate-type = ["cdylib"]
+
 [dependencies]
 pyo3 = { workspace = true }
 sarathi = { workspace = true }
