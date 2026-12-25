@@ -11,7 +11,7 @@ import { expect, test, vi } from "vitest";
 
 import { SarathiError, SessionBusyError, type ToolContext, TurnError, tool } from "../src/index.js";
 import { Turn } from "../src/session.js";
-import { call, collect, endless, session } from "./helpers.js";
+import { call, collect, endless, finished, session } from "./helpers.js";
 
 test("a turn gives its events and how it ended", async () => {
   const chat = await session(["It is 5."]);
@@ -149,7 +149,7 @@ test("an interrupted turn gives back what the model did not see", async () => {
   expect([turn.outcome, turn.unsent]).toEqual(["interrupted", ["more"]]);
 });
 
-test("a tool's answer after the interrupt is ignored", async () => {
+test("an interrupted turn does not wait for a tool that has not heard", async () => {
   const started = Promise.withResolvers<void>();
   const late = Promise.withResolvers<string>();
   const slow = tool({
@@ -167,8 +167,9 @@ test("a tool's answer after the interrupt is ignored", async () => {
   await started.promise;
   chat.interrupt();
   const events = await collect(turn);
+  expect(turn.outcome).toBe("interrupted");
+  expect(finished(events)).toMatchObject([{ is_error: true }]);
   late.resolve("too late");
-  expect(JSON.stringify(events)).not.toContain("too late");
   expect(await chat.ask("b")).toBe("next");
 });
 

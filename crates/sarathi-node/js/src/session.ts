@@ -158,7 +158,7 @@ function onAbort(turn: SarathiTurn, signal: AbortSignal | undefined): () => void
     try {
       weak.deref()?.interrupt();
     } catch {
-      // An error in a listener would end the process, and the turn tells its reader what broke.
+      // An error in a listener would end the process.
     }
   };
   const detach = () => signal.removeEventListener("abort", abort);
