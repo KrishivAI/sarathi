@@ -1,7 +1,7 @@
 // Derived from Ultrafast Gateway @ c9c3eaf (MIT); see PROVENANCE.md
 // SPDX-License-Identifier: Apache-2.0
 //! The gateway's client parity fixtures (`tests/fixtures/parity/*.json`), copied with the cases for the
-//! providers Sarathi leaves out (Gemini, Azure, embeddings) removed.
+//! providers Sarathi leaves out (Gemini, Azure) removed.
 #![expect(clippy::unwrap_used, clippy::panic, reason = "test code")]
 
 mod common;
@@ -9,7 +9,7 @@ mod common;
 use common::*;
 use futures::StreamExt;
 use sarathi_provider::types::{Role, StreamEvent};
-use sarathi_provider::{ChatRequest, Client, Error, Target};
+use sarathi_provider::{ChatRequest, Client, EmbeddingsRequest, Error, Target};
 use serde_json::{Value, json};
 
 const REQUESTS: &str = include_str!("fixtures/parity/requests.json");
@@ -62,6 +62,21 @@ fn chat_request(r: &Value) -> ChatRequest {
         c = c.tag(k, v.as_str().unwrap());
     }
     c
+}
+
+fn embed_request(r: &Value) -> EmbeddingsRequest {
+    let input = r["input"].as_array().unwrap().iter();
+    let mut e = EmbeddingsRequest::new(
+        r["model"].as_str().unwrap(),
+        input.map(|s| s.as_str().unwrap()),
+    );
+    if let Some(n) = r["dimensions"].as_u64() {
+        e = e.dimensions(n as u32);
+    }
+    for (k, v) in r["tags"].as_object().into_iter().flatten() {
+        e = e.tag(k, v.as_str().unwrap());
+    }
+    e
 }
 
 fn error_json(e: &Error) -> Value {
@@ -130,6 +145,7 @@ async fn requests_on_the_wire() {
         let client = Client::new(target(&c["target"], &s.url, &key)).unwrap();
         let sent = match op {
             "chat" => client.chat(chat_request(&c["request"])).await.err(),
+            "embed" => client.embed(embed_request(&c["request"])).await.err(),
             _ => match client.chat_stream(chat_request(&c["request"])).await {
                 Ok(st) => Box::pin(st)
                     .collect::<Vec<_>>()
@@ -181,7 +197,16 @@ async fn answer(c: &Value, key: &str) -> Result<Value, Error> {
         .collect();
     let s = serve(script).await;
     let client = Client::new(target(&c["target"], &s.url, key)).unwrap();
-    let hi = json!({"model": c["model"].as_str().unwrap_or("m"), "messages": [{"role": "user", "content": "hi"}]});
+    let model = c["model"].as_str().unwrap_or("m");
+    if c["op"] == "embed" {
+        let r = client
+            .embed(EmbeddingsRequest::new(model, ["a", "b"]))
+            .await?;
+        return Ok(
+            json!({"model": r.model, "prompt_tokens": r.prompt_tokens, "vectors": r.vectors}),
+        );
+    }
+    let hi = json!({"model": model, "messages": [{"role": "user", "content": "hi"}]});
     let r = client.chat(chat_request(&hi)).await?;
     Ok(json!({
         "id": r.id, "model": r.model, "content": r.content,

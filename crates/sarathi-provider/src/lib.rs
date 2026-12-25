@@ -14,6 +14,8 @@
 //! For those providers a harness keeps its turns with [`Client::chat_spliced`], whose body is spliced from slices
 //! rendered once ([`wire::openai_chat`]).
 //!
+//! [`Client::embed`] asks an OpenAI-style API for embeddings; Anthropic has none.
+//!
 //! The `server` feature adds the other side, for a gateway: client requests in, answers and streams out
 //! (`wire::ingress`), and the unchanged pass-through of Anthropic requests (`Client::forward_messages`).
 //!
@@ -27,10 +29,11 @@ pub use http::{
     Capabilities, Client, DEFAULT_MAX_RESPONSE_BYTES, Error, ErrorKind, NativeEvent, Target,
     TokenCount,
 };
-pub use http::{ChatRequest, MAX_TAGS_BYTES};
+pub use http::{ChatRequest, EmbeddingsRequest, MAX_TAGS_BYTES};
 #[cfg(feature = "server")]
 pub use http::{RawBody, RawResponse};
 pub use resilience::{Chain, CircuitBreaker, RetryPolicy, Slot};
+pub use wire::embeddings::EmbeddingsResponse;
 pub use wire::native::{
     Assembler, CallParams, Endpoint, MessagesRequest, MessagesResponse, NativeError,
     RateLimitHeaders, SessionPrefix,

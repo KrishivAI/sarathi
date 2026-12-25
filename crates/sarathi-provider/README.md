@@ -15,6 +15,10 @@ For Anthropic, the native Messages call keeps thinking blocks, unknown block typ
 Other providers use OpenAI-style chat completions. `chat_spliced` sends a request body spliced from slices rendered
 once, so their bytes go out unchanged; `chat` builds the body as a JSON value and serializes it, so it keeps no bytes.
 
+`embed` asks an OpenAI-style API for embeddings and returns one vector per input text, in input order; an answer that
+misses one, holds vectors of different lengths, or holds a number that is not finite, is an error. Anthropic has no
+embeddings API.
+
 ## Example
 
 Build a chat-completions request and read an answer, with no network and no key. To send requests, make a `Client`
