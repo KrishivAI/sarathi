@@ -80,8 +80,8 @@ export type BlockKind = {
 };
 /** A message of the model, without its text: the ranges are places in the log. */
 export interface MessageView {
-    id: string;
-    model: string;
+    id: string | null;
+    model: string | null;
     stop_reason: string | null;
     stop_details: unknown;
     usage: Usage;
@@ -99,7 +99,7 @@ export interface MessageView {
  */
 export type Event = {
     type: "turn_started";
-    turn: string;
+    turn: number;
 } | {
     type: "model_call";
     seq: number;
@@ -144,7 +144,7 @@ export type Event = {
     detail: string;
 } | {
     type: "done";
-    turn: string;
+    turn: number;
     outcome: Outcome;
 };
 // ---- host.d.ts

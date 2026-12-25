@@ -20,8 +20,8 @@ export type BlockKind =
 
 /** A message of the model, without its text: the ranges are places in the log. */
 export interface MessageView {
-  id: string;
-  model: string;
+  id: string | null;
+  model: string | null;
   stop_reason: string | null;
   stop_details: unknown;
   usage: Usage;
@@ -33,7 +33,7 @@ export interface MessageView {
  * not know.
  */
 export type Event =
-  | { type: "turn_started"; turn: string }
+  | { type: "turn_started"; turn: number }
   | { type: "model_call"; seq: number; provider: string; model: string }
   | { type: "delta"; block: number; kind: "text" | "thinking" | "input_json" | "unknown"; text: string }
   | { type: "assistant_message"; seq: number; view: MessageView }
@@ -47,4 +47,4 @@ export type Event =
     }
   | { type: "usage"; seq: number; usage: Usage; cost_micros: number | null }
   | { type: "error"; kind: string; detail: string }
-  | { type: "done"; turn: string; outcome: Outcome };
+  | { type: "done"; turn: number; outcome: Outcome };

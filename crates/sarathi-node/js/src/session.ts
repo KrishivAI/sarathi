@@ -147,11 +147,22 @@ export class Turn implements AsyncIterableIterator<Event> {
   }
 }
 
+/** Detaches the turns that were collected before they ended from their signals. */
+const lost = new FinalizationRegistry<() => void>((detach) => detach());
+
 /** Interrupts `turn` when `signal` aborts. The result ends that. A long-lived signal does not keep the turn alive. */
 function onAbort(turn: SarathiTurn, signal: AbortSignal | undefined): () => void {
   if (signal === undefined) return () => {};
   const weak = new WeakRef(turn);
-  const abort = () => weak.deref()?.interrupt();
+  const abort = () => {
+    try {
+      weak.deref()?.interrupt();
+    } catch {
+      // An error in a listener would end the process, and the turn tells its reader what broke.
+    }
+  };
+  const detach = () => signal.removeEventListener("abort", abort);
   signal.addEventListener("abort", abort, { once: true });
-  return () => signal.removeEventListener("abort", abort);
+  lost.register(turn, detach);
+  return detach;
 }

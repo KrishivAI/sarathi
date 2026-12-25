@@ -118,10 +118,10 @@ measured number is the first estimate.
 ## Tests and gates
 - Rust: the logic behind the shells, with the scripted provider and no Node.
 - `vitest` on Node 22 and 24 with the built addon: events, `break`, both signals, a tool that throws, rejects, never
-  settles or answers late, the permission callback, resume, and a child process that must exit by itself in each case
-  of [Exit](#exit).
-- Parity: one JSON file of scripted turns with the expected events and tool results, run by the Python and the Node
-  tests. Fields that differ by run (ids, times) are left out of the comparison.
+  settles or answers late, and the permission callback. With step 3: resume, and a child process that must exit by
+  itself in each case of [Exit](#exit).
+- Parity, with step 3: one JSON file of scripted turns with the expected events and tool results, run by the Python and
+  the Node tests. Fields that differ by run (ids, times) are left out of the comparison.
 - `tsc --noEmit`, a lint, and a check that the public declarations did not change unnoticed. No test calls a live model.
 
 ## Order of work
