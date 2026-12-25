@@ -377,6 +377,29 @@
           "message": "the server answered with a redirect"
         }
       }
+    },
+    {
+      "name": "embeddings 429",
+      "op": "embed",
+      "target": {
+        "kind": "gateway",
+        "base_url": "{base}"
+      },
+      "status": 429,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after": "5"
+      },
+      "body": "{\"error\":{\"message\":\"slow\"}}",
+      "expect": {
+        "error": {
+          "kind": "rate_limited",
+          "retryable": true,
+          "status": 429,
+          "retry_after": 5,
+          "message": "slow"
+        }
+      }
     }
   ]
 }

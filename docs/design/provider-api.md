@@ -12,6 +12,8 @@ write them as struct literals; they use a constructor and then set fields.
 |---|---|
 | `types::ChatRequest` | `ChatRequest::new(model, messages)` |
 | `types::ChatResponse` | `ChatResponse::new(model, message)` |
+| `types::EmbeddingsRequest` | `EmbeddingsRequest::new(model, input)` |
+| `EmbeddingsResponse` | read only |
 | `types::Usage` | `Usage::default()` |
 | `wire::provider::Target` (hidden, outside the version promise) | `Target::new(kind, base_url, api_key, model)` |
 | `http::Target::Provider` | `Target::provider(kind, base_url, key)` or a named constructor |

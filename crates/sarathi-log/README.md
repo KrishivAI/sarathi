@@ -31,15 +31,11 @@ use sarathi_protocol::{RawJson, Seq};
 async fn main() -> Result<(), sarathi_log::LogError> {
     let store = MemoryStore::new();
     let header = store.create(1_764_057_600_000, None).await?;
-    let message = Entry {
-        seq: Seq(1),
-        seg: SegmentId(0),
-        ts: 1_764_057_600_000,
-        body: Body::UserMessage {
-            content: RawJson::string("make the header blue"),
-            steer: false,
-        },
+    let body = Body::UserMessage {
+        content: RawJson::string("make the header blue"),
+        steer: false,
     };
+    let message = Entry::new(Seq(1), SegmentId(0), 1_764_057_600_000, body);
     store
         .append(header.session, Seq(1), vec![message], Durability::Durable)
         .await?;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use serde::{Deserialize, Serialize};
 
+pub use crate::wire::embeddings::EmbeddingsRequest;
 use crate::wire::error::TranslateError;
 
 /// Who a message is from.

@@ -31,6 +31,8 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
 ### `sarathi-provider`
 
 - The native Anthropic Messages call and OpenAI-style chat completions, both with streaming.
+- `Client::embed`: embeddings from an OpenAI-style API, one finite vector per input text, all of one
+  length, or an error. `Capabilities::embeddings` says whether a target has the call.
 - Retries, failover, a circuit breaker and a budget check, in `resilience`.
 - TLS through rustls, offering post-quantum key exchange (X25519MLKEM768) first.
 - `wire` is hidden and outside the version promise.
