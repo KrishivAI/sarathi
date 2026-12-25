@@ -1,0 +1,6 @@
+{
+  "vcs": { "enabled": false },
+  "files": { "includes": ["src/**", "test/**", "*.json", "*.ts", "!package-lock.json"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 110 },
+  "linter": { "rules": { "preset": "recommended" } }
+}
