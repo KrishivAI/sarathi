@@ -28,6 +28,7 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
   default).
 - Compaction and forks start a new segment and never edit an earlier entry.
 - A torn last line left by a crash is repaired, and the repair is recorded.
+- `JsonlStore::open` opens a session for writing and refuses one that another store holds; `load` reads it instead.
 - On Unix, a new session directory and its files can be read by their owner only.
 
 ### `sarathi-provider`
