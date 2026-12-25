@@ -2,7 +2,7 @@
 //! The server side: a host's own tools, offered to outside agents.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rmcp::model::{
@@ -12,12 +12,15 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use sarathi_protocol::CallId;
-use sarathi_tools::{ToolRunner, ToolSpec, Toolbox};
+use sarathi_tools::{CallContext, ToolRunner, ToolSpec, Toolbox};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Mutex, Semaphore};
 
 use crate::tool::{MAX_RESULT_BYTES, cap};
+
+/// How long a writing call that was told to stop may take to return.
+const WRITE_GRACE: Duration = Duration::from_secs(30);
 
 /// What is served and within which limits.
 #[derive(Debug, Clone)]
@@ -29,7 +32,9 @@ pub struct ServeOptions {
     /// The writing tools to serve, by name. A tool that is not read-only and not named here is
     /// neither listed nor callable. Naming it does not allow it: the gate still decides.
     pub writing_tools: Vec<String>,
-    /// Limit for one call, the wait for its turn and a permission question included.
+    /// Limit for one call, the wait for its turn and a permission question included. A writing call
+    /// that runs out of time, or that the client cancels, is signalled to stop and given 30 seconds
+    /// to return; a read-only one is dropped.
     pub call_timeout: Duration,
     /// Calls that may wait while one runs; the next is refused.
     pub max_waiting: usize,
@@ -140,30 +145,53 @@ impl<T: Toolbox + 'static> McpService<T> {
         self.serve(read, write).await
     }
 
-    async fn run(&self, name: &str, input: Value) -> Result<String, String> {
-        if !self.served.iter().any(|t| t.name == name) {
+    async fn run(
+        &self,
+        name: &str,
+        input: Value,
+        cancelled: impl Future<Output = ()> + Send,
+    ) -> Result<String, String> {
+        let Some(tool) = self.served.iter().find(|t| t.name == name) else {
             return Err(cap(format!("unknown tool `{name}`"), MAX_RESULT_BYTES));
-        }
+        };
+        let writes = tool
+            .annotations
+            .as_ref()
+            .is_none_or(|a| a.read_only_hint != Some(true));
         let _place = self
             .places
             .try_acquire()
             .map_err(|_| "the server is busy; try again later".to_owned())?;
-        let call =
-            CallId::from(format!("mcp-{}", self.calls.fetch_add(1, Ordering::Relaxed)).as_str());
-        let mut started = false;
-        let done = tokio::time::timeout(self.timeout, async {
+        let cx = CallContext::new(CallId::from(
+            format!("mcp-{}", self.calls.fetch_add(1, Ordering::Relaxed)).as_str(),
+        ));
+        let started = AtomicBool::new(false);
+        let mut work = std::pin::pin!(async {
             let mut runner = self.runner.lock().await;
-            started = true;
-            runner.run(&call, name, input).await
-        })
-        .await;
-        let done = done.map_err(|_| {
-            if started {
-                "the call did not finish in time; its effect is unknown".to_owned()
-            } else {
-                "the call did not run: the server was busy for the whole time limit".to_owned()
+            started.store(true, Ordering::Relaxed);
+            runner.run(&cx, name, input).await
+        });
+        let done = tokio::select! {
+            () = cancelled => Err("cancelled"),
+            done = tokio::time::timeout(self.timeout, &mut work) => done.map_err(|_| {
+                if started.load(Ordering::Relaxed) {
+                    "the call did not finish in time; its effect is unknown"
+                } else {
+                    "the call did not run: the server was busy for the whole time limit"
+                }
+            }),
+        };
+        let done = match done {
+            Ok(done) => done,
+            Err(why) => {
+                cx.stop.fire();
+                if writes && started.load(Ordering::Relaxed) {
+                    // The answer stays `why`; this only lets the tool finish cleanly.
+                    let _late = tokio::time::timeout(WRITE_GRACE, &mut work).await;
+                }
+                return Err(why.to_owned());
             }
-        })?;
+        };
         let text = cap(done.text, MAX_RESULT_BYTES);
         if done.is_error { Err(text) } else { Ok(text) }
     }
@@ -210,11 +238,7 @@ impl<T: Toolbox + 'static> ServerHandler for McpService<T> {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let input = Value::Object(request.arguments.unwrap_or_default());
-        // A cancelled call is dropped where it stands.
-        let outcome = tokio::select! {
-            () = context.ct.cancelled() => Err("cancelled".to_owned()),
-            outcome = self.run(&request.name, input) => outcome,
-        };
+        let outcome = self.run(&request.name, input, context.ct.cancelled()).await;
         Ok(match outcome {
             Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
             Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
@@ -225,7 +249,7 @@ impl<T: Toolbox + 'static> ServerHandler for McpService<T> {
 
 #[cfg(test)]
 mod tests {
-    use sarathi_tools::{Gate, Hooks, Policy, Tool, ToolSet};
+    use sarathi_tools::{Effect, Gate, Hooks, Policy, Rule, Scope, Tool, ToolSet};
 
     use super::*;
 
@@ -237,6 +261,7 @@ mod tests {
         fn call<'a>(
             &'a self,
             _: &'a Value,
+            _: &'a CallContext,
         ) -> sarathi_tools::BoxFuture<'a, Result<String, String>> {
             Box::pin(std::future::ready(Ok(String::new())))
         }
@@ -253,11 +278,59 @@ mod tests {
             unreachable!("the tool can be listed")
         };
         let held = service.runner.lock().await;
-        let outcome = service.run("read", Value::Null).await;
+        let outcome = service
+            .run("read", Value::Null, std::future::pending())
+            .await;
         drop(held);
         assert_eq!(
             outcome,
             Err("the call did not run: the server was busy for the whole time limit".to_owned())
         );
+    }
+
+    /// Writes until it is told to stop, then says that it saw the signal.
+    struct Write(Arc<AtomicBool>);
+    impl Tool for Write {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec::new("write", "d", serde_json::json!({"type": "object"}))
+        }
+        fn call<'a>(
+            &'a self,
+            _: &'a Value,
+            cx: &'a CallContext,
+        ) -> sarathi_tools::BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                cx.stop.stopped().await;
+                self.0.store(true, Ordering::SeqCst);
+                Ok("stopped".to_owned())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_writing_call_out_of_time_is_told_to_stop_and_may_return() {
+        let seen = Arc::new(AtomicBool::new(false));
+        let mut set = ToolSet::new();
+        assert!(set.add(Write(Arc::clone(&seen))).is_ok());
+        let mut policy = Policy::default();
+        let Ok(rule) = Rule::parse(Effect::Allow, "write") else {
+            unreachable!("a tool name is a rule")
+        };
+        policy.add(Scope::Project, rule);
+        let runner = ToolRunner::new(set, Gate::new(policy, None), Hooks::new());
+        let mut options = ServeOptions::new("s", "1");
+        options.writing_tools = vec!["write".to_owned()];
+        options.call_timeout = Duration::from_millis(10);
+        let Ok(service) = McpService::new(runner, options) else {
+            unreachable!("the tool can be listed")
+        };
+        let outcome = service
+            .run("write", serde_json::json!({}), std::future::pending())
+            .await;
+        assert_eq!(
+            outcome,
+            Err("the call did not finish in time; its effect is unknown".to_owned())
+        );
+        assert!(seen.load(Ordering::SeqCst));
     }
 }

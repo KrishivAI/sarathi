@@ -37,6 +37,7 @@ The first version. The API is unstable.
   host, and hooks before and after a call.
 - A permission ask names the subject of the call, such as a path or a command, so a host can show what "always allow"
   would cover.
+- A call receives a `CallContext`: its call id and a stop signal that fires on an interrupt.
 
 ### `sarathi-context`
 
@@ -52,6 +53,8 @@ The first version. The API is unstable.
 - Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
   does: it is reported to the model as cut short.
 - `CallFailure` is a `std::error::Error`, so `?` passes it on from a function that returns a boxed error.
+- A model caller receives a `SendContext` that takes the pieces of a streamed answer (`Event::Delta`), and a permission
+  host an `AskContext`. The built-in callers do not stream in 0.1.
 
 ### `sarathi`
 

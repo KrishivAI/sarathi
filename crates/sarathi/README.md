@@ -39,7 +39,7 @@ use sarathi::AgentBuilder;
 use sarathi::agent::anthropic::AnthropicCaller;
 use sarathi::protocol::{Op, RawJson};
 use sarathi::provider::{Chain, Client, Slot, Target};
-use sarathi::tools::{BoxFuture, Tool, ToolSpec};
+use sarathi::tools::{BoxFuture, CallContext, Tool, ToolSpec};
 use serde_json::{Value, json};
 
 struct WordCount;
@@ -50,7 +50,11 @@ impl Tool for WordCount {
         ToolSpec::new("word_count", "Counts the words in a text.", schema).read_only()
     }
 
-    fn call<'a>(&'a self, input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        input: &'a Value,
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let text = input["text"].as_str().ok_or("`text` is missing")?;
             Ok(text.split_whitespace().count().to_string())

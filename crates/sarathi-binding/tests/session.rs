@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sarathi::agent::TurnEnd;
 use sarathi::protocol::{Event, Outcome, RawJson};
-use sarathi::tools::{BoxFuture, Mode, Tool, ToolSpec};
+use sarathi::tools::{BoxFuture, CallContext, Mode, Tool, ToolSpec};
 use sarathi_binding::{Busy, Model, Next, NoTurn, Session, SessionConfig, Turn, TurnError};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -64,7 +64,11 @@ impl Tool for Gate {
         ToolSpec::new("gate", "Waits.", json!({"type": "object"})).read_only()
     }
 
-    fn call<'a>(&'a self, _input: &'a Value) -> BoxFuture<'a, Result<String, String>> {
+    fn call<'a>(
+        &'a self,
+        _input: &'a Value,
+        _cx: &'a CallContext,
+    ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.called.add_permits(1);

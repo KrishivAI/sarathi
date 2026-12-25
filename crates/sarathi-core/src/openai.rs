@@ -26,7 +26,7 @@ use sarathi_provider::{Chain, ChatAnswer, ChatBody, ChatParams, TokenField};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received};
+use crate::driver::{BoxFuture, CallFailure, ModelCaller, Received, SendContext};
 use crate::profile::{ToolDef, step_schema};
 
 /// The protocol's name in the session prefix.
@@ -133,7 +133,11 @@ impl ModelCaller for OpenAiCaller {
         Ok((req.body(), req))
     }
 
-    fn send(&self, request: ChatBody) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(
+        &self,
+        request: ChatBody,
+        _cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
         Box::pin(async move {
             let request = &request;
             match self

@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 
 use sarathi_core::anthropic::{self, PROTOCOL};
 use sarathi_core::driver::{
-    AskReply, BoxFuture, CallFailure, Driver, DriverConfig, ModelCaller, PermissionHost, Received,
-    StopSignal, Tools,
+    AskContext, AskReply, BoxFuture, CallFailure, Driver, DriverConfig, ModelCaller,
+    PermissionHost, Received, SendContext, StopSignal, Tools,
 };
 use sarathi_core::{Effect, Limits, ModelProfile, ToolDef, Verdict};
 use sarathi_eval::brief::{Brief, Split};
@@ -85,7 +85,7 @@ impl ModelCaller for Builder {
         Ok((body.clone(), body))
     }
 
-    fn send(&self, _: Vec<u8>) -> BoxFuture<'_, Result<Received, CallFailure>> {
+    fn send(&self, _: Vec<u8>, _: SendContext) -> BoxFuture<'_, Result<Received, CallFailure>> {
         Box::pin(async {
             Err(CallFailure::new(
                 ErrorKind::Upstream,
@@ -127,8 +127,12 @@ impl<C: ModelCaller> ModelCaller for Shared<C> {
         self.0.prepare(parts)
     }
 
-    fn send(&self, p: Self::Prepared) -> BoxFuture<'_, Result<Received, CallFailure>> {
-        self.0.send(p)
+    fn send(
+        &self,
+        p: Self::Prepared,
+        cx: SendContext,
+    ) -> BoxFuture<'_, Result<Received, CallFailure>> {
+        self.0.send(p, cx)
     }
 
     fn read(&self, body: &RawJson, content: Range<u32>) -> Result<Received, CallFailure> {
@@ -237,7 +241,7 @@ impl Tools for ThemeTools {
 
 struct Allow;
 impl PermissionHost for Allow {
-    fn ask(&self, _: &CallId, _: &str, _: &RawJson, _: Option<&str>) -> AskReply {
+    fn ask(&self, _: &AskContext<'_>) -> AskReply {
         AskReply::Decided(sarathi_protocol::Decision::AllowOnce)
     }
 }
