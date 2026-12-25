@@ -44,6 +44,8 @@ pub enum Reply {
     Priced(u64, String),
     /// These pieces of text are pushed, then the body answers.
     Streamed(Vec<&'static str>, String),
+    /// This piece is pushed, and the body answers once the gate is opened.
+    Gated(&'static str, Arc<tokio::sync::Notify>, String),
 }
 
 impl Reply {
@@ -155,6 +157,11 @@ impl ModelCaller for Scripted {
                     if let Some((handle, op)) = self.0.sends.get() {
                         handle.send(op.clone());
                     }
+                    anthropic::answer(&raw(&b))
+                }
+                Some(Reply::Gated(piece, gate, b)) => {
+                    cx.deltas.push(0, DeltaKind::Text, piece);
+                    gate.notified().await;
                     anthropic::answer(&raw(&b))
                 }
                 Some(Reply::Priced(micros, b)) => {

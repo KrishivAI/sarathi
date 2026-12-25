@@ -1204,6 +1204,70 @@ async fn pieces_come_before_the_answer_when_an_op_arrives_with_it() {
     assert_eq!(seen[..3], ["On", "e.", "answer"]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_piece_is_reported_while_the_call_is_still_pending() {
+    let p = ModelProfile::native();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let replies = vec![Reply::Gated(
+        "early",
+        gate.clone(),
+        body_of(done(&p, "Late.")),
+    )];
+    let (mut d, _, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    let mut record = streamed(&mut seen);
+    let mut on_event = |e: Event| {
+        if let Event::Delta { .. } = e {
+            gate.notify_one();
+        }
+        record(e);
+    };
+    // The answer waits for the piece: without its report during the call, the turn never ends.
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        d.run_turn(user("Go."), &mut on_event),
+    )
+    .await
+    .expect("the piece was not reported while the call was pending")
+    .unwrap();
+    drop(record);
+    assert_eq!(seen, ["early", "answer"]);
+}
+
+#[tokio::test]
+async fn a_piece_pushed_after_the_call_returned_is_not_reported() {
+    let p = ModelProfile::native();
+    let replies = vec![Reply::Streamed(vec!["one"], body_of(done(&p, "One.")))];
+    let (mut d, model, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    let mut record = streamed(&mut seen);
+    d.run_turn(user("Go."), &mut |e| {
+        for sink in model.0.sinks.lock().unwrap().iter() {
+            if let Event::Delta { .. } = e {
+                sink.push(0, DeltaKind::Text, "late");
+            }
+        }
+        record(e);
+    })
+    .await
+    .unwrap();
+    drop(record);
+    assert_eq!(seen, ["one", "answer"]);
+}
+
+#[tokio::test]
+async fn pieces_over_the_pending_limit_are_dropped() {
+    let p = ModelProfile::native();
+    let replies = vec![Reply::Streamed(vec!["x"; 5000], body_of(done(&p, "X.")))];
+    let (mut d, _, _) = driver(p, 5, replies, TestTools::default()).await;
+    let mut seen = Vec::new();
+    d.run_turn(user("Go."), &mut streamed(&mut seen))
+        .await
+        .unwrap();
+    assert_eq!(seen.len(), 4097);
+    assert_eq!(seen.last().map(String::as_str), Some("answer"));
+}
+
 /// Keeps what it was asked about, and allows it.
 #[derive(Debug, Clone, Default)]
 struct Asked(Arc<Mutex<Vec<[String; 3]>>>);

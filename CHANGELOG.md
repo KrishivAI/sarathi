@@ -58,6 +58,8 @@ Public structs and enums that may gain fields or cases are `#[non_exhaustive]`: 
 - Resume after a crash. A read-only call that had started runs again. A call with side effects that had started never
   does: it is reported to the model as cut short.
 - `CallFailure` is a `std::error::Error`, so `?` passes it on from a function that returns a boxed error.
+- A model caller receives a `SendContext` that takes the pieces of a streamed answer (`Event::Delta`), and a permission
+  host an `AskContext`. The built-in callers do not stream in 0.1.
 
 ### `sarathi`
 

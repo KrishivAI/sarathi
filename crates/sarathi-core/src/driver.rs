@@ -609,7 +609,7 @@ where
         let mut queue: VecDeque<Action> = first.into();
         let mut flight: Option<Flight<'_>> = None;
         // The pieces of the model call in flight. Dropped with it, so a cancelled call's late pieces go nowhere.
-        let mut deltas: Option<mpsc::UnboundedReceiver<Event>> = None;
+        let mut deltas: Option<mpsc::Receiver<Event>> = None;
         let mut ended = None;
         let mut turn = None;
         let mut failed = false;
@@ -844,15 +844,21 @@ where
                 op = ops.recv(), if !closed => Next::Op(op),
                 delta = next_delta(&mut deltas) => Next::Delta(delta),
                 // The op can also come while the call is polled, after the look at the ops above.
-                landed = land(&mut flight) => match ops.try_recv() {
-                    Ok(op) => {
-                        if let Some(flight) = &mut flight {
-                            flight.keep(landed);
-                        }
-                        Next::Op(Some(op))
+                landed = land(&mut flight) => {
+                    // The call has returned: what is pushed from here on is dropped, also while an op goes first.
+                    if let (Landed::Model(..), Some(pieces)) = (&landed, &mut deltas) {
+                        pieces.close();
                     }
-                    Err(_) => Next::Landed(landed),
-                },
+                    match ops.try_recv() {
+                        Ok(op) => {
+                            if let Some(flight) = &mut flight {
+                                flight.keep(landed);
+                            }
+                            Next::Op(Some(op))
+                        }
+                        Err(_) => Next::Landed(landed),
+                    }
+                }
             };
             let input = match next {
                 // The driver's toolbox runs this call: an answer from the host would end the call while its future is
@@ -1045,12 +1051,15 @@ enum Landed {
     Abandoned(CallId),
 }
 
+/// The most pieces of one answer that wait to be reported; what is pushed over it is dropped.
+const PENDING_DELTAS: usize = 4096;
+
 /// A sink for one model call, and where the driver reads what was pushed into it.
-fn delta_channel() -> (DeltaSink, mpsc::UnboundedReceiver<Event>) {
-    let (tx, rx) = mpsc::unbounded_channel();
+fn delta_channel() -> (DeltaSink, mpsc::Receiver<Event>) {
+    let (tx, rx) = mpsc::channel(PENDING_DELTAS);
     let sink = DeltaSink::new(move |Delta { block, kind, text }| {
-        // Nobody listens once the call is over.
-        let _ = tx.send(Event::Delta {
+        // Refused when the queue is full or the call is over: the pieces are for display only.
+        let _ = tx.try_send(Event::Delta {
             block,
             kind,
             text: text.into(),
@@ -1060,7 +1069,7 @@ fn delta_channel() -> (DeltaSink, mpsc::UnboundedReceiver<Event>) {
 }
 
 /// Waits for the next piece; never returns when there is no call or its sink is gone.
-async fn next_delta(deltas: &mut Option<mpsc::UnboundedReceiver<Event>>) -> Event {
+async fn next_delta(deltas: &mut Option<mpsc::Receiver<Event>>) -> Event {
     if let Some(pieces) = deltas
         && let Some(delta) = pieces.recv().await
     {
