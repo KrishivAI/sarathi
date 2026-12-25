@@ -1,7 +1,8 @@
 # sarathi-binding
 
-> **Experimental.** This crate serves Sarathi's own Python and Node bindings. Its API follows their needs and may change
-> in any release. To build an agent in Rust, use [`sarathi`](https://crates.io/crates/sarathi).
+> **Experimental.** First version: 0.1.2. This crate serves Sarathi's own Python and Node bindings. Its API follows
+> their needs and may change in any release. To build an agent in Rust, use
+> [`sarathi`](https://crates.io/crates/sarathi).
 
 What the language bindings of Sarathi share, with nothing of any one language in it:
 
@@ -18,8 +19,8 @@ One turn with a scripted model: no network and no key.
 
 ```toml
 [dependencies]
-sarathi = "0.1"
-sarathi-binding = "0.1"
+sarathi = "0.1.2"
+sarathi-binding = "0.1.2"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -46,6 +47,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+## Known limits
+
+- One turn runs at a time in a session.
+- It needs a running Tokio runtime.
+- Models are Anthropic, OpenAI-style APIs, or a script. You can't pass your own provider.
+- A session is stored in a JSONL file or in memory. You can't pass your own store.
+- It has no options for MCP servers, skills or hooks.
+- With no approver, every call that needs approval is denied. A question nobody answers is a denial.
+- A scripted model starts its script again in every session.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. The bindings are
 [`sarathi-py`](https://crates.io/crates/sarathi-py) and [`sarathi-node`](https://crates.io/crates/sarathi-node).

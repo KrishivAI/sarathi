@@ -1,6 +1,6 @@
 # sarathi-node
 
-> **Experimental.** The exports and the TypeScript API may change in any release.
+> **Experimental.** First version: 0.1.2. The exports and the TypeScript API may change in any release.
 
 Sarathi for Node, as a Rust crate: an agent whose tools are TypeScript functions. This crate is for the author of a
 Node addon written with [napi-rs](https://napi.rs) who wants to ship Sarathi inside it. It is not an npm package.
@@ -19,7 +19,7 @@ Name the crate once in your addon, which puts its exports there:
 crate-type = ["cdylib"]
 
 [dependencies]
-sarathi-node = "0.1"
+sarathi-node = "0.1.2"
 
 [build-dependencies]
 napi-build = "2"
@@ -71,6 +71,16 @@ console.log(await session.ask("What is 2 + 3?"));
 ```
 
 Node 22 or later.
+
+## Known limits
+
+- This is a Rust crate and its TypeScript sources for the author of a napi-rs addon. There is no npm package.
+- The host addon must use the same napi major version as this crate.
+- A tool's `input` is a JSON Schema you write. Arguments are checked only if you give `parse`.
+- There is no synchronous `run` or `ask`.
+- A tool that computes without awaiting blocks the event loop: no interrupt reaches it.
+- Integers above 2^53 lose digits.
+- No JavaScript stores or providers, MCP or skills options, hooks, or browser use.
 
 Part of [Sarathi](https://github.com/KrishivAI/sarathi), an embeddable agent harness in Rust. To build an agent in Rust,
 use the [`sarathi`](https://crates.io/crates/sarathi) facade crate.
