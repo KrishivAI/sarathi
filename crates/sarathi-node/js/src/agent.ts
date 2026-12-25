@@ -68,4 +68,18 @@ export class Agent {
   async session(): Promise<Session> {
     return new Session(await nativeAsync(() => this.#native.start(this.#tools, this.#permissions)));
   }
+
+  /**
+   * Goes on with a stored session. The agent must have the system prompt, tools, model and `store` the session was
+   * started with. If `unfinished` is true, call `finish` before the next turn.
+   *
+   * @throws SarathiError if the store has no such session, if it was started with another system prompt or other tools, or
+   * if it is still open
+   * @throws TypeError if `id` is not a string
+   */
+  async resume(id: string): Promise<Session> {
+    // Without this check `undefined` would start a new session.
+    if (typeof id !== "string") throw new TypeError("the id of a session is a string");
+    return new Session(await nativeAsync(() => this.#native.start(this.#tools, this.#permissions, id)));
+  }
 }

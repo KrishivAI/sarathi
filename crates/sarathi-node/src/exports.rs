@@ -54,16 +54,19 @@ impl SarathiAgent {
         guard(|| session::Agent::new(&options).map(Self)).map_err(thrown)
     }
 
-    /// Starts a session with the functions of the tools, in the order of the options.
+    /// Starts a session with the functions of the tools, in the order of the options. With `stored`, an id, it goes on
+    /// with that session.
     #[napi]
     pub async fn start(
         &self,
         tools: Vec<Function>,
         permissions: Option<Function>,
+        stored: Option<String>,
     ) -> Result<SarathiSession> {
         let shared = |f| Arc::new(f) as Arc<dyn Callback>;
         let tools = tools.into_iter().map(shared).collect();
-        let session = guard_async(self.0.start(tools, permissions.map(shared))).await;
+        let permissions = permissions.map(shared);
+        let session = guard_async(self.0.start(tools, permissions, stored.as_deref())).await;
         session.map(SarathiSession).map_err(thrown)
     }
 }
@@ -84,6 +87,18 @@ impl SarathiSession {
     #[napi]
     pub fn run(&self, text: String) -> Result<SarathiTurn> {
         guard(|| self.0.run(&text).map(SarathiTurn)).map_err(thrown)
+    }
+
+    /// Whether the stored session ended in the middle of a turn.
+    #[napi]
+    pub fn unfinished(&self) -> Result<bool> {
+        guard(|| Ok(self.0.unfinished())).map_err(thrown)
+    }
+
+    /// Goes on with the turn that was cut short.
+    #[napi]
+    pub fn finish(&self) -> Result<SarathiTurn> {
+        guard(|| self.0.finish().map(SarathiTurn)).map_err(thrown)
     }
 
     /// Adds a message to the running turn.

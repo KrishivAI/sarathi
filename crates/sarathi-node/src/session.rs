@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Agents, sessions and turns, without Node.
 
+use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use sarathi::protocol::SessionId;
 use sarathi::tools::Tool;
 use sarathi_binding::rules::{Reply, outcome_name};
 use sarathi_binding::{Approver, Next, SessionConfig, event_json};
@@ -27,12 +29,16 @@ impl Agent {
         Ok(Self { config, tools })
     }
 
-    /// Starts a session. `callbacks` are the functions of the tools, in the order of the options.
+    /// Starts a session, or goes on with the one that has the id `stored`. `callbacks` are the functions of the tools,
+    /// in the order of the options.
     pub(crate) async fn start(
         &self,
         callbacks: Vec<Arc<dyn Callback>>,
         permit: Option<Arc<dyn Callback>>,
+        stored: Option<&str>,
     ) -> Result<Session, Fault> {
+        let stored = stored.map(SessionId::from_str).transpose();
+        let stored = stored.map_err(Fault::new)?;
         if callbacks.len() != self.tools.len() {
             return Err(Fault::new("a bug in sarathi: not one function per tool"));
         }
@@ -45,8 +51,12 @@ impl Agent {
         };
         let tools = self.tools.iter().zip(callbacks).map(bridge).collect();
         let approver = permit.map(|callback| Arc::new(Permit(callback)) as Arc<dyn Approver>);
-        let started = sarathi_binding::Session::start(self.config.clone(), tools, approver).await;
-        Ok(Session(Arc::new(started.map_err(Fault::new)?)))
+        let config = self.config.clone();
+        let session = match stored {
+            Some(id) => sarathi_binding::Session::resume(config, id, tools, approver).await,
+            None => sarathi_binding::Session::start(config, tools, approver).await,
+        };
+        Ok(Session(Arc::new(session.map_err(Fault::new)?)))
     }
 }
 
@@ -59,11 +69,25 @@ impl Session {
     }
 
     pub(crate) fn run(&self, text: &str) -> Result<Turn, Fault> {
-        Ok(Turn {
-            turn: self.0.run(text)?,
+        Ok(self.turn(self.0.run(text)?))
+    }
+
+    /// Whether the stored session ended in the middle of a turn. `run` is refused until `finish` went on with it.
+    pub(crate) fn unfinished(&self) -> bool {
+        self.0.unfinished()
+    }
+
+    /// Goes on with the turn that was cut short.
+    pub(crate) fn finish(&self) -> Result<Turn, Fault> {
+        Ok(self.turn(self.0.finish()?))
+    }
+
+    fn turn(&self, turn: Arc<sarathi_binding::Turn>) -> Turn {
+        Turn {
+            turn,
             session: Arc::clone(&self.0),
             closed: AtomicBool::new(false),
-        })
+        }
     }
 
     pub(crate) fn steer(&self, text: &str) -> Result<(), Fault> {
@@ -166,11 +190,23 @@ mod tests {
 
     async fn start(replies: Value, tool: Arc<Fake>, permit: Arc<Fake>) -> Session {
         let agent = Agent::new(&options(&replies)).unwrap();
-        agent.start(vec![tool], Some(permit)).await.unwrap()
+        agent.start(vec![tool], Some(permit), None).await.unwrap()
     }
 
     fn allow() -> Arc<Fake> {
         Fake::new(|_| Some("allow".to_owned()))
+    }
+
+    /// Waits until the tool was called. Reads no events: the last one can come before the call, and a tool that never
+    /// answers makes no other.
+    async fn called(tool: &Fake) {
+        let call = async {
+            while tool.seen().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        };
+        let limit = std::time::Duration::from_secs(30);
+        tokio::time::timeout(limit, call).await.unwrap();
     }
 
     async fn events(turn: &Turn) -> Vec<Value> {
@@ -217,9 +253,7 @@ mod tests {
         let turn = session.run("a").unwrap();
         let busy = session.run("b").err().unwrap();
         assert!(busy.json().contains(r#""code":"busy""#));
-        while tool.seen().is_empty() {
-            turn.next().await.unwrap();
-        }
+        called(&tool).await;
         turn.interrupt();
         assert_eq!(
             events(&turn).await.last().unwrap()["outcome"],
@@ -246,9 +280,7 @@ mod tests {
         let session = start(json!([call()]), tool.clone(), allow()).await;
         assert!(!session.id().is_empty());
         let turn = session.run("a").unwrap();
-        while tool.seen().is_empty() {
-            turn.next().await.unwrap();
-        }
+        called(&tool).await;
         session.interrupt();
         let last = events(&turn).await.pop().unwrap();
         assert_eq!(last["outcome"], "interrupted");
@@ -257,6 +289,68 @@ mod tests {
     #[tokio::test]
     async fn each_tool_needs_its_function() {
         let agent = Agent::new(&options(&json!([]))).unwrap();
-        assert!(agent.start(Vec::new(), None).await.is_err());
+        assert!(agent.start(Vec::new(), None, None).await.is_err());
+    }
+
+    fn stored(store: &std::path::Path, replies: &Value) -> Agent {
+        let mut options: Value = serde_json::from_str(&options(replies)).unwrap();
+        options["store"] = json!(store);
+        Agent::new(&options.to_string()).unwrap()
+    }
+
+    /// Goes on with the session once the log's last owner has let go of it.
+    async fn resumed(agent: &Agent, id: &str) -> Session {
+        let mut tries = 0;
+        loop {
+            let tool = Fake::new(|_| Some(json!({"ok": "3 rows"}).to_string()));
+            match agent.start(vec![tool], Some(allow()), Some(id)).await {
+                Ok(session) => return session,
+                Err(e) => {
+                    tries += 1;
+                    assert!(tries < 200, "{}", e.json());
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_turn_cut_short_is_finished_first() {
+        let store = tempfile::tempdir().unwrap();
+        // The end of the first runtime stands for the end of the process.
+        let first = tokio::runtime::Runtime::new().unwrap();
+        let (id, session) = first.block_on(async {
+            let tool = Fake::new(|_| None);
+            let agent = stored(store.path(), &json!([call()]));
+            let started = agent.start(vec![tool.clone()], Some(allow()), None).await;
+            let session = started.unwrap();
+            let turn = session.run("go").unwrap();
+            called(&tool).await;
+            (session.id(), (session, turn))
+        });
+        drop(first);
+        drop(session);
+        let second = tokio::runtime::Runtime::new().unwrap();
+        second.block_on(async {
+            let agent = stored(store.path(), &json!(["done now", "next"]));
+            let session = resumed(&agent, &id).await;
+            assert_eq!(session.id(), id);
+            assert!(session.unfinished());
+            let refused = session.run("too soon").err().unwrap();
+            assert!(refused.json().contains("finish it first"));
+            let turn = session.finish().unwrap();
+            assert_eq!(turn.answer().await.unwrap(), "done now");
+            assert!(!session.unfinished());
+            assert_eq!(session.run("b").unwrap().answer().await.unwrap(), "next");
+            assert!(session.finish().is_err());
+        });
+    }
+
+    #[tokio::test]
+    async fn an_id_that_is_none_is_an_error() {
+        let store = tempfile::tempdir().unwrap();
+        let agent = stored(store.path(), &json!([]));
+        let tool = Fake::new(|_| None);
+        assert!(agent.start(vec![tool], None, Some("no id")).await.is_err());
     }
 }

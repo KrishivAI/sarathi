@@ -22,13 +22,14 @@ sarathi = { workspace = true }
 sarathi-binding = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "time"] }
 
 [build-dependencies]
 napi-build = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 # The workspace's table, except that `unsafe_code` is `deny`: the code `#[napi]` makes has `allow(unsafe_code)`, which
 # `forbid` refuses. The crate's own code has no `unsafe` and no exception.

@@ -14,12 +14,15 @@ export interface SarathiTurn {
 export interface SarathiSession {
   id(): string;
   run(text: string): SarathiTurn;
+  unfinished(): boolean;
+  finish(): SarathiTurn;
   steer(text: string): void;
   interrupt(): void;
 }
 
 export interface SarathiAgent {
-  start(tools: NativeFunction[], permissions?: NativeFunction): Promise<SarathiSession>;
+  /** With `stored`, an id, goes on with that session. */
+  start(tools: NativeFunction[], permissions?: NativeFunction, stored?: string): Promise<SarathiSession>;
 }
 
 /** The part of a host's addon that belongs to Sarathi. */
