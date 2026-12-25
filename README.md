@@ -8,9 +8,8 @@ It is not a workflow framework and not a model gateway.
 
 > **Status: pre-release.** The run loop, session log, provider clients, tools and permissions, context management and
 > evals work and are tested offline. `sarathi-mcp` (MCP client and server) and `sarathi-skills` (skill and agent
-> definition loaders) are in too. The API is unstable until 1.0. On crates.io so far:
-> `sarathi-protocol` and `sarathi-provider` 0.1.0. The other library crates follow with 0.1.1; see
-> [CHANGELOG.md](CHANGELOG.md).
+> definition loaders) are in too, but not on crates.io yet. The other eight library crates are on crates.io since 0.1.1;
+> start with `cargo add sarathi`. The API is unstable until 1.0; see [CHANGELOG.md](CHANGELOG.md).
 
 ## Design principles
 

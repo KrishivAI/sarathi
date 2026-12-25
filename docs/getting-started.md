@@ -10,10 +10,10 @@ cargo new hello-agent
 cd hello-agent
 ```
 
-Sarathi is not on crates.io yet, so take it from git:
+Add Sarathi and the two crates the example uses:
 
 ```text
-cargo add sarathi --git https://github.com/KrishivAI/sarathi
+cargo add sarathi
 cargo add serde_json
 cargo add tokio --features macros,rt
 ```

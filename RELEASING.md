@@ -31,7 +31,8 @@ comes from one commit, so the first release of all eight crates is 0.1.1.
 ### 2. Once per machine
 
 - [ ] The crates.io account has a verified email address.
-- [ ] `cargo login`, with a token that may publish new crates and new versions. Revoke the token after the release.
+- [ ] `cargo login`, with a token that may publish new crates and new versions. Step 4 says when to
+      revoke it.
 
 ### 3. Upload
 
@@ -50,9 +51,10 @@ command again from the same commit, even if `main` has moved on. It skips the cr
 if one of them was made from another commit.
 
 0.1.1 is uploaded by hand. Later versions come from the workflow `.github/workflows/release.yml`, which a `v*` tag
-starts and which uses crates.io Trusted Publishing instead of a token. It uploads only `sarathi-protocol` and
-`sarathi-provider` so far; it must cover all eight crates before the tag `v0.1.2`. Trusted Publishing can't create a
-crate, so the first upload of each new crate is always by hand, with a token.
+starts and which uses crates.io Trusted Publishing instead of a token. It uploads the eight crates above, from the list
+`CRATES` in that file. Trusted Publishing can't create a crate, so the first upload of each new crate is always by hand,
+with a token. Add the crate to `CRATES`, after its dependencies, only when it is on crates.io and has the trusted
+publisher of step 4.
 
 ### 4. After
 
@@ -63,9 +65,11 @@ In this order, because the tag starts the release workflow:
 - [ ] On crates.io, all eight crates have this repository, the workflow `release.yml` and the environment `release` as
       a trusted publisher. The workflow logs in before it looks at what is uploaded, so it fails without this.
 - [ ] Tag exactly the uploaded commit, `<commit>`: `git tag -s v0.1.1 <commit> -m "Sarathi 0.1.1"`, then
-      `git push origin v0.1.1`. For 0.1.1 the workflow uploads nothing: it finds both of its crates there and skips
-      them. It fails if they were made from another commit.
-- [ ] Revoke the token.
+      `git push origin v0.1.1`. For 0.1.1 the workflow uploads nothing: at that commit it still covers only
+      `sarathi-protocol` and `sarathi-provider`, finds both there and skips them. It fails if they were made from
+      another commit.
+- [ ] Revoke the token, unless the next version has new crates: their first upload needs it. After 0.1.1, keep it until
+      the language binding crates of 0.1.2 are uploaded by hand, which is after the workflow has uploaded the eight.
 
 Then check:
 

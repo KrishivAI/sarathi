@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Uploads sarathi-protocol, then sarathi-provider, to crates.io when a `v*` tag is pushed.
+# Uploads the crates listed in CRATES below to crates.io when a `v*` tag is pushed.
 #
 # No crates.io token is stored. The `release` job exchanges GitHub's identity token for a crates.io token that lasts 30
 # minutes (Trusted Publishing) and runs in the `release` environment, where a reviewer approves it first. crates.io
@@ -8,7 +8,7 @@
 # The checks below guard against mistakes. The control is the environment: it must exist with a required reviewer and
 # allow only `v*` tags (GitHub creates a missing one without protection), and the reviewer reads this file at the tag.
 #
-# On a pull request only the dry run runs: it packages and builds both crates and uploads nothing.
+# On a pull request only the dry run runs: it packages and builds the crates and uploads nothing.
 # After a failure, use "Re-run failed jobs": a version already uploaded from the same commit is skipped.
 name: release
 on:
@@ -26,6 +26,10 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  # In upload order, dependencies first. Trusted Publishing can't create a crate: add a new one here only after its
+  # first upload by hand (RELEASING.md), or the upload stops at it and the crates after it are left out.
+  CRATES: >-
+    sarathi-protocol sarathi-log sarathi-provider sarathi-tools sarathi-context sarathi-core sarathi sarathi-eval
 defaults:
   run:
     shell: bash # with pipefail
@@ -40,10 +44,32 @@ jobs:
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: 1.99.1 }
-      # In one command, so that sarathi-provider builds against the packaged sarathi-protocol of this commit, also when
-      # that version is not on crates.io yet.
-      - name: Package and build both crates
-        run: cargo publish --dry-run --locked -p sarathi-protocol -p sarathi-provider
+      # Cargo accepts a workspace dependency at an older version than the crate has (`^0.1.1` for 0.1.2), and a host
+      # could then get a mix that was never tested together.
+      - name: The crates are in order and require each other at this version
+        run: |
+          cargo metadata --no-deps --locked --format-version 1 | jq -r '
+            (env.CRATES | split(" ")) as $order
+            | (.packages | map({key: .name, value: .version}) | from_entries) as $versions
+            | ($order[] | select($versions[.] == null) | "\(.) is not a crate of this workspace"),
+              (.packages[] | .name as $crate | ($order | index($crate)) as $at | select($at != null)
+                | .dependencies[] | select($versions[.name] != null and .req != "*")
+                | .name as $name | ($order | index($name)) as $dep
+                | (select($dep == null or $dep >= $at) | "\($crate) needs \(.name) before it in CRATES"),
+                  (select(.req != "^" + $versions[.name] and .req != "=" + $versions[.name])
+                    | "\($crate) requires \(.name) \(.req), not \($versions[.name])"))
+          ' > "$RUNNER_TEMP/problems.txt"
+          if [ -s "$RUNNER_TEMP/problems.txt" ]; then
+            sed 's/^/::error::/' "$RUNNER_TEMP/problems.txt"
+            exit 1
+          fi
+      # In one command, so that each crate builds against the packages of this commit, also when that version is not on
+      # crates.io yet.
+      - name: Package and build the crates
+        run: |
+          selected=()
+          for crate in $CRATES; do selected+=(-p "$crate"); done
+          cargo publish --dry-run --locked "${selected[@]}"
 
   verify:
     name: release checks
@@ -58,9 +84,9 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: 1.99.1 }
-      - name: The tag names the version of both crates
+      - name: The tag names the version of the crates
         run: |
-          for crate in sarathi-protocol sarathi-provider; do
+          for crate in $CRATES; do
             version=$(cargo metadata --no-deps --locked --format-version 1 |
               jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')
             if [ "v$version" != "$GITHUB_REF_NAME" ]; then
@@ -91,9 +117,12 @@ jobs:
             hack
             layering
             policy
+            package
             python (3.11)
             python (3.14+gil)
             python (3.14t)
+            node (22)
+            node (24)
         run: |
           sha=$(git rev-parse HEAD)
           gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?filter=latest&per_page=100" \
@@ -120,7 +149,9 @@ jobs:
     needs: [dry-run, verify]
     if: github.event_name == 'push' && github.repository == 'KrishivAI/sarathi'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Longer than the token lasts, so that a slow run ends with the error of the upload that failed. A re-run gets a new
+    # token and skips what is uploaded.
+    timeout-minutes: 45
     environment: release
     permissions:
       contents: read
@@ -130,18 +161,18 @@ jobs:
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: 1.99.1 }
-      # One token covers both crates, if both have this workflow as a trusted publisher.
+      # One token covers all the crates that have this workflow as a trusted publisher.
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       # The dry run has built the packages of this commit. `--no-verify` skips a second build, so that no build script
       # of a dependency runs while the token is in the environment.
-      - name: Upload sarathi-protocol, then sarathi-provider
+      - name: Upload the crates in order
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
           sha=$(git rev-parse HEAD)
-          for crate in sarathi-protocol sarathi-provider; do
+          for crate in $CRATES; do
             package="$RUNNER_TEMP/$crate.crate"
             status=$(curl -sS --retry 3 -o "$package" -w '%{http_code}' \
               "https://static.crates.io/crates/$crate/$crate-$version.crate")
@@ -166,13 +197,14 @@ jobs:
                 exit 1
                 ;;
             esac
-            # Cargo resolves sarathi-provider's dependencies from the index, also with `--no-verify`. It waits only 60
-            # seconds for a new version to get there and then just warns, so wait here for up to 5 more minutes.
-            tries=0
+            # Cargo resolves the next crates' dependencies from the index, also with `--no-verify`. It waits only 60
+            # seconds for a new version to get there and then just warns, so wait here for about 5 more minutes. Nothing
+            # needs the last crate.
+            [ "$crate" != "${CRATES##* }" ] || break
+            deadline=$((SECONDS + 300))
             until curl -fsS --max-time 20 "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" |
               jq -se --arg version "$version" 'any(.[]; .vers == $version)' >/dev/null; do
-              tries=$((tries + 1))
-              if [ "$tries" -ge 30 ]; then
+              if [ "$SECONDS" -ge "$deadline" ]; then
                 echo "::error::$crate $version is uploaded but not in the index yet: re-run the failed job later"
                 exit 1
               fi

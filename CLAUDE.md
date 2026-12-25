@@ -55,7 +55,8 @@ Four seams carry every host difference: tools, permission callback, store, event
 - Copied code: `PROVENANCE.md` + `NOTICE`.
 - No bot or assistant trailers in commits or PR text (`.github/scripts/check-ai-attribution.sh` fails the PR).
   Commit identity: a human author.
-- Never commit secrets. Never push to `main`; no force pushes; no crates.io publish.
+- Never commit secrets. Never push to `main`; no force pushes; only the owner uploads to crates.io
+  (`RELEASING.md`).
 
 ## Process
 One task = one branch = one small PR (≤ ~2,000 counted lines). Keep changes to one crate where you can. A reviewer
