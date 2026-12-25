@@ -134,8 +134,8 @@ impl DeltaSink {
     /// Pushes one piece of the content block `block` of the answer. The pieces are for display: a caller that sends
     /// a request again after a failure may push some twice, and the answer it returns is the one that counts.
     ///
-    /// The driver drops what is pushed after [`ModelCaller::send`] has returned or after the call was cancelled, and
-    /// it holds the pieces it has not reported yet without a limit.
+    /// The driver drops what is pushed after [`ModelCaller::send`] has returned or after the call was cancelled. It
+    /// holds at most 4,096 pieces that it has not reported yet and drops what is pushed while it holds that many.
     pub fn push(&self, block: u32, kind: DeltaKind, text: &str) {
         if let Some(f) = &self.0 {
             f(Delta { block, kind, text });

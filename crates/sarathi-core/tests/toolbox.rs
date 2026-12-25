@@ -105,6 +105,9 @@ async fn run(
     (d.log().clone(), model, end.outcome)
 }
 
+/// The result block of the call that the interrupt stopped.
+const STOPPED: &str = r#"{"type":"tool_result","tool_use_id":"toolu_1","content":"stopped, nothing was built","is_error":true}"#;
+
 fn result_texts(log: &sarathi_log::Log) -> Vec<(String, bool)> {
     results(log).into_iter().map(|(_, b, e)| (b, e)).collect()
 }
@@ -389,8 +392,7 @@ async fn an_interrupted_turn_reaches_the_tool_that_is_running() {
         "the turn did not wait out the write's grace"
     );
     let results = result_texts(d.log());
-    assert_eq!(results.len(), 1);
-    assert!(results[0].0.contains("nothing was built"), "{results:?}");
+    assert_eq!(results, [(STOPPED.to_owned(), true)]);
     check_log(d.log());
 }
 
