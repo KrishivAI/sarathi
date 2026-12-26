@@ -49,7 +49,8 @@ pub struct Limits {
     /// The spend cap of a turn in micro-dollars, checked before every model call. An answer whose cost is not
     /// known counts as zero, so the cap does not hold for a model without prices. The driver's compaction calls
     /// count too ([`Core::charge`]): one inside a turn before the call it preceded, one before a turn from that
-    /// turn's second call on.
+    /// turn's second call on. The built-in callers report no cost in 0.1, so the cap works only with a `ModelCaller`
+    /// that sets `Received::with_cost`.
     pub max_cost_micros: Option<u64>,
     /// How long an interrupted write tool is given to stop before it is abandoned.
     pub write_grace: Duration,

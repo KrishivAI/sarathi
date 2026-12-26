@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "sarathi"
-version = "0.1.0"
+version = "0.1.1"
 description = "An agent whose tools are Python functions."
 requires-python = ">=3.11"
 license = "Apache-2.0"

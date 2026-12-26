@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "llm", "harness", "state-machine", "tool-use"]
+categories = ["artificial-intelligence", "asynchronous"]
 # Agent notes stay in the repository; LICENSE and NOTICE are copies of the root files (CI checks they match).
 exclude = ["CLAUDE.md"]
 # In the 0.1 release set (the workspace default is false; a new crate stays out until it is listed here).
@@ -74,6 +77,10 @@ required-features = ["anthropic", "openai"]
 name = "kill_and_resume"
 path = "tests/kill_and_resume.rs"
 required-features = ["anthropic", "fault-injection"]
+
+# The default features, not all of them: `fault-injection` is for crash tests only.
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Hooks: code the host runs before a tool call, after it, and when the model tries to stop.
+//! Hooks: code the host runs before a tool call and after it. The stop hook is not called in 0.1: see [`Hook::stop`].
 
 use std::sync::Arc;
 
@@ -124,7 +124,8 @@ pub trait Hook: Send + Sync {
         Box::pin(std::future::ready(PostAction::Keep))
     }
 
-    /// When the model tries to end the run.
+    /// When the model tries to end the run. The driver of `sarathi-core` does not call it in 0.1: a host checks an
+    /// answer there with a `Completion`.
     fn stop<'a>(&'a self, event: &'a StopEvent<'a>) -> BoxFuture<'a, StopAction> {
         let _ = event;
         Box::pin(std::future::ready(StopAction::Allow))

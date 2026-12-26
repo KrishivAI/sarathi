@@ -38,3 +38,8 @@ pub mod summary;
 pub mod translation;
 pub mod triage;
 pub mod writing;
+
+/// Compiles and runs the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
